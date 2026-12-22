@@ -200,34 +200,11 @@ public final class BlurPrefs {
     }
 
     /**
-     * Broadcasts all current flags and icon generator settings so SystemUI and Nothing Launcher
-     * update immediately without requiring a reboot.
+     * Notifies SystemUI, Nothing Launcher, IME, and system_server that preferences changed
+     * so they reload directly from XSharedPreferences without trusting broadcast extras.
      */
     public static void broadcastAll(Context ctx, SharedPreferences sp) {
         Intent intent = new Intent(ACTION_PREFS_CHANGED);
-        for (String key : ALL_KEYS) {
-            intent.putExtra(key, sp.getBoolean(key, true));
-        }
-        intent.putExtra(KEY_ICON_GEN_ENABLED, sp.getBoolean(KEY_ICON_GEN_ENABLED, true));
-        intent.putExtra(KEY_ICON_GEN_STYLE, sp.getString(KEY_ICON_GEN_STYLE, ICON_STYLE_MONOCHROME));
-        intent.putExtra(KEY_ICON_GEN_SCALE, sp.getInt(KEY_ICON_GEN_SCALE, DEFAULT_ICON_GEN_SCALE));
-        intent.putExtra(KEY_ICON_GEN_CONTRAST, sp.getInt(KEY_ICON_GEN_CONTRAST, DEFAULT_ICON_GEN_CONTRAST));
-        intent.putExtra(KEY_ICON_GEN_OVERRIDES, sp.getString(KEY_ICON_GEN_OVERRIDES, ""));
-        intent.putExtra(KEY_GLASS_TINT_MODE, sp.getString(KEY_GLASS_TINT_MODE, GLASS_TINT_NOTHING));
-        intent.putExtra(KEY_GLASS_HUN_BLUR, sp.getInt(KEY_GLASS_HUN_BLUR, DEFAULT_GLASS_HUN_BLUR));
-        intent.putExtra(KEY_GLASS_HUN_OPACITY, sp.getInt(KEY_GLASS_HUN_OPACITY, DEFAULT_GLASS_OPACITY));
-        intent.putExtra(KEY_GLASS_VOL_BLUR, sp.getInt(KEY_GLASS_VOL_BLUR, DEFAULT_GLASS_VOL_BLUR));
-        intent.putExtra(KEY_GLASS_VOL_OPACITY, sp.getInt(KEY_GLASS_VOL_OPACITY, DEFAULT_GLASS_OPACITY));
-        intent.putExtra(KEY_GLASS_RECENTS_BLUR, sp.getInt(KEY_GLASS_RECENTS_BLUR, DEFAULT_GLASS_RECENTS_BLUR));
-        intent.putExtra(KEY_GLASS_RECENTS_OPACITY, sp.getInt(KEY_GLASS_RECENTS_OPACITY, DEFAULT_GLASS_OPACITY));
-        intent.putExtra(KEY_GLASS_WIDGET_BLUR, sp.getInt(KEY_GLASS_WIDGET_BLUR, DEFAULT_GLASS_WIDGET_BLUR));
-        intent.putExtra(KEY_GLASS_WIDGET_OPACITY, sp.getInt(KEY_GLASS_WIDGET_OPACITY, DEFAULT_GLASS_OPACITY));
-        intent.putExtra(KEY_GLASS_TOAST_BLUR, sp.getInt(KEY_GLASS_TOAST_BLUR, DEFAULT_GLASS_TOAST_BLUR));
-        intent.putExtra(KEY_GLASS_TOAST_OPACITY, sp.getInt(KEY_GLASS_TOAST_OPACITY, DEFAULT_GLASS_OPACITY));
-        intent.putExtra(KEY_GLASS_POWER_BLUR, sp.getInt(KEY_GLASS_POWER_BLUR, DEFAULT_GLASS_POWER_BLUR));
-        intent.putExtra(KEY_GLASS_POWER_OPACITY, sp.getInt(KEY_GLASS_POWER_OPACITY, DEFAULT_GLASS_OPACITY));
-        intent.putExtra(KEY_GLASS_OVERLAY_BLUR, sp.getInt(KEY_GLASS_OVERLAY_BLUR, DEFAULT_GLASS_OVERLAY_BLUR));
-        intent.putExtra(KEY_GLASS_OVERLAY_OPACITY, sp.getInt(KEY_GLASS_OVERLAY_OPACITY, DEFAULT_GLASS_OPACITY));
         try {
             ctx.sendBroadcast(intent);
         } catch (Throwable ignored) {}

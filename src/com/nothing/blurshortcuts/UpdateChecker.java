@@ -357,6 +357,10 @@ public final class UpdateChecker {
     private static HttpURLConnection openConnectionFollowingRedirects(String urlStr, int maxHops) throws Exception {
         String cur = urlStr;
         for (int i = 0; i < maxHops; i++) {
+            URL curUrl = new URL(cur);
+            if (!"https".equalsIgnoreCase(curUrl.getProtocol())) {
+                throw new SecurityException("Blocked non-HTTPS update URL: " + curUrl.getProtocol());
+            }
             HttpURLConnection conn = openConnection(cur);
             conn.setInstanceFollowRedirects(false);
             int code = conn.getResponseCode();
@@ -367,12 +371,16 @@ public final class UpdateChecker {
                 String loc = conn.getHeaderField("Location");
                 if (loc == null || loc.isEmpty()) return conn;
                 conn.disconnect();
-                cur = new URL(new URL(cur), loc).toString();
+                URL nextUrl = new URL(curUrl, loc);
+                if (!"https".equalsIgnoreCase(nextUrl.getProtocol())) {
+                    throw new SecurityException("Blocked non-HTTPS redirect: " + nextUrl.getProtocol());
+                }
+                cur = nextUrl.toString();
             } else {
                 return conn;
             }
         }
-        return openConnection(cur);
+        throw new java.io.IOException("Too many redirects");
     }
 
     /** Returns null on success, or an error string on failure. */
@@ -383,13 +391,13 @@ public final class UpdateChecker {
                     + " && chmod 644 /data/local/tmp/nbs_update.apk"
                     + " && pm install -r /data/local/tmp/nbs_update.apk; "
                     + "rc=$?; rm -f /data/local/tmp/nbs_update.apk; exit $rc";
-            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+            ProcessBuilder pb = new ProcessBuilder("su", "-c", cmd);
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
             StringBuilder out = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
-                 BufferedReader err = new BufferedReader(new InputStreamReader(p.getErrorStream()))) {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                 String line;
                 while ((line = br.readLine()) != null) out.append(line).append('\n');
-                while ((line = err.readLine()) != null) out.append(line).append('\n');
             }
             int rc = p.waitFor();
             if (rc == 0) return null;

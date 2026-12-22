@@ -381,7 +381,8 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final Set<View> sVolumeStyledViews =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
 
-    private static void loadPrefsFromXSharedPreferences() {
+    private static boolean loadPrefsFromXSharedPreferences() {
+        boolean widgetBlurChanged = false;
         try {
             Class<?> xspCls = Class.forName("de.robv.android.xposed.XSharedPreferences");
             Object xsp = xspCls.getConstructor(String.class, String.class)
@@ -458,10 +459,12 @@ public class XposedInit implements IXposedHookLoadPackage {
             BouncerHooks.updatePrefs(sPrefBouncerMsgSize, sPrefBouncerPinPad, sPrefBouncerPinDots,
                     sPrefBouncerEmergency, sPrefBouncerSwipe, sPrefAodWakeLean);
             SystemGlassHooks.updatePrefs(sPrefToastBlur, sPrefOverlayBlur, sPrefPowerMenuBlur);
-            IconsBlurHook.updatePrefs(
-                    sPrefIconsWorkspaceBlur, sPrefIconsFolderBlur, sPrefIconsDragBlur, sPrefIconsAllAppsMono,
-                    sPrefIconGenEnabled, sPrefIconGenStyle, sPrefIconGenScale, sPrefIconGenContrast, sPrefIconGenOverrides
-            );
+            try {
+                IconsBlurHook.updatePrefs(
+                        sPrefIconsWorkspaceBlur, sPrefIconsFolderBlur, sPrefIconsDragBlur, sPrefIconsAllAppsMono,
+                        sPrefIconGenEnabled, sPrefIconGenStyle, sPrefIconGenScale, sPrefIconGenContrast, sPrefIconGenOverrides
+                );
+            } catch (Throwable ignored) {}
             String gTint = (String) XposedHelpers.callMethod(xsp, "getString", BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_NOTHING);
             int gHunB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.DEFAULT_GLASS_HUN_BLUR);
             int gHunO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_HUN_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
@@ -471,7 +474,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             int gRecO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_RECENTS_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
             int gWidB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_WIDGET_BLUR, BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR);
             int gWidO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_WIDGET_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-            GlassStyleConfig.updateLive(gTint, gHunB, gHunO, gVolB, gVolO, gRecB, gRecO, gWidB, gWidO);
+            widgetBlurChanged = GlassStyleConfig.updateLive(gTint, gHunB, gHunO, gVolB, gVolO, gRecB, gRecO, gWidB, gWidO);
             int gToastB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_TOAST_BLUR, BlurPrefs.DEFAULT_GLASS_TOAST_BLUR);
             int gToastO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_TOAST_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
             int gPowerB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_POWER_BLUR, BlurPrefs.DEFAULT_GLASS_POWER_BLUR);
@@ -480,6 +483,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             int gOverO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
             GlassStyleConfig.updateSystemGlass(gToastB, gToastO, gPowerB, gPowerO, gOverB, gOverO);
         } catch (Throwable ignored) {}
+        return widgetBlurChanged;
     }
 
     private static void ensurePrefsReceiverRegistered(Context ctx) {
@@ -493,93 +497,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                     @Override
                     public void onReceive(Context context, Intent intent) {
                         if (intent == null || !BlurPrefs.ACTION_PREFS_CHANGED.equals(intent.getAction())) return;
-                        sPrefLockscreenShortcuts = intent.getBooleanExtra(BlurPrefs.KEY_LOCKSCREEN_SHORTCUTS, sPrefLockscreenShortcuts);
-                        sPrefLockscreenNotifications = intent.getBooleanExtra(BlurPrefs.KEY_LOCKSCREEN_NOTIFICATIONS, sPrefLockscreenNotifications);
-                        sPrefHunBlur = intent.getBooleanExtra(BlurPrefs.KEY_HUN_BLUR, sPrefHunBlur);
-                        sPrefVolumeBlur = intent.getBooleanExtra(BlurPrefs.KEY_VOLUME_BLUR, sPrefVolumeBlur);
-                        sPrefToastBlur = intent.getBooleanExtra(BlurPrefs.KEY_TOAST_BLUR, sPrefToastBlur);
-                        sPrefOverlayBlur = intent.getBooleanExtra(BlurPrefs.KEY_OVERLAY_BLUR, sPrefOverlayBlur);
-                        sPrefPowerMenuBlur = intent.getBooleanExtra(BlurPrefs.KEY_POWER_MENU_BLUR, sPrefPowerMenuBlur);
-                        sPrefRecentsPill = intent.getBooleanExtra(BlurPrefs.KEY_RECENTS_PILL, sPrefRecentsPill);
-                        sPrefRecentsMenu = intent.getBooleanExtra(BlurPrefs.KEY_RECENTS_MENU, sPrefRecentsMenu);
-                        sPrefRecentsClearAll = intent.getBooleanExtra(BlurPrefs.KEY_RECENTS_CLEAR_ALL, sPrefRecentsClearAll);
-                        sPrefRecentsNoMenuDim = intent.getBooleanExtra(BlurPrefs.KEY_RECENTS_NO_MENU_DIM, sPrefRecentsNoMenuDim);
-                        sPrefIconsWorkspaceBlur = intent.getBooleanExtra(BlurPrefs.KEY_ICONS_WORKSPACE_BLUR, sPrefIconsWorkspaceBlur);
-                        sPrefIconsFolderBlur = intent.getBooleanExtra(BlurPrefs.KEY_ICONS_FOLDER_BLUR, sPrefIconsFolderBlur);
-                        sPrefIconsDragBlur = intent.getBooleanExtra(BlurPrefs.KEY_ICONS_DRAG_BLUR, sPrefIconsDragBlur);
-                        sPrefIconsAllAppsMono = intent.getBooleanExtra(BlurPrefs.KEY_ICONS_ALL_APPS_MONO, sPrefIconsAllAppsMono);
-                        sPrefIconGenEnabled = intent.getBooleanExtra(BlurPrefs.KEY_ICON_GEN_ENABLED, sPrefIconGenEnabled);
-                        String newStyle = intent.getStringExtra(BlurPrefs.KEY_ICON_GEN_STYLE);
-                        if (newStyle != null) sPrefIconGenStyle = newStyle;
-                        sPrefIconGenScale = intent.getIntExtra(BlurPrefs.KEY_ICON_GEN_SCALE, sPrefIconGenScale);
-                        sPrefIconGenContrast = intent.getIntExtra(BlurPrefs.KEY_ICON_GEN_CONTRAST, sPrefIconGenContrast);
-                        String newOv = intent.getStringExtra(BlurPrefs.KEY_ICON_GEN_OVERRIDES);
-                        if (newOv != null) sPrefIconGenOverrides = newOv;
-                        sPrefAppTransitionBlur = intent.getBooleanExtra(BlurPrefs.KEY_APP_TRANSITION_BLUR, sPrefAppTransitionBlur);
-                        sPrefHunFly = intent.getBooleanExtra(BlurPrefs.KEY_HUN_FLY, sPrefHunFly);
-                        sPrefVolumeMotion = intent.getBooleanExtra(BlurPrefs.KEY_VOLUME_MOTION, sPrefVolumeMotion);
-                        sPrefGlassCornerRadius = intent.getBooleanExtra(BlurPrefs.KEY_GLASS_CORNER_RADIUS, sPrefGlassCornerRadius);
-                        sPrefNotifPopupExpo = intent.getBooleanExtra(BlurPrefs.KEY_NOTIF_POPUP_EXPO, sPrefNotifPopupExpo);
-                        sPrefShadeQsExpo = intent.getBooleanExtra(BlurPrefs.KEY_SHADE_QS_EXPO, sPrefShadeQsExpo);
-                        sPrefDrawerBack = intent.getBooleanExtra(BlurPrefs.KEY_DRAWER_BACK, sPrefDrawerBack);
-                        sPrefThumbReach = intent.getBooleanExtra(BlurPrefs.KEY_THUMB_REACH, sPrefThumbReach);
-                        sPrefLauncherGestureLean = intent.getBooleanExtra(BlurPrefs.KEY_LAUNCHER_GESTURE_LEAN, sPrefLauncherGestureLean);
-                        sPrefLauncherAnimExpo = intent.getBooleanExtra(BlurPrefs.KEY_LAUNCHER_ANIM_EXPO, sPrefLauncherAnimExpo);
-                        sPrefNavHandleWidth = intent.getBooleanExtra(BlurPrefs.KEY_NAV_HANDLE_WIDTH, sPrefNavHandleWidth);
-                        sPrefNavHandleFollow = intent.getBooleanExtra(BlurPrefs.KEY_NAV_HANDLE_FOLLOW, sPrefNavHandleFollow);
-                        sPrefBackGestureAosp = intent.getBooleanExtra(BlurPrefs.KEY_BACK_GESTURE_AOSP, sPrefBackGestureAosp);
-                        sPrefImeHideButton = intent.getBooleanExtra(BlurPrefs.KEY_IME_HIDE_BUTTON, sPrefImeHideButton);
-                        sPrefLsShortcutSpacing = intent.getBooleanExtra(BlurPrefs.KEY_LS_SHORTCUT_SPACING, sPrefLsShortcutSpacing);
-                        sPrefLsHideNavHandle = intent.getBooleanExtra(BlurPrefs.KEY_LS_HIDE_NAV_HANDLE, sPrefLsHideNavHandle);
-                        sPrefLsUnlockSoundOnce = intent.getBooleanExtra(BlurPrefs.KEY_LS_UNLOCK_SOUND_ONCE, sPrefLsUnlockSoundOnce);
-                        sPrefLsKeepWallpaper = intent.getBooleanExtra(BlurPrefs.KEY_LS_KEEP_WALLPAPER, sPrefLsKeepWallpaper);
-                        sPrefLsMediaSpacing = intent.getBooleanExtra(BlurPrefs.KEY_LS_MEDIA_SPACING, sPrefLsMediaSpacing);
-                        sPrefLsWidgetAodCrossfade = intent.getBooleanExtra(BlurPrefs.KEY_LS_WIDGET_AOD_CROSSFADE, sPrefLsWidgetAodCrossfade);
-                        sPrefLsUnlockZoom = intent.getBooleanExtra(BlurPrefs.KEY_LS_UNLOCK_ZOOM, sPrefLsUnlockZoom);
-                        sPrefLsWakeAnim = intent.getBooleanExtra(BlurPrefs.KEY_LS_WAKE_ANIM, sPrefLsWakeAnim);
-                        sPrefBouncerMsgSize = intent.getBooleanExtra(BlurPrefs.KEY_BOUNCER_MSG_SIZE, sPrefBouncerMsgSize);
-                        sPrefBouncerPinPad = intent.getBooleanExtra(BlurPrefs.KEY_BOUNCER_PIN_PAD, sPrefBouncerPinPad);
-                        sPrefBouncerPinDots = intent.getBooleanExtra(BlurPrefs.KEY_BOUNCER_PIN_DOTS, sPrefBouncerPinDots);
-                        sPrefBouncerEmergency = intent.getBooleanExtra(BlurPrefs.KEY_BOUNCER_EMERGENCY, sPrefBouncerEmergency);
-                        sPrefBouncerSwipe = intent.getBooleanExtra(BlurPrefs.KEY_BOUNCER_SWIPE, sPrefBouncerSwipe);
-                        sPrefAodWakeLean = intent.getBooleanExtra(BlurPrefs.KEY_AOD_WAKE_LEAN, sPrefAodWakeLean);
-                        sPrefHapticNoThrottle = intent.getBooleanExtra(BlurPrefs.KEY_HAPTIC_NO_THROTTLE, sPrefHapticNoThrottle);
-                        MotionHooks.updatePrefs(sPrefAppTransitionBlur, sPrefHunFly, sPrefVolumeMotion, sPrefGlassCornerRadius,
-                                sPrefNotifPopupExpo, sPrefShadeQsExpo, sPrefHapticNoThrottle);
-                        LauncherUxHooks.updatePrefs(sPrefDrawerBack, sPrefThumbReach);
-                        LauncherPerfAndAnimHooks.updatePrefs(sPrefLauncherGestureLean, sPrefLauncherAnimExpo);
-                        NavigationHooks.updatePrefs(sPrefNavHandleWidth, sPrefNavHandleFollow, sPrefBackGestureAosp, sPrefImeHideButton);
-                        LockscreenHooks.updatePrefs(sPrefLsShortcutSpacing, sPrefLsHideNavHandle, sPrefLsUnlockSoundOnce,
-                                sPrefLsKeepWallpaper, sPrefLsMediaSpacing);
-                        LockscreenAnimHooks.updatePrefs(sPrefLsWidgetAodCrossfade, sPrefLsUnlockZoom, sPrefLsWakeAnim);
-                        BouncerHooks.updatePrefs(sPrefBouncerMsgSize, sPrefBouncerPinPad, sPrefBouncerPinDots,
-                                sPrefBouncerEmergency, sPrefBouncerSwipe, sPrefAodWakeLean);
-                        SystemGlassHooks.updatePrefs(sPrefToastBlur, sPrefOverlayBlur, sPrefPowerMenuBlur);
-                        try {
-                            IconsBlurHook.updatePrefs(
-                                    sPrefIconsWorkspaceBlur, sPrefIconsFolderBlur, sPrefIconsDragBlur, sPrefIconsAllAppsMono,
-                                    sPrefIconGenEnabled, sPrefIconGenStyle, sPrefIconGenScale, sPrefIconGenContrast, sPrefIconGenOverrides
-                            );
-                        } catch (Throwable ignored) {}
-                        String gTint = intent.getStringExtra(BlurPrefs.KEY_GLASS_TINT_MODE);
-                        if (gTint == null) gTint = GlassStyleConfig.sTintMode;
-                        int gHunB = intent.getIntExtra(BlurPrefs.KEY_GLASS_HUN_BLUR, GlassStyleConfig.sHunBlurDp);
-                        int gHunO = intent.getIntExtra(BlurPrefs.KEY_GLASS_HUN_OPACITY, GlassStyleConfig.sHunOpacity);
-                        int gVolB = intent.getIntExtra(BlurPrefs.KEY_GLASS_VOL_BLUR, GlassStyleConfig.sVolBlurDp);
-                        int gVolO = intent.getIntExtra(BlurPrefs.KEY_GLASS_VOL_OPACITY, GlassStyleConfig.sVolOpacity);
-                        int gRecB = intent.getIntExtra(BlurPrefs.KEY_GLASS_RECENTS_BLUR, GlassStyleConfig.sRecentsBlurDp);
-                        int gRecO = intent.getIntExtra(BlurPrefs.KEY_GLASS_RECENTS_OPACITY, GlassStyleConfig.sRecentsOpacity);
-                        int gWidB = intent.getIntExtra(BlurPrefs.KEY_GLASS_WIDGET_BLUR, GlassStyleConfig.sWidgetBlurRadius);
-                        int gWidO = intent.getIntExtra(BlurPrefs.KEY_GLASS_WIDGET_OPACITY, GlassStyleConfig.sWidgetOpacity);
-                        boolean widgetBlurChanged = GlassStyleConfig.updateLive(
-                                gTint, gHunB, gHunO, gVolB, gVolO, gRecB, gRecO, gWidB, gWidO);
-                        int gToastB = intent.getIntExtra(BlurPrefs.KEY_GLASS_TOAST_BLUR, GlassStyleConfig.sToastBlurDp);
-                        int gToastO = intent.getIntExtra(BlurPrefs.KEY_GLASS_TOAST_OPACITY, GlassStyleConfig.sToastOpacity);
-                        int gPowerB = intent.getIntExtra(BlurPrefs.KEY_GLASS_POWER_BLUR, GlassStyleConfig.sPowerBlurDp);
-                        int gPowerO = intent.getIntExtra(BlurPrefs.KEY_GLASS_POWER_OPACITY, GlassStyleConfig.sPowerOpacity);
-                        int gOverB = intent.getIntExtra(BlurPrefs.KEY_GLASS_OVERLAY_BLUR, GlassStyleConfig.sOverlayBlurDp);
-                        int gOverO = intent.getIntExtra(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, GlassStyleConfig.sOverlayOpacity);
-                        GlassStyleConfig.updateSystemGlass(gToastB, gToastO, gPowerB, gPowerO, gOverB, gOverO);
+                        // Reload directly from XSharedPreferences (never trust untrusted broadcast extras)
+                        boolean widgetBlurChanged = loadPrefsFromXSharedPreferences();
                         try { refreshWidgetFrostedBackdrops(widgetBlurChanged); } catch (Throwable ignored) {}
                         // Trigger immediate visual refresh in whichever process received the broadcast
                         try { invalidateNotificationStack(); } catch (Throwable ignored) {}
@@ -623,6 +542,23 @@ public class XposedInit implements IXposedHookLoadPackage {
             MotionHooks.initGlassCornerRadius(lpparam.classLoader);
             MotionHooks.initHapticNoThrottle(lpparam.classLoader);
             LockscreenHooks.initSystemServer(lpparam.classLoader);
+            try {
+                Class<?> amsCls = XposedHelpers.findClass(
+                        "com.android.server.am.ActivityManagerService", lpparam.classLoader);
+                XposedBridge.hookAllMethods(amsCls, "systemReady", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        try {
+                            Object ctxObj = XposedHelpers.getObjectField(param.thisObject, "mContext");
+                            if (ctxObj instanceof Context) {
+                                ensurePrefsReceiverRegistered((Context) ctxObj);
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                });
+            } catch (Throwable t) {
+                Log.w(TAG, "system_server prefs receiver hook skipped: " + t.getMessage());
+            }
             return;
         }
 
@@ -633,7 +569,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         if ("com.nothing.launcher".equals(lpparam.packageName)) {
             loadPrefsFromXSharedPreferences();
-            Log.e(TAG, "NothingLayer handleLoadPackage in com.nothing.launcher");
+            Log.i(TAG, "NothingLayer handleLoadPackage in com.nothing.launcher");
             try {
                 XposedBridge.hookAllMethods(Application.class, "onCreate", new XC_MethodHook() {
                     @Override
@@ -687,7 +623,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         loadPrefsFromXSharedPreferences();
-        Log.e(TAG, "NothingLayer handleLoadPackage in com.android.systemui");
+        Log.i(TAG, "NothingLayer handleLoadPackage in com.android.systemui");
 
         try {
             XposedBridge.hookAllMethods(Application.class, "onCreate", new XC_MethodHook() {
@@ -696,8 +632,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                     Application app = (Application) param.thisObject;
                     if (app != null && "com.android.systemui".equals(app.getPackageName())) {
                         sAppContext = app;
+                        loadPrefsFromXSharedPreferences();
                         ensurePrefsReceiverRegistered(app);
-                        Log.e(TAG, "Application.onCreate called! Initializing with app ClassLoader.");
+                        Log.i(TAG, "Application.onCreate called! Initializing with app ClassLoader.");
                         initSystemUI(app.getClassLoader());
                     }
                 }
@@ -742,9 +679,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
             });
 
-            Log.e(TAG, "Successfully enabled Flags.enableLockscreenBlur!");
+            Log.i(TAG, "Successfully enabled Flags.enableLockscreenBlur!");
         } catch (Throwable t) {
-            Log.e(TAG, "Flags hook check: " + t.getMessage());
+            Log.w(TAG, "Flags hook check: " + t.getMessage());
         }
 
         // 2. Discover FrostedBackdropDrawable and FrostedBackdropProvider
@@ -754,14 +691,14 @@ public class XposedInit implements IXposedHookLoadPackage {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                     backdropProvider = param.thisObject;
-                    Log.e(TAG, "Captured FrostedBackdropProvider via constructor: " + backdropProvider);
+                    Log.i(TAG, "Captured FrostedBackdropProvider via constructor: " + backdropProvider);
                 }
             });
             try {
                 Object companion = XposedHelpers.getStaticObjectField(providerClass, "Companion");
                 backdropProvider = XposedHelpers.callMethod(companion, "getInstance");
             } catch (Throwable ignored) {}
-            Log.e(TAG, "FrostedBackdropProvider instance: " + backdropProvider);
+            Log.i(TAG, "FrostedBackdropProvider instance: " + backdropProvider);
 
             drawableClass = cl.loadClass("com.nothing.commBase.frosted.stdview.FrostedBackdropDrawable");
             for (Method m : drawableClass.getDeclaredMethods()) {
@@ -777,9 +714,9 @@ public class XposedInit implements IXposedHookLoadPackage {
             if (setAnimateEntranceMethod != null) setAnimateEntranceMethod.setAccessible(true);
             if (completeTransitionNowMethod != null) completeTransitionNowMethod.setAccessible(true);
             if (onThemeChangedMethod != null) onThemeChangedMethod.setAccessible(true);
-            Log.e(TAG, "FrostedBackdropDrawable methods reflected successfully!");
+            Log.i(TAG, "FrostedBackdropDrawable methods reflected successfully!");
         } catch (Throwable t) {
-            Log.e(TAG, "Frosted classes check: " + t.getMessage());
+            Log.w(TAG, "Frosted classes check: " + t.getMessage());
         }
 
         try {
@@ -787,9 +724,9 @@ public class XposedInit implements IXposedHookLoadPackage {
             sLucentColorUtilsInstance = XposedHelpers.getStaticObjectField(lucentCls, "INSTANCE");
             sGetLucentColorMethod = lucentCls.getMethod("getLucentColor", Context.class, String.class);
             sGetLucentColorMethod.setAccessible(true);
-            Log.e(TAG, "LucentColorUtils reflected successfully!");
+            Log.i(TAG, "LucentColorUtils reflected successfully!");
         } catch (Throwable t) {
-            Log.e(TAG, "LucentColorUtils check: " + t.getMessage());
+            Log.w(TAG, "LucentColorUtils check: " + t.getMessage());
         }
 
         // 3. Hook Jetpack Compose Lockscreen Shortcuts: ShortcutElementProvider

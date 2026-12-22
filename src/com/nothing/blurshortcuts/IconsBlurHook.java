@@ -232,8 +232,8 @@ public class IconsBlurHook {
     private static final int VIEW_TYPE_FOLDER = 2;
     private static final int VIEW_TYPE_WORKSPACE = 3;
     private static final int VIEW_TYPE_WIDGET = 4;
-    private static final Map<View, Integer> viewTypeCache = new WeakHashMap<>();
-    private static final Map<View, Object> themedViewTags = new WeakHashMap<>();
+    private static final Map<View, Integer> viewTypeCache = Collections.synchronizedMap(new WeakHashMap<View, Integer>());
+    private static final Map<View, Object> themedViewTags = Collections.synchronizedMap(new WeakHashMap<View, Object>());
 
     // Pre-allocated color filters (zero per-frame GC pressure; transparent placeholders are created per-View)
     private static final PorterDuffColorFilter DARK_GLYPH_FILTER = new PorterDuffColorFilter(0xFFF1F1F1, PorterDuff.Mode.SRC_IN);
@@ -280,8 +280,8 @@ public class IconsBlurHook {
         }
     }
 
-    private static final Map<View, DragState> dragStates = new WeakHashMap<>();
-    private static final Map<Object, Integer> cleanedDrawableUiMode = new WeakHashMap<>();
+    private static final Map<View, DragState> dragStates = Collections.synchronizedMap(new WeakHashMap<View, DragState>());
+    private static final Map<Object, Integer> cleanedDrawableUiMode = Collections.synchronizedMap(new WeakHashMap<Object, Integer>());
 
     private static class CachedIconBounds {
         final Rect blurBounds;
@@ -316,19 +316,19 @@ public class IconsBlurHook {
         }
     }
 
-    private static final Map<View, BackdropState> backdropStates = new WeakHashMap<>();
-    private static final Map<View, CachedIconBounds> iconBoundsCache = new WeakHashMap<>();
-    private static final Map<Bitmap, Bitmap> rawBitmaps = new WeakHashMap<>();
-    private static final Map<Bitmap, java.lang.ref.WeakReference<Bitmap>> cleanedBitmapsDark = new WeakHashMap<>();
-    private static final Map<Bitmap, Bitmap> cleanedBitmapsLight = new WeakHashMap<>();
-    private static final Set<Object> processedDrawables = Collections.newSetFromMap(new WeakHashMap<>());
-    private static final Map<View, float[]> cachedRestOffsets = new WeakHashMap<>();
+    private static final Map<View, BackdropState> backdropStates = Collections.synchronizedMap(new WeakHashMap<View, BackdropState>());
+    private static final Map<View, CachedIconBounds> iconBoundsCache = Collections.synchronizedMap(new WeakHashMap<View, CachedIconBounds>());
+    private static final Map<Bitmap, Bitmap> rawBitmaps = Collections.synchronizedMap(new WeakHashMap<Bitmap, Bitmap>());
+    private static final Map<Bitmap, java.lang.ref.WeakReference<Bitmap>> cleanedBitmapsDark = Collections.synchronizedMap(new WeakHashMap<Bitmap, java.lang.ref.WeakReference<Bitmap>>());
+    private static final Map<Bitmap, Bitmap> cleanedBitmapsLight = Collections.synchronizedMap(new WeakHashMap<Bitmap, Bitmap>());
+    private static final Set<Object> processedDrawables = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
+    private static final Map<View, float[]> cachedRestOffsets = Collections.synchronizedMap(new WeakHashMap<View, float[]>());
 
     private static final Map<String, Bitmap> appIconsByComponent = new ConcurrentHashMap<>();
     private static final Map<String, Bitmap> appIconsByPackage = new ConcurrentHashMap<>();
     private static final Map<String, Bitmap> appIconsByTitle = new ConcurrentHashMap<>();
-    private static final Map<Bitmap, Bitmap> compositePlateCacheLight = new WeakHashMap<>();
-    private static final Map<Bitmap, Bitmap> compositePlateCacheDark = new WeakHashMap<>();
+    private static final Map<Bitmap, Bitmap> compositePlateCacheLight = Collections.synchronizedMap(new WeakHashMap<Bitmap, Bitmap>());
+    private static final Map<Bitmap, Bitmap> compositePlateCacheDark = Collections.synchronizedMap(new WeakHashMap<Bitmap, Bitmap>());
     private static ClassLoader launcherClassLoader;
     private static volatile Object allAppsStoreInstance;
 

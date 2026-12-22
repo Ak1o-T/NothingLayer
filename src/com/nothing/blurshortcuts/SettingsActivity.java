@@ -3748,7 +3748,7 @@ public class SettingsActivity extends Activity {
                                         ed.putString(k, item.optString("v", ""));
                                     }
                                 }
-                                ed.apply();
+                                ed.commit();
                                 LiveIconGenerator.clearCache();
                                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                                 rebuildUi();
