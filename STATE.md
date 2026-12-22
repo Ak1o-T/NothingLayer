@@ -6,7 +6,7 @@
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.0` (`versionCode 52`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (0.66 MiB, R8).
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (0.66 MiB, R8).
 - Завершены и проверены на устройстве (`00019156O000893`) 4 этапа аудита: безопасность/live-синк, 18/18 SystemUI-хуков, R8, `HookUtils.java`.
 - Нет сброса настроек под `VectorLegacyBridge`: `XSharedPreferences` → `PrefsProvider` (`directBootAware`) → DE-кэш.
 - **Glass Customizer (7 зон):** блюр, плотность, оттенок (Nothing / Material You) и окантовка стекла (тумблер на каждую зону, 10 языков, сброс, бэкап).
