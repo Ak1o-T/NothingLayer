@@ -5,9 +5,15 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.RenderEffect;
+import android.graphics.RenderNode;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -58,6 +64,8 @@ public final class AppDrawerGlassHooks {
     private static final int TAG_ORIG_CHILD_ALPHA = 0x7e0b9209;
     private static final int TAG_ORIG_NAV_PAINT = 0x7e0b920a;
     private static final int TAG_ORIG_DRAW_BG_MASK = 0x7e0b920b;
+    private static final int TAG_ORIG_RV_BOTTOM_MARGIN = 0x7e0b920c;
+    private static final int TAG_ORIG_RV_PAD_BOTTOM = 0x7e0b920d;
     private static final float TARGET_ALL_APPS_DEPTH = 1.0f;
 
     /**
@@ -115,6 +123,17 @@ public final class AppDrawerGlassHooks {
     private static Method sComposeGetInternalCanvas;
     private static Field sComposeInternalCanvasField;
     private static Method sComposeGetSize;
+    private static RenderNode sSearchBlurNode;
+    private static boolean sRecordingSearchBlur = false;
+    private static final Path sSearchPillClipPath = new Path();
+    private static final RectF sSearchPillRect = new RectF();
+    private static final Paint sSearchPillTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint sSearchPillBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final int[] sAppsViewScreenLoc = new int[2];
+    static {
+        sSearchPillTintPaint.setStyle(Paint.Style.FILL);
+        sSearchPillBorderPaint.setStyle(Paint.Style.STROKE);
+    }
     private static final Map<View, List<Drawable>> sRvPanelDrawables =
             Collections.synchronizedMap(new WeakHashMap<View, List<Drawable>>());
     private static final Map<View, Drawable> sSingleCardDrawables =
@@ -490,6 +509,11 @@ public final class AppDrawerGlassHooks {
                             if (sl != null && sl.isAttachedToWindow()) sl.invalidate();
                         }
                     }
+                    synchronized (sSearchComposeViews) {
+                        for (View cv : sSearchComposeViews) {
+                            if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                        }
+                    }
                 }
             }
         });
@@ -620,6 +644,11 @@ public final class AppDrawerGlassHooks {
                                 if (pr != null && pr.isAttachedToWindow()) pr.invalidate();
                             }
                         }
+                        synchronized (sSearchComposeViews) {
+                            for (View cv : sSearchComposeViews) {
+                                if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                            }
+                        }
                     }
                 });
             }
@@ -671,21 +700,25 @@ public final class AppDrawerGlassHooks {
         if (vg.getTag(TAG_ORIG_CLIP_PADDING) == null) {
             vg.setTag(TAG_ORIG_CLIP_PADDING, vg.getClipToPadding());
         }
-        if (vg.getTag(TAG_ORIG_CLIP_CHILDREN) == null) {
-            vg.setTag(TAG_ORIG_CLIP_CHILDREN, vg.getClipChildren());
-        }
+        // Only unclip padding (keeps top edge cleanly clipped below the status bar!)
         vg.setClipToPadding(false);
-        vg.setClipChildren(false);
-        if (vg.getParent() instanceof ViewGroup) {
-            ViewGroup parent = (ViewGroup) vg.getParent();
-            if (parent.getTag(TAG_ORIG_CLIP_PADDING) == null) {
-                parent.setTag(TAG_ORIG_CLIP_PADDING, parent.getClipToPadding());
+
+        // Move bottomMargin into paddingBottom so apps_list_view extends to the very bottom of the screen
+        // behind the floating search pill (eliminating the horizontal seam under the pill) while keeping scroll room.
+        ViewGroup.LayoutParams lp = vg.getLayoutParams();
+        if (lp instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+            if (mlp.bottomMargin > 0) {
+                if (vg.getTag(TAG_ORIG_RV_BOTTOM_MARGIN) == null) {
+                    vg.setTag(TAG_ORIG_RV_BOTTOM_MARGIN, mlp.bottomMargin);
+                    vg.setTag(TAG_ORIG_RV_PAD_BOTTOM, vg.getPaddingBottom());
+                }
+                int origMargin = (Integer) vg.getTag(TAG_ORIG_RV_BOTTOM_MARGIN);
+                int origPadB = (Integer) vg.getTag(TAG_ORIG_RV_PAD_BOTTOM);
+                mlp.bottomMargin = 0;
+                vg.setLayoutParams(mlp);
+                vg.setPadding(vg.getPaddingLeft(), vg.getPaddingTop(), vg.getPaddingRight(), origPadB + origMargin);
             }
-            if (parent.getTag(TAG_ORIG_CLIP_CHILDREN) == null) {
-                parent.setTag(TAG_ORIG_CLIP_CHILDREN, parent.getClipChildren());
-            }
-            parent.setClipToPadding(false);
-            parent.setClipChildren(false);
         }
     }
 
@@ -696,6 +729,21 @@ public final class AppDrawerGlassHooks {
         if (cp instanceof Boolean) vg.setClipToPadding((Boolean) cp);
         Object cc = vg.getTag(TAG_ORIG_CLIP_CHILDREN);
         if (cc instanceof Boolean) vg.setClipChildren((Boolean) cc);
+
+        Object origMarginObj = vg.getTag(TAG_ORIG_RV_BOTTOM_MARGIN);
+        Object origPadObj = vg.getTag(TAG_ORIG_RV_PAD_BOTTOM);
+        if (origMarginObj instanceof Integer && origPadObj instanceof Integer) {
+            ViewGroup.LayoutParams lp = vg.getLayoutParams();
+            if (lp instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                if (mlp.bottomMargin != (Integer) origMarginObj) {
+                    mlp.bottomMargin = (Integer) origMarginObj;
+                    vg.setLayoutParams(mlp);
+                    vg.setPadding(vg.getPaddingLeft(), vg.getPaddingTop(), vg.getPaddingRight(), (Integer) origPadObj);
+                }
+            }
+        }
+
         if (vg.getParent() instanceof ViewGroup) {
             ViewGroup parent = (ViewGroup) vg.getParent();
             Object pcp = parent.getTag(TAG_ORIG_CLIP_PADDING);
@@ -1326,8 +1374,17 @@ public final class AppDrawerGlassHooks {
                             return;
                         }
 
+                        // Skip opaque circle fill on the small right action button (⋮) so the pill stays one unified glass bar
+                        if (w < acv.getWidth() * 0.45f) {
+                            param.setResult(null);
+                            return;
+                        }
+
                         Context ctx = acv.getContext();
                         if (ctx == null) return;
+                        boolean isDark = isDarkMode(ctx);
+                        float density = (ctx.getResources() != null)
+                                ? ctx.getResources().getDisplayMetrics().density : 3.0f;
                         int uiMode = (ctx.getResources() != null)
                                 ? (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                                 : Configuration.UI_MODE_NIGHT_YES;
@@ -1335,23 +1392,102 @@ public final class AppDrawerGlassHooks {
                         boolean themeChanged = (prevUi != null && prevUi != uiMode);
                         sCardLastUiMode.put(acv, uiMode);
 
-                        Drawable d = sSingleCardDrawables.get(acv);
-                        if (d == null) {
-                            d = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
-                            if (d == null) return;
-                            sSingleCardDrawables.put(acv, d);
-                        }
-
                         acv.getLocationOnScreen(sCardScreenLoc);
                         nativeCanvas.getMatrix(sComposeCanvasMatrix);
                         sComposeCanvasMatrix.getValues(sComposeMatrixValues);
                         float screenX = sCardScreenLoc[0] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_X];
                         float screenY = sCardScreenLoc[1] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_Y];
                         float pillRadius = h / 2.0f;
+                        int iw = Math.round(w);
+                        int ih = Math.round(h);
 
-                        IconsBlurHook.updateDrawerFrostedDrawable(d, screenX, screenY, pillRadius, themeChanged);
-                        d.setBounds(0, 0, Math.round(w), Math.round(h));
-                        d.draw(nativeCanvas);
+                        // Dynamic 120 FPS live GPU blur of the scrolling app icons & cards directly behind the search pill
+                        boolean drewLiveBlur = false;
+                        View appsView = sAppsViewRef.get();
+                        if (Build.VERSION.SDK_INT >= 31 && nativeCanvas.isHardwareAccelerated()
+                                && appsView != null && appsView.isAttachedToWindow() && !sRecordingSearchBlur) {
+                            try {
+                                sRecordingSearchBlur = true;
+                                if (sSearchBlurNode == null) {
+                                    sSearchBlurNode = new RenderNode("NothingLayerSearchBlur");
+                                }
+                                sSearchBlurNode.setPosition(0, 0, iw, ih);
+                                RecordingCanvas rc = sSearchBlurNode.beginRecording(iw, ih);
+                                try {
+                                    // Base layer: blurred wallpaper backdrop for transparent gaps between Smart Drawer cards
+                                    Drawable baseD = sSingleCardDrawables.get(acv);
+                                    if (baseD == null) {
+                                        baseD = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
+                                        if (baseD != null) sSingleCardDrawables.put(acv, baseD);
+                                    }
+                                    if (baseD != null) {
+                                        IconsBlurHook.updateDrawerFrostedDrawable(baseD, screenX, screenY, 0f, themeChanged);
+                                        baseD.setBounds(0, 0, iw, ih);
+                                        baseD.draw(rc);
+                                    }
+                                    // Foreground content behind pill: live scrolling app icons & frosted cards
+                                    appsView.getLocationOnScreen(sAppsViewScreenLoc);
+                                    rc.save();
+                                    rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
+                                    appsView.draw(rc);
+                                    rc.restore();
+                                } finally {
+                                    sSearchBlurNode.endRecording();
+                                }
+
+                                float blurPx = Math.max(0f, Math.min(60f, GlassStyleConfig.sDrawerBlurDp * density * 0.55f));
+                                RenderEffect eff = (blurPx >= 1.0f)
+                                        ? GlassStyleConfig.createRecentsBlurEffect(blurPx)
+                                        : null;
+                                sSearchBlurNode.setRenderEffect(eff);
+
+                                sSearchPillRect.set(0f, 0f, w, h);
+                                sSearchPillClipPath.reset();
+                                sSearchPillClipPath.addRoundRect(sSearchPillRect, pillRadius, pillRadius, Path.Direction.CW);
+
+                                nativeCanvas.save();
+                                nativeCanvas.clipPath(sSearchPillClipPath);
+                                nativeCanvas.drawRenderNode(sSearchBlurNode);
+
+                                // Translucent frosted glass tint (Nothing Neutral / Material You + Density slider)
+                                int baseTint = isDark ? 0x5616161C : 0x68FFFFFF;
+                                sSearchPillTintPaint.setColor(
+                                        GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sDrawerOpacity));
+                                nativeCanvas.drawRect(0f, 0f, w, h, sSearchPillTintPaint);
+                                nativeCanvas.restore();
+
+                                // Crisp directional specular glass border (matches HUN & cards)
+                                if (GlassStyleConfig.sDrawerBorder) {
+                                    float strokeW = Math.max(2f, 1.1f * density);
+                                    sSearchPillBorderPaint.setStrokeWidth(strokeW);
+                                    int[] gradColors = isDark
+                                            ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
+                                            : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
+                                    sSearchPillBorderPaint.setShader(new LinearGradient(
+                                            0f, 0f, w, h, gradColors,
+                                            GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP));
+                                    float halfS = strokeW * 0.5f;
+                                    sSearchPillRect.set(halfS, halfS, w - halfS, h - halfS);
+                                    nativeCanvas.drawRoundRect(sSearchPillRect, pillRadius - halfS, pillRadius - halfS, sSearchPillBorderPaint);
+                                }
+                                drewLiveBlur = true;
+                            } catch (Throwable ignored) {
+                            } finally {
+                                sRecordingSearchBlur = false;
+                            }
+                        }
+
+                        if (!drewLiveBlur) {
+                            Drawable d = sSingleCardDrawables.get(acv);
+                            if (d == null) {
+                                d = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
+                                if (d == null) return;
+                                sSingleCardDrawables.put(acv, d);
+                            }
+                            IconsBlurHook.updateDrawerFrostedDrawable(d, screenX, screenY, pillRadius, themeChanged);
+                            d.setBounds(0, 0, iw, ih);
+                            d.draw(nativeCanvas);
+                        }
                         param.setResult(null);
                     } catch (Throwable ignored) {}
                 }
