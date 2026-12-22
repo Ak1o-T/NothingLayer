@@ -140,6 +140,8 @@ public final class AppDrawerGlassHooks {
     private static Field sEntranceContainerField;
     private static Class<?> sSmartFolderCardCls;
     private static Class<?> sSmartEntranceCardCls;
+    private static Method sComputeVertScrollOffset;
+    private static volatile float sRestDefaultCardTop = -1f;
     private static Method sScrimSetBgColorMethod;
     private static Method sScrimSetColorsMethod;
     private static Class<?> sScrimColorsCls;
@@ -147,11 +149,48 @@ public final class AppDrawerGlassHooks {
     private static Method sScrimColorsGetBg;
     private static Method sScrimColorsGetFg;
 
-    private static final class DrawerSearchGlassDrawable extends GradientDrawable {
-        DrawerSearchGlassDrawable() {
-            super();
-            setShape(GradientDrawable.RECTANGLE);
+    private static final class FrostedPillBackgroundDrawable extends Drawable {
+        private final WeakReference<View> mTargetRef;
+        private Drawable mBackdrop;
+        private int mLastUiMode = -1;
+        private final int[] mLoc = new int[2];
+
+        FrostedPillBackgroundDrawable(View target) {
+            mTargetRef = new WeakReference<>(target);
         }
+
+        @Override
+        public void draw(Canvas canvas) {
+            View v = mTargetRef.get();
+            if (v == null || canvas == null) return;
+            Rect b = getBounds();
+            int w = b.width();
+            int h = b.height();
+            if (w < 8 || h < 8) return;
+            Context ctx = v.getContext();
+            if (ctx == null) return;
+            try {
+                int uiMode = (ctx.getResources() != null)
+                        ? (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                        : Configuration.UI_MODE_NIGHT_YES;
+                boolean themeChanged = (mLastUiMode != -1 && mLastUiMode != uiMode);
+                mLastUiMode = uiMode;
+
+                if (mBackdrop == null) {
+                    mBackdrop = IconsBlurHook.createDrawerFrostedDrawable(ctx, v.getClass().getClassLoader());
+                    if (mBackdrop == null) return;
+                }
+                v.getLocationOnScreen(mLoc);
+                float pillRadius = h / 2.0f;
+                IconsBlurHook.updateDrawerFrostedDrawable(mBackdrop, mLoc[0] + b.left, mLoc[1] + b.top, pillRadius, themeChanged);
+                mBackdrop.setBounds(b);
+                mBackdrop.draw(canvas);
+            } catch (Throwable ignored) {}
+        }
+
+        @Override public void setAlpha(int alpha) { if (mBackdrop != null) mBackdrop.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { if (mBackdrop != null) mBackdrop.setColorFilter(cf); }
+        @Override @SuppressWarnings("deprecation") public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     private AppDrawerGlassHooks() {}
@@ -189,6 +228,7 @@ public final class AppDrawerGlassHooks {
             Class<?> transCtrlCls = findClassSafe("com.android.launcher3.allapps.AllAppsTransitionController", cl);
             Class<?> scrimCls = findClassSafe("com.android.launcher3.views.ScrimView", cl);
             Class<?> appsContainerCls = findClassSafe("com.android.launcher3.allapps.ActivityAllAppsContainerView", cl);
+            Class<?> launcherAppsContainerCls = findClassSafe("com.android.launcher3.allapps.LauncherAllAppsContainerView", cl);
             Class<?> ntAppsContainerCls = findClassSafe("com.nothing.launcher.allapps.search.NTLauncherAllAppsContainerView", cl);
             Class<?> ntAllAppsRvCls = findClassSafe("com.nothing.launcher.allapps.search.NTAllAppsRecyclerView", cl);
             Class<?> predRowCls = findClassSafe("com.android.launcher3.appprediction.PredictionRowView", cl);
@@ -234,7 +274,7 @@ public final class AppDrawerGlassHooks {
                 hookTransitionController(transCtrlCls);
             }
             if (appsContainerCls != null) {
-                hookAppsContainer(appsContainerCls, ntAppsContainerCls);
+                hookAppsContainer(appsContainerCls, launcherAppsContainerCls, ntAppsContainerCls);
             }
             if (ntAllAppsRvCls != null) {
                 hookAllAppsRecyclerView(ntAllAppsRvCls);
@@ -476,7 +516,7 @@ public final class AppDrawerGlassHooks {
         });
     }
 
-    private static void hookAppsContainer(Class<?> appsContainerCls, Class<?> ntAppsContainerCls) {
+    private static void hookAppsContainer(Class<?> appsContainerCls, Class<?> launcherAppsContainerCls, Class<?> ntAppsContainerCls) {
         sHeaderPaintField = findFieldSafe(appsContainerCls, "mHeaderPaint");
         sNavBarScrimPaintField = findFieldSafe(appsContainerCls, "mNavBarScrimPaint");
         sBottomSheetBgField = findFieldSafe(appsContainerCls, "mBottomSheetBackground");
@@ -519,14 +559,25 @@ public final class AppDrawerGlassHooks {
                     }
                 }
             });
+            XposedBridge.hookAllMethods(ntAppsContainerCls, "isNavBarScrimAvailable", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (!sPrefEnabled) return;
+                    param.setResult(false);
+                }
+            });
         }
-        XposedBridge.hookAllMethods(appsContainerCls, "computeNavBarScrimHeight", new XC_MethodHook() {
+        XC_MethodHook zeroNavScrimHook = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!sPrefEnabled) return;
                 param.setResult(0);
             }
-        });
+        };
+        XposedBridge.hookAllMethods(appsContainerCls, "computeNavBarScrimHeight", zeroNavScrimHook);
+        if (launcherAppsContainerCls != null) {
+            XposedBridge.hookAllMethods(launcherAppsContainerCls, "computeNavBarScrimHeight", zeroNavScrimHook);
+        }
     }
 
     private static void hookAllAppsRecyclerView(final Class<?> ntAllAppsRvCls) {
@@ -557,6 +608,7 @@ public final class AppDrawerGlassHooks {
                 rvSuper = rvSuper.getSuperclass();
             }
             if (rvSuper != null) {
+                sComputeVertScrollOffset = findMethodSafe(rvSuper, "computeVerticalScrollOffset");
                 XposedBridge.hookAllMethods(rvSuper, "onScrolled", new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
@@ -768,15 +820,49 @@ public final class AppDrawerGlassHooks {
                     if (minTop != Integer.MAX_VALUE && maxBottom > minTop) {
                         float padTopExtra = 10f * density;
                         float padBotExtra = 14f * density;
-                        float cardTop = Math.max(0f, minTop - padTopExtra);
+                        int scrollY = 0;
+                        if (sComputeVertScrollOffset != null) {
+                            try {
+                                Object sy = sComputeVertScrollOffset.invoke(rv);
+                                if (sy instanceof Integer) scrollY = (Integer) sy;
+                            } catch (Throwable ignored) {}
+                        }
+
+                        // Anchor resting cardTop when at scrollY == 0, then translate smoothly upward 1:1 with scrollY
+                        // so the rounded top border scrolls cleanly off-screen instead of cutting across icons.
+                        float cardTop;
+                        if (scrollY <= 0) {
+                            cardTop = Math.max(0f, minTop - padTopExtra);
+                            sRestDefaultCardTop = cardTop;
+                        } else {
+                            float restTop = (sRestDefaultCardTop >= 0f) ? sRestDefaultCardTop : Math.max(0f, minTop - padTopExtra);
+                            cardTop = Math.max(-radius - 16f, restTop - scrollY);
+                        }
+
                         float cardBot = Math.max(maxBottom + padBotExtra, rvH);
-                        // If scrolled past the end so last item is above bottom, let bottom edge follow smoothly
                         if (maxBottom + padBotExtra < rvH) {
                             cardBot = maxBottom + padBotExtra;
                         }
-                        float sideMargin = (padL > 4) ? padL : (12f * density);
-                        float cardLeft = sideMargin;
-                        float cardRight = rvW - ((padR > 4) ? padR : (12f * density));
+
+                        // Match cardLeft & cardRight pixel-for-pixel to the top PredictionRowView card
+                        float cardLeft = 10f * density;
+                        float cardRight = rvW - 10f * density;
+                        synchronized (sPredictionRows) {
+                            for (View pr : sPredictionRows) {
+                                if (pr != null && pr.isAttachedToWindow() && pr.getWidth() > 32) {
+                                    int[] prLoc = new int[2];
+                                    pr.getLocationOnScreen(prLoc);
+                                    float pl = prLoc[0] - rvX;
+                                    float prRight = pl + pr.getWidth();
+                                    if (pl >= -4f && prRight <= rvW + 4f && prRight > pl + 32f) {
+                                        cardLeft = pl;
+                                        cardRight = prRight;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
                         if (cardRight > cardLeft + 16f && cardBot > cardTop + 16f) {
                             drawSingleFrostedPanel(rv, ctx, canvas, pool, 0,
                                     cardLeft, cardTop, cardRight - cardLeft, cardBot - cardTop,
@@ -1173,19 +1259,6 @@ public final class AppDrawerGlassHooks {
         XposedBridge.hookAllMethods(searchLayoutCls, "updateSearchBg", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onSkinChanged", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onBauhausThemeChanged", styleHook);
-        XposedBridge.hookAllMethods(searchLayoutCls, "dispatchDraw", new XC_MethodHook() {
-            @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
-                if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Canvas)) return;
-                View layout = (View) param.thisObject;
-                synchronized (sSearchLayouts) {
-                    sSearchLayouts.add(layout);
-                }
-                applySearchBarGlass(layout);
-                drawSearchPillFrosted(layout, (Canvas) param.args[0]);
-            }
-        });
     }
 
     private static void applySearchBarGlass(View layout) {
@@ -1213,7 +1286,7 @@ public final class AppDrawerGlassHooks {
             if (target == null) return;
 
             Drawable curBg = target.getBackground();
-            if (curBg != null && !(curBg instanceof DrawerSearchGlassDrawable)) {
+            if (curBg != null && !(curBg instanceof FrostedPillBackgroundDrawable)) {
                 if (target.getTag(TAG_ORIG_SEARCH_BG) == null) {
                     target.setTag(TAG_ORIG_SEARCH_BG, curBg);
                 }
@@ -1221,65 +1294,19 @@ public final class AppDrawerGlassHooks {
 
             if (!sPrefEnabled) {
                 Object origObj = target.getTag(TAG_ORIG_SEARCH_BG);
-                if (origObj instanceof Drawable && target.getBackground() == null) {
+                if (origObj instanceof Drawable && target.getBackground() instanceof FrostedPillBackgroundDrawable) {
                     target.setBackground((Drawable) origObj);
                     target.invalidate();
                 }
                 return;
             }
 
-            // Clear flat stock background; drawSearchPillFrosted renders live FrostedBackdropDrawable pill
-            if (target.getBackground() != null) {
-                target.setBackground(null);
+            // Set live FrostedBackdropDrawable pill directly as searchRelativeLayout background
+            if (!(curBg instanceof FrostedPillBackgroundDrawable)) {
+                target.setBackground(new FrostedPillBackgroundDrawable(target));
             }
             GlassStyleConfig.disableForceDark(target);
-        } catch (Throwable ignored) {}
-    }
-
-    private static void drawSearchPillFrosted(View layout, Canvas canvas) {
-        if (layout == null || canvas == null) return;
-        try {
-            View target = null;
-            if (sSearchRelativeLayoutField != null) {
-                Object obj = sSearchRelativeLayoutField.get(layout);
-                if (obj instanceof View) target = (View) obj;
-            }
-            if (target == null || target.getVisibility() != View.VISIBLE) return;
-            int w = target.getWidth();
-            int h = target.getHeight();
-            if (w < 16 || h < 16) return;
-
-            Context ctx = layout.getContext();
-            if (ctx == null) return;
-
-            int uiMode = (ctx.getResources() != null)
-                    ? (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                    : Configuration.UI_MODE_NIGHT_YES;
-            Integer prevUi = sCardLastUiMode.get(target);
-            boolean themeChanged = (prevUi != null && prevUi != uiMode);
-            sCardLastUiMode.put(target, uiMode);
-
-            Drawable d = sSingleCardDrawables.get(target);
-            if (d == null) {
-                d = IconsBlurHook.createDrawerFrostedDrawable(ctx, layout.getClass().getClassLoader());
-                if (d == null) return;
-                sSingleCardDrawables.put(target, d);
-            }
-
-            // Compute target offset relative to layout and screen
-            int[] layoutLoc = new int[2];
-            layout.getLocationOnScreen(layoutLoc);
-            target.getLocationOnScreen(sCardScreenLoc);
-            float relX = sCardScreenLoc[0] - layoutLoc[0];
-            float relY = sCardScreenLoc[1] - layoutLoc[1];
-            float pillRadius = h / 2.0f;
-
-            IconsBlurHook.updateDrawerFrostedDrawable(d, sCardScreenLoc[0], sCardScreenLoc[1], pillRadius, themeChanged);
-            canvas.save();
-            canvas.translate(relX, relY);
-            d.setBounds(0, 0, w, h);
-            d.draw(canvas);
-            canvas.restore();
+            target.invalidate();
         } catch (Throwable ignored) {}
     }
 
