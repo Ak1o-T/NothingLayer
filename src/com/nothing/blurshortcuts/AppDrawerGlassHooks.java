@@ -47,12 +47,14 @@ public final class AppDrawerGlassHooks {
     private static final int TAG_ORIG_SEARCH_BG = 0x7e0b9201;
     private static final int TAG_ORIG_VIEW_BG = 0x7e0b9202;
     private static final int TAG_ORIG_RV_PAINT = 0x7e0b9203;
-    private static final int TAG_ORIG_FG_PAINT_COLOR = 0x7e0b9204;
+    private static final int TAG_ORIG_FG_PAINT = 0x7e0b9204;
     private static final int TAG_ORIG_PRED_PAINT = 0x7e0b9205;
     private static final int TAG_SMART_CORNER_RADIUS = 0x7e0b9206;
     private static final int TAG_ORIG_CLIP_PADDING = 0x7e0b9207;
     private static final int TAG_ORIG_CLIP_CHILDREN = 0x7e0b9208;
     private static final int TAG_ORIG_CHILD_ALPHA = 0x7e0b9209;
+    private static final int TAG_ORIG_NAV_PAINT = 0x7e0b920a;
+    private static final int TAG_ORIG_DRAW_BG_MASK = 0x7e0b920b;
     private static final float TARGET_ALL_APPS_DEPTH = 1.0f;
 
     /**
@@ -107,6 +109,7 @@ public final class AppDrawerGlassHooks {
     private static final int[] sCardScreenLoc = new int[2];
     private static final RectF sTmpPanelRect = new RectF();
     private static volatile boolean sLoggedUnknownPanelType = false;
+    private static volatile boolean sLoggedSearchTree = false;
 
     private static volatile int sOrigSheetColorFallback = 0;
     private static volatile int sOrigSheetColorOverBlur = 0;
@@ -125,12 +128,15 @@ public final class AppDrawerGlassHooks {
     private static Method sGetTargetState;
     private static Method sGetStableState;
     private static Field sSearchRelativeLayoutField;
+    private static Field sSearchRippleViewField;
+    private static Field sSearchEditTextField;
     private static Field sHeaderPaintField;
     private static Field sNavBarScrimPaintField;
     private static Field sBottomSheetBgField;
     private static Field sBottomSheetColorFallbackField;
     private static Field sBottomSheetColorOverBlurField;
     private static Field sNtForegroundPaintField;
+    private static Field sNtDrawBgMaskField;
     private static Field sNtRvBgPaintField;
     private static Field sNtRvBgRadiusField;
     private static Field sNtRvPanelSizesField;
@@ -525,6 +531,7 @@ public final class AppDrawerGlassHooks {
         sIsDefaultDrawerField = findFieldSafe(appsContainerCls, "mIsDefaultDrawer");
         if (ntAppsContainerCls != null) {
             sNtForegroundPaintField = findFieldSafe(ntAppsContainerCls, "foregroundPaint");
+            sNtDrawBgMaskField = findFieldSafe(ntAppsContainerCls, "drawBgMask");
         }
 
         XC_MethodHook scrimPaintHook = new XC_MethodHook() {
@@ -1196,42 +1203,63 @@ public final class AppDrawerGlassHooks {
                 }
             }
 
-            // 3. NTLauncherAllAppsContainerView foregroundPaint (top/bottom mask)
+            // 3. NTLauncherAllAppsContainerView foregroundPaint & drawBgMask (bottom/top opaque mask)
             if (sNtForegroundPaintField != null && sNtForegroundPaintField.getDeclaringClass().isInstance(container)) {
                 Object fgObj = sNtForegroundPaintField.get(container);
-                if (fgObj instanceof Paint) {
-                    Paint fg = (Paint) fgObj;
-                    Object savedFg = container.getTag(TAG_ORIG_FG_PAINT_COLOR);
-                    if (savedFg == null && Color.alpha(fg.getColor()) > 0) {
-                        container.setTag(TAG_ORIG_FG_PAINT_COLOR, fg.getColor());
-                        savedFg = fg.getColor();
+                if (fgObj instanceof Paint && !(fgObj instanceof SilentPaint)) {
+                    container.setTag(TAG_ORIG_FG_PAINT, fgObj);
+                }
+                if (sPrefEnabled) {
+                    if (!(fgObj instanceof SilentPaint)) {
+                        sNtForegroundPaintField.set(container, sSilentPaint);
                     }
-                    if (sPrefEnabled) {
-                        fg.setAlpha(0);
-                    } else if (savedFg instanceof Integer) {
-                        fg.setColor((Integer) savedFg);
+                } else {
+                    Object origFg = container.getTag(TAG_ORIG_FG_PAINT);
+                    if (origFg instanceof Paint && fgObj instanceof SilentPaint) {
+                        sNtForegroundPaintField.set(container, origFg);
+                    }
+                }
+            }
+            if (sNtDrawBgMaskField != null && sNtDrawBgMaskField.getDeclaringClass().isInstance(container)) {
+                if (container.getTag(TAG_ORIG_DRAW_BG_MASK) == null) {
+                    container.setTag(TAG_ORIG_DRAW_BG_MASK, sNtDrawBgMaskField.getBoolean(container));
+                }
+                if (sPrefEnabled) {
+                    sNtDrawBgMaskField.setBoolean(container, false);
+                } else {
+                    Object origMask = container.getTag(TAG_ORIG_DRAW_BG_MASK);
+                    if (origMask instanceof Boolean) {
+                        sNtDrawBgMaskField.setBoolean(container, (Boolean) origMask);
                     }
                 }
             }
 
             // 4. NavBar & Header protection paints
-            if (sPrefEnabled) {
-                if (sNavBarScrimPaintField != null) {
-                    Object p = sNavBarScrimPaintField.get(container);
-                    if (p instanceof Paint) {
-                        ((Paint) p).setAlpha(0);
+            if (sNavBarScrimPaintField != null) {
+                Object p = sNavBarScrimPaintField.get(container);
+                if (p instanceof Paint && !(p instanceof SilentPaint)) {
+                    container.setTag(TAG_ORIG_NAV_PAINT, p);
+                }
+                if (sPrefEnabled) {
+                    if (!(p instanceof SilentPaint)) {
+                        sNavBarScrimPaintField.set(container, sSilentPaint);
+                    }
+                } else {
+                    Object origNav = container.getTag(TAG_ORIG_NAV_PAINT);
+                    if (origNav instanceof Paint && p instanceof SilentPaint) {
+                        sNavBarScrimPaintField.set(container, origNav);
                     }
                 }
-                if (sHeaderPaintField != null) {
-                    Object p = sHeaderPaintField.get(container);
-                    if (p instanceof Paint) {
-                        Paint hp = (Paint) p;
-                        int a = hp.getAlpha();
-                        boolean isDark = isDarkMode(container.getContext());
-                        int maxA = isDark ? 0x28 : 0x38;
-                        if (a > maxA) {
-                            hp.setAlpha(maxA);
-                        }
+            }
+            if (sPrefEnabled && sHeaderPaintField != null) {
+                Object p = sHeaderPaintField.get(container);
+                if (p instanceof Paint) {
+                    Paint hp = (Paint) p;
+                    int a = hp.getAlpha();
+                    boolean isDark = isDarkMode(container.getContext());
+                    int maxA = isDark ? 0x28 : 0x38;
+                    if (a > maxA) {
+                        hp.setAlpha(maxA);
                     }
                 }
             }
@@ -1240,6 +1268,8 @@ public final class AppDrawerGlassHooks {
 
     private static void hookSearchContainer(Class<?> searchLayoutCls) {
         sSearchRelativeLayoutField = findFieldSafe(searchLayoutCls, "searchRelativeLayout");
+        sSearchRippleViewField = findFieldSafe(searchLayoutCls, "rippleView");
+        sSearchEditTextField = findFieldSafe(searchLayoutCls, "searchEditText");
 
         XC_MethodHook styleHook = new XC_MethodHook() {
             @Override
@@ -1254,8 +1284,11 @@ public final class AppDrawerGlassHooks {
             }
         };
 
+        XposedBridge.hookAllMethods(searchLayoutCls, "initWidgets", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onFinishInflate", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onAttachedToWindow", styleHook);
+        XposedBridge.hookAllMethods(searchLayoutCls, "onEnterAllAppsFromNormalState", styleHook);
+        XposedBridge.hookAllMethods(searchLayoutCls, "setBackgroundVisibility", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "updateSearchBg", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onSkinChanged", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onBauhausThemeChanged", styleHook);
@@ -1264,17 +1297,40 @@ public final class AppDrawerGlassHooks {
     private static void applySearchBarGlass(View layout) {
         if (layout == null) return;
         try {
-            // Keep outer search container background completely transparent so apps & cards show right behind it
-            if (sPrefEnabled) {
-                Drawable outerBg = layout.getBackground();
-                if (outerBg != null) {
-                    if (layout.getTag(TAG_ORIG_VIEW_BG) == null) layout.setTag(TAG_ORIG_VIEW_BG, outerBg);
-                    layout.setBackground(null);
+            if (!sLoggedSearchTree) {
+                sLoggedSearchTree = true;
+                StringBuilder sb = new StringBuilder("SearchTree: layout=");
+                sb.append(layout.getClass().getSimpleName()).append(" bg=").append(layout.getBackground());
+                if (layout.getParent() instanceof View) {
+                    View pv = (View) layout.getParent();
+                    sb.append(" parent=").append(pv.getClass().getSimpleName()).append(" pBg=").append(pv.getBackground());
                 }
-            } else {
-                Object origOuter = layout.getTag(TAG_ORIG_VIEW_BG);
-                if (origOuter instanceof Drawable && layout.getBackground() == null) {
-                    layout.setBackground((Drawable) origOuter);
+                if (layout instanceof ViewGroup) {
+                    ViewGroup vg = (ViewGroup) layout;
+                    for (int i = 0; i < vg.getChildCount(); i++) {
+                        View c = vg.getChildAt(i);
+                        if (c != null) {
+                            sb.append(" | c").append(i).append("=").append(c.getClass().getSimpleName())
+                              .append(" bg=").append(c.getBackground());
+                        }
+                    }
+                }
+                Log.i(TAG, sb.toString());
+            }
+
+            // Keep outer search container background completely transparent so apps & cards show right behind it
+            clearOrRestoreBg(layout, sPrefEnabled);
+
+            if (sSearchRippleViewField != null) {
+                Object rvObj = sSearchRippleViewField.get(layout);
+                if (rvObj instanceof View) {
+                    clearOrRestoreBg((View) rvObj, sPrefEnabled);
+                }
+            }
+            if (sSearchEditTextField != null) {
+                Object etObj = sSearchEditTextField.get(layout);
+                if (etObj instanceof View) {
+                    clearOrRestoreBg((View) etObj, sPrefEnabled);
                 }
             }
 
@@ -1308,6 +1364,22 @@ public final class AppDrawerGlassHooks {
             GlassStyleConfig.disableForceDark(target);
             target.invalidate();
         } catch (Throwable ignored) {}
+    }
+
+    private static void clearOrRestoreBg(View v, boolean clear) {
+        if (v == null) return;
+        if (clear) {
+            Drawable bg = v.getBackground();
+            if (bg != null && !(bg instanceof FrostedPillBackgroundDrawable)) {
+                if (v.getTag(TAG_ORIG_VIEW_BG) == null) v.setTag(TAG_ORIG_VIEW_BG, bg);
+                v.setBackground(null);
+            }
+        } else {
+            Object orig = v.getTag(TAG_ORIG_VIEW_BG);
+            if (orig instanceof Drawable && v.getBackground() == null) {
+                v.setBackground((Drawable) orig);
+            }
+        }
     }
 
     private static int computeDrawerScrimColor(Context ctx, boolean isDark) {
