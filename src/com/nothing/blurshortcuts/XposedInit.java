@@ -485,6 +485,14 @@ public class XposedInit implements IXposedHookLoadPackage {
         int gOverB = getInt(map, BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR);
         int gOverO = getInt(map, BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         GlassStyleConfig.updateSystemGlass(gToastB, gToastO, gPowerB, gPowerO, gOverB, gOverO);
+        boolean gHunBorder = getBool(map, BlurPrefs.KEY_GLASS_HUN_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        boolean gVolBorder = getBool(map, BlurPrefs.KEY_GLASS_VOL_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        boolean gRecBorder = getBool(map, BlurPrefs.KEY_GLASS_RECENTS_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        boolean gWidBorder = getBool(map, BlurPrefs.KEY_GLASS_WIDGET_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        boolean gToastBorder = getBool(map, BlurPrefs.KEY_GLASS_TOAST_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        boolean gPowerBorder = getBool(map, BlurPrefs.KEY_GLASS_POWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        boolean gOverBorder = getBool(map, BlurPrefs.KEY_GLASS_OVERLAY_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        GlassStyleConfig.updateBorders(gHunBorder, gVolBorder, gRecBorder, gWidBorder, gToastBorder, gPowerBorder, gOverBorder);
         return widgetBlurChanged;
     }
 
@@ -1068,6 +1076,10 @@ public class XposedInit implements IXposedHookLoadPackage {
                                         int widgetColor = getFrostedBackdropColor(ctx, isDark);
                                         glassTintPaint.setColor(widgetColor);
                                         nativeCanvas.drawCircle(cx, cy, radius, glassTintPaint);
+                                        if (GlassStyleConfig.sWidgetBorder) {
+                                            drawFrostedSpecularBorder(nativeCanvas, null,
+                                                    0, 0, (int) width, (int) height, radius, 255, ctx);
+                                        }
                                     }
 
                                 } catch (Throwable t) {
@@ -2957,7 +2969,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                     int strokeColor = isDark ? 0x28FFFFFF : 0x45FFFFFF;
 
                                     gd.setColor(tintColor);
-                                    gd.setStroke(strokeWidth, strokeColor);
+                                    gd.setStroke(GlassStyleConfig.sHunBorder ? strokeWidth : 0, strokeColor);
                                 }
                             } catch (Throwable ignored) {}
                         }
@@ -3376,7 +3388,9 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         int tintColor = GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sVolOpacity);
         int strokeColor = isDark ? GlassStyleConfig.VOLUME_STROKE_COLOR_DARK : GlassStyleConfig.VOLUME_STROKE_COLOR_LIGHT;
-        int strokeWidth = Math.max(2, Math.round(1.0f * ctx.getResources().getDisplayMetrics().density));
+        int strokeWidth = GlassStyleConfig.sVolBorder
+                ? Math.max(2, Math.round(1.0f * ctx.getResources().getDisplayMetrics().density))
+                : 0;
 
         if (sIdVolumeBg <= 0) {
             String pkg = ctx.getPackageName();
@@ -3628,6 +3642,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         try { onThemeChangedMethod.invoke(frosted); } catch (Throwable ignored) {}
                     }
                     bgView.setTag(TAG_KEY_FROSTED_DRAWABLE, frosted);
+                    sCustomBorderFrostedDrawables.add(frosted);
                 }
             } catch (Throwable t) {
                 Log.e(TAG, "Failed creating FrostedBackdropDrawable for Lockscreen: " + t);
@@ -3635,7 +3650,9 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         // 1. Render authentic Nothing OS frosted glass card
+        int alpha255 = Math.max(0, Math.min(255, Math.round(255 * combinedAlpha * blurWeight)));
         if (frosted != null) {
+            sCustomBorderFrostedDrawables.add(frosted);
             if (ctx != null) {
                 int currentUiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
                 Integer lastUi = (Integer) bgView.getTag(TAG_KEY_LAST_UI_MODE);
@@ -3661,7 +3678,6 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
 
             frosted.setBounds(drawLeft, drawTop, drawRight, drawBottom);
-            int alpha255 = Math.max(0, Math.min(255, Math.round(255 * combinedAlpha * blurWeight)));
             frosted.setAlpha(alpha255);
             frosted.draw(canvas);
         } else {
@@ -3671,6 +3687,35 @@ public class XposedInit implements IXposedHookLoadPackage {
             int animTintAlpha = Math.round(baseTintAlpha * combinedAlpha * blurWeight);
             glassTintPaint.setColor((frostedColor & 0x00FFFFFF) | (animTintAlpha << 24));
             canvas.drawPath(clipPath, glassTintPaint);
+        }
+
+        // 1b. Directional specular glass border for Lockscreen notifications (matches HUN)
+        if (alpha255 > 0 && GlassStyleConfig.sWidgetBorder) {
+            HunBorderCache bc = (HunBorderCache) bgView.getTag(TAG_KEY_HUN_BORDER_CACHE);
+            if (bc == null) {
+                bc = new HunBorderCache();
+                bgView.setTag(TAG_KEY_HUN_BORDER_CACHE, bc);
+            }
+            if (bc.grad == null
+                    || bc.l != drawLeft || bc.t != drawTop
+                    || bc.r != drawRight || bc.b != drawBottom
+                    || bc.dark != isDark) {
+                int[] gradColors = isDark
+                        ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
+                        : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
+                bc.grad = new LinearGradient(
+                        drawLeft, drawTop, drawRight, drawBottom,
+                        gradColors, GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP);
+                bc.l = drawLeft;
+                bc.t = drawTop;
+                bc.r = drawRight;
+                bc.b = drawBottom;
+                bc.dark = isDark;
+            }
+            sHunBorderPaint.setShader(bc.grad);
+            sHunBorderPaint.setAlpha(alpha255);
+            sHunBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * densityF));
+            canvas.drawPath(clipPath, sHunBorderPaint);
         }
 
         // 2. Ripple effect for touch feedback on lockscreen cards
@@ -3914,7 +3959,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         // 5. Crisp directional specular glass border highlight (per-view cached LinearGradient)
-        if (alpha255 > 0) {
+        if (alpha255 > 0 && GlassStyleConfig.sHunBorder) {
             HunBorderCache bc = (HunBorderCache) bgView.getTag(TAG_KEY_HUN_BORDER_CACHE);
             if (bc == null) {
                 bc = new HunBorderCache();
@@ -5010,6 +5055,74 @@ public class XposedInit implements IXposedHookLoadPackage {
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
     private static final java.util.Set<Drawable> sAllFrostedDrawables =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Drawable, Boolean>()));
+    private static final java.util.Set<Drawable> sCustomBorderFrostedDrawables =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Drawable, Boolean>()));
+    private static final java.util.Map<Drawable, Float> sFrostedClipRadii =
+            Collections.synchronizedMap(new WeakHashMap<Drawable, Float>());
+    private static final java.util.Map<Drawable, HunBorderCache> sFrostedBorderCaches =
+            Collections.synchronizedMap(new WeakHashMap<Drawable, HunBorderCache>());
+    private static final RectF sFrostedBorderRectF = new RectF();
+    private static volatile Field sFrostedClipRadiusField;
+    private static volatile boolean sFrostedClipRadiusFieldChecked = false;
+
+    private static void drawFrostedSpecularBorder(
+            Canvas canvas, Drawable keyDrawable,
+            int left, int top, int right, int bottom,
+            float cornerRadius, int alpha255, Context ctx
+    ) {
+        if (canvas == null || alpha255 <= 0) return;
+        int w = right - left;
+        int h = bottom - top;
+        if (w <= 4 || h <= 4) return;
+        boolean isDark = ctx != null
+                && (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        float density = (ctx != null && ctx.getResources() != null)
+                ? ctx.getResources().getDisplayMetrics().density : 2.5f;
+        float strokeW = Math.max(1.5f, 1.05f * density);
+        float half = strokeW * 0.5f;
+        float maxR = Math.min(w, h) * 0.5f;
+        float r = Math.max(0f, Math.min(cornerRadius, maxR) - half);
+
+        LinearGradient grad;
+        if (keyDrawable != null) {
+            HunBorderCache bc = sFrostedBorderCaches.get(keyDrawable);
+            if (bc == null) {
+                bc = new HunBorderCache();
+                sFrostedBorderCaches.put(keyDrawable, bc);
+            }
+            if (bc.grad == null
+                    || bc.l != left || bc.t != top
+                    || bc.r != right || bc.b != bottom
+                    || bc.dark != isDark) {
+                int[] gradColors = isDark
+                        ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
+                        : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
+                bc.grad = new LinearGradient(
+                        left, top, right, bottom,
+                        gradColors, GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP);
+                bc.l = left;
+                bc.t = top;
+                bc.r = right;
+                bc.b = bottom;
+                bc.dark = isDark;
+            }
+            grad = bc.grad;
+        } else {
+            int[] gradColors = isDark
+                    ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
+                    : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
+            grad = new LinearGradient(
+                    left, top, right, bottom,
+                    gradColors, GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP);
+        }
+
+        sFrostedBorderRectF.set(left + half, top + half, right - half, bottom - half);
+        sHunBorderPaint.setShader(grad);
+        sHunBorderPaint.setAlpha(alpha255);
+        sHunBorderPaint.setStrokeWidth(strokeW);
+        canvas.drawRoundRect(sFrostedBorderRectF, r, r, sHunBorderPaint);
+    }
 
     /**
      * Hooks Nothing OS FrostedBackdropConfig, FrostedBackdropProvider, and FrostedBackdropDrawable
@@ -5100,6 +5213,64 @@ public class XposedInit implements IXposedHookLoadPackage {
             };
             XposedBridge.hookAllConstructors(drwCls, tintHook);
             XposedBridge.hookAllMethods(drwCls, "onThemeChanged", tintHook);
+
+            // Track clipRadius for specular border rendering on Widgets, Icons, Folders & Lockscreen shortcuts
+            XposedBridge.hookAllMethods(drwCls, "setClipRadius", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof Drawable
+                            && param.args != null && param.args.length > 0
+                            && param.args[0] instanceof Number) {
+                        sFrostedClipRadii.put((Drawable) param.thisObject, ((Number) param.args[0]).floatValue());
+                    }
+                }
+            });
+
+            // Draw directional specular glass border on FrostedBackdropDrawable when enabled
+            XposedBridge.hookAllMethods(drwCls, "draw", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (!GlassStyleConfig.sWidgetBorder) return;
+                    if (!(param.thisObject instanceof Drawable)) return;
+                    if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Canvas)) return;
+                    Drawable d = (Drawable) param.thisObject;
+                    if (sCustomBorderFrostedDrawables.contains(d)) return;
+                    Canvas canvas = (Canvas) param.args[0];
+                    Rect b = d.getBounds();
+                    if (b == null || b.width() <= 4 || b.height() <= 4) return;
+                    int alpha255 = d.getAlpha();
+                    if (alpha255 <= 0) return;
+
+                    Context ctx = sAppContext;
+                    try {
+                        Object ctxObj = XposedHelpers.getObjectField(d, "context");
+                        if (ctxObj instanceof Context) ctx = (Context) ctxObj;
+                    } catch (Throwable ignored) {}
+
+                    float cornerR = -1f;
+                    Float tracked = sFrostedClipRadii.get(d);
+                    if (tracked != null && tracked >= 0f) {
+                        cornerR = tracked;
+                    } else {
+                        if (!sFrostedClipRadiusFieldChecked) {
+                            sFrostedClipRadiusFieldChecked = true;
+                            sFrostedClipRadiusField = HookUtils.findFieldSafe(d.getClass(), "clipRadius");
+                        }
+                        if (sFrostedClipRadiusField != null) {
+                            try {
+                                Object val = sFrostedClipRadiusField.get(d);
+                                if (val instanceof Number) cornerR = ((Number) val).floatValue();
+                            } catch (Throwable ignored) {}
+                        }
+                    }
+                    if (cornerR < 0f) {
+                        float density = (ctx != null && ctx.getResources() != null)
+                                ? ctx.getResources().getDisplayMetrics().density : 2.5f;
+                        cornerR = Math.min(24f * density, Math.min(b.width(), b.height()) * 0.5f);
+                    }
+                    drawFrostedSpecularBorder(canvas, d, b.left, b.top, b.right, b.bottom, cornerR, alpha255, ctx);
+                }
+            });
         } catch (Throwable ignored) {}
     }
 
@@ -6383,19 +6554,21 @@ public class XposedInit implements IXposedHookLoadPackage {
                             }
 
                             // 4. Directional specular glass border highlight
-                            if (mBorderGrad == null || mGradW != w || mGradH != h || mGradDark != isDark) {
-                                mBorderGrad = new LinearGradient(
-                                        b.left, b.top, b.right, b.bottom,
-                                        isDark ? sRecentsBorderColorsDark : sRecentsBorderColorsLight,
-                                        sRecentsBorderStops, Shader.TileMode.CLAMP);
-                                mGradW = w;
-                                mGradH = h;
-                                mGradDark = isDark;
-                                mBorderPaint.setShader(mBorderGrad);
+                            if (GlassStyleConfig.sRecentsBorder) {
+                                if (mBorderGrad == null || mGradW != w || mGradH != h || mGradDark != isDark) {
+                                    mBorderGrad = new LinearGradient(
+                                            b.left, b.top, b.right, b.bottom,
+                                            isDark ? sRecentsBorderColorsDark : sRecentsBorderColorsLight,
+                                            sRecentsBorderStops, Shader.TileMode.CLAMP);
+                                    mGradW = w;
+                                    mGradH = h;
+                                    mGradDark = isDark;
+                                    mBorderPaint.setShader(mBorderGrad);
+                                }
+                                mBorderPaint.setAlpha(alpha255);
+                                mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * density));
+                                canvas.drawPath(mPath, mBorderPaint);
                             }
-                            mBorderPaint.setAlpha(alpha255);
-                            mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * density));
-                            canvas.drawPath(mPath, mBorderPaint);
 
                             if (mRipple != null) {
                                 try {
@@ -6458,19 +6631,21 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
 
                 // Directional specular glass border highlight
-                if (mBorderGrad == null || mGradW != w || mGradH != h || mGradDark != isDark) {
-                    mBorderGrad = new LinearGradient(
-                            b.left, b.top, b.right, b.bottom,
-                            isDark ? sRecentsBorderColorsDark : sRecentsBorderColorsLight,
-                            sRecentsBorderStops, Shader.TileMode.CLAMP);
-                    mGradW = w;
-                    mGradH = h;
-                    mGradDark = isDark;
-                    mBorderPaint.setShader(mBorderGrad);
+                if (GlassStyleConfig.sRecentsBorder) {
+                    if (mBorderGrad == null || mGradW != w || mGradH != h || mGradDark != isDark) {
+                        mBorderGrad = new LinearGradient(
+                                b.left, b.top, b.right, b.bottom,
+                                isDark ? sRecentsBorderColorsDark : sRecentsBorderColorsLight,
+                                sRecentsBorderStops, Shader.TileMode.CLAMP);
+                        mGradW = w;
+                        mGradH = h;
+                        mGradDark = isDark;
+                        mBorderPaint.setShader(mBorderGrad);
+                    }
+                    mBorderPaint.setAlpha(alpha255);
+                    mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * density));
+                    canvas.drawPath(mPath, mBorderPaint);
                 }
-                mBorderPaint.setAlpha(alpha255);
-                mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * density));
-                canvas.drawPath(mPath, mBorderPaint);
 
                 if (mRipple != null) {
                     try {
@@ -6573,19 +6748,21 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
 
             // 4. Directional specular glass border highlight
-            if (mBorderGrad == null || mGradW != w || mGradH != drawH || mGradDark != isDark) {
-                mBorderGrad = new LinearGradient(
-                        b.left, b.top, b.right, drawBot,
-                        isDark ? sRecentsBorderColorsDark : sRecentsBorderColorsLight,
-                        sRecentsBorderStops, Shader.TileMode.CLAMP);
-                mGradW = w;
-                mGradH = drawH;
-                mGradDark = isDark;
-                mBorderPaint.setShader(mBorderGrad);
+            if (GlassStyleConfig.sRecentsBorder) {
+                if (mBorderGrad == null || mGradW != w || mGradH != drawH || mGradDark != isDark) {
+                    mBorderGrad = new LinearGradient(
+                            b.left, b.top, b.right, drawBot,
+                            isDark ? sRecentsBorderColorsDark : sRecentsBorderColorsLight,
+                            sRecentsBorderStops, Shader.TileMode.CLAMP);
+                    mGradW = w;
+                    mGradH = drawH;
+                    mGradDark = isDark;
+                    mBorderPaint.setShader(mBorderGrad);
+                }
+                mBorderPaint.setAlpha(winAlpha);
+                mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * density));
+                canvas.drawPath(mPath, mBorderPaint);
             }
-            mBorderPaint.setAlpha(winAlpha);
-            mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * density));
-            canvas.drawPath(mPath, mBorderPaint);
 
             // 5. Preserved RippleDrawable touch feedback
             if (mRipple != null) {

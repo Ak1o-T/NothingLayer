@@ -332,7 +332,9 @@ public final class SystemGlassHooks {
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
         circle.setColor(isDark ? 0x18FFFFFF : 0x0C000000);
-        circle.setStroke(Math.max(1, Math.round(1.0f * d)), isDark ? 0x2EFFFFFF : 0x22000000);
+        if (GlassStyleConfig.sOverlayBorder) {
+            circle.setStroke(Math.max(1, Math.round(1.0f * d)), isDark ? 0x2EFFFFFF : 0x22000000);
+        }
         v.setBackground(circle);
     }
 
@@ -1022,11 +1024,15 @@ public final class SystemGlassHooks {
             }
 
             // 3. Crisp specular glass border
-            int strokeColor = isDark ? 0x2EFFFFFF : 0x20000000;
-            mBorderPaint.setColor(strokeColor);
-            mBorderPaint.setAlpha(Math.round(Color.alpha(strokeColor) * (alpha255 / 255f)));
-            mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.0f * density));
-            canvas.drawPath(mPath, mBorderPaint);
+            boolean drawBorder = (mKind == KIND_POWER_MENU) ? GlassStyleConfig.sPowerBorder
+                    : ((mKind == KIND_OVERLAY) ? GlassStyleConfig.sOverlayBorder : GlassStyleConfig.sToastBorder);
+            if (drawBorder) {
+                int strokeColor = isDark ? 0x2EFFFFFF : 0x20000000;
+                mBorderPaint.setColor(strokeColor);
+                mBorderPaint.setAlpha(Math.round(Color.alpha(strokeColor) * (alpha255 / 255f)));
+                mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.0f * density));
+                canvas.drawPath(mPath, mBorderPaint);
+            }
 
             canvas.restore();
         }

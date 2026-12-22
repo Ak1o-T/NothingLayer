@@ -110,6 +110,14 @@ public final class BlurPrefs {
     public static final String KEY_GLASS_OVERLAY_BLUR = "glass_overlay_blur";
     public static final String KEY_GLASS_OVERLAY_OPACITY = "glass_overlay_opacity";
 
+    public static final String KEY_GLASS_HUN_BORDER = "glass_hun_border";
+    public static final String KEY_GLASS_VOL_BORDER = "glass_vol_border";
+    public static final String KEY_GLASS_RECENTS_BORDER = "glass_recents_border";
+    public static final String KEY_GLASS_WIDGET_BORDER = "glass_widget_border";
+    public static final String KEY_GLASS_TOAST_BORDER = "glass_toast_border";
+    public static final String KEY_GLASS_POWER_BORDER = "glass_power_border";
+    public static final String KEY_GLASS_OVERLAY_BORDER = "glass_overlay_border";
+
     public static final int DEFAULT_GLASS_HUN_BLUR = 32;      // 0..64 dp
     public static final int DEFAULT_GLASS_VOL_BLUR = 28;      // 0..64 dp
     public static final int DEFAULT_GLASS_RECENTS_BLUR = 22;  // 0..64 dp
@@ -118,6 +126,7 @@ public final class BlurPrefs {
     public static final int DEFAULT_GLASS_POWER_BLUR = 28;    // 0..64 dp
     public static final int DEFAULT_GLASS_OVERLAY_BLUR = 28;  // 0..64 dp
     public static final int DEFAULT_GLASS_OPACITY = 50;       // 0..100% (50 = stock)
+    public static final boolean DEFAULT_GLASS_BORDER = true;
 
     // App UI appearance & localization
     public static final String KEY_APP_THEME = "app_theme";

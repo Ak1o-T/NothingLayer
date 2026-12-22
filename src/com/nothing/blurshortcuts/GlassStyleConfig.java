@@ -49,6 +49,14 @@ public final class GlassStyleConfig {
     public static volatile int sOverlayBlurDp = BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR;
     public static volatile int sOverlayOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
 
+    public static volatile boolean sHunBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
+    public static volatile boolean sVolBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
+    public static volatile boolean sRecentsBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
+    public static volatile boolean sWidgetBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
+    public static volatile boolean sToastBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
+    public static volatile boolean sPowerBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
+    public static volatile boolean sOverlayBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
+
     private static ColorMatrixColorFilter sRecentsSaturationFilter;
     private static volatile int sCachedAccentDark = 0;
     private static volatile int sCachedAccentLight = 0;
@@ -93,6 +101,26 @@ public final class GlassStyleConfig {
         sPowerOpacity = clamp(powerOpacity, 0, 100);
         sOverlayBlurDp = clamp(overlayBlurDp, 0, 64);
         sOverlayOpacity = clamp(overlayOpacity, 0, 100);
+    }
+
+    public static boolean updateBorders(
+            boolean hunBorder,
+            boolean volBorder,
+            boolean recentsBorder,
+            boolean widgetBorder,
+            boolean toastBorder,
+            boolean powerBorder,
+            boolean overlayBorder
+    ) {
+        boolean prevWidgetBorder = sWidgetBorder;
+        sHunBorder = hunBorder;
+        sVolBorder = volBorder;
+        sRecentsBorder = recentsBorder;
+        sWidgetBorder = widgetBorder;
+        sToastBorder = toastBorder;
+        sPowerBorder = powerBorder;
+        sOverlayBorder = overlayBorder;
+        return sWidgetBorder != prevWidgetBorder;
     }
 
     private static int clamp(int v, int min, int max) {

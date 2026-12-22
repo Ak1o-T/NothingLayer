@@ -216,6 +216,7 @@ public final class AppStrings {
         en.put("glass_preview_toast_text", "NothingLayer frosted glass preview");
         en.put("glass_blur_lbl", "Blur strength");
         en.put("glass_opacity_lbl", "Glass density");
+        en.put("glass_border_lbl", "Glass border");
         en.put("glass_reset_btn", "Reset defaults");
         en.put("glass_reset_ok", "Glass settings reset to defaults");
         en.put("toast_blur_t", "Toast notifications blur");
@@ -424,6 +425,7 @@ public final class AppStrings {
         ru.put("glass_preview_toast_text", "Предпросмотр стекла NothingLayer");
         ru.put("glass_blur_lbl", "Сила размытия");
         ru.put("glass_opacity_lbl", "Плотность стекла");
+        ru.put("glass_border_lbl", "Окантовка стекла");
         ru.put("glass_reset_btn", "Сбросить по умолчанию");
         ru.put("glass_reset_ok", "Настройки стекла сброшены");
         ru.put("toast_blur_t", "Стекло Toast-уведомлений");
@@ -632,6 +634,7 @@ public final class AppStrings {
         zh.put("glass_preview_toast_text", "NothingLayer 毛玻璃预览");
         zh.put("glass_blur_lbl", "模糊强度");
         zh.put("glass_opacity_lbl", "玻璃浓度");
+        zh.put("glass_border_lbl", "玻璃边框");
         zh.put("glass_reset_btn", "恢复默认");
         zh.put("glass_reset_ok", "已恢复默认毛玻璃设置");
         zh.put("toast_blur_t", "Toast 提示毛玻璃");
@@ -840,6 +843,7 @@ public final class AppStrings {
         es.put("glass_preview_toast_text", "Vista previa de cristal NothingLayer");
         es.put("glass_blur_lbl", "Nivel de desenfoque");
         es.put("glass_opacity_lbl", "Densidad del cristal");
+        es.put("glass_border_lbl", "Borde del cristal");
         es.put("glass_reset_btn", "Restablecer valores");
         es.put("glass_reset_ok", "Ajustes de cristal restablecidos");
         es.put("toast_blur_t", "Cristal en avisos Toast");
@@ -1048,6 +1052,7 @@ public final class AppStrings {
         de.put("glass_preview_toast_text", "NothingLayer Milchglas-Vorschau");
         de.put("glass_blur_lbl", "Unschärfestärke");
         de.put("glass_opacity_lbl", "Glasdichte");
+        de.put("glass_border_lbl", "Glasrand");
         de.put("glass_reset_btn", "Standard zurücksetzen");
         de.put("glass_reset_ok", "Glaseinstellungen zurückgesetzt");
         de.put("toast_blur_t", "Toast-Benachrichtigungen Glas");
@@ -1256,6 +1261,7 @@ public final class AppStrings {
         fr.put("glass_preview_toast_text", "Aperçu verre dépoli NothingLayer");
         fr.put("glass_blur_lbl", "Intensité du flou");
         fr.put("glass_opacity_lbl", "Densité du verre");
+        fr.put("glass_border_lbl", "Bordure du verre");
         fr.put("glass_reset_btn", "Réinitialiser");
         fr.put("glass_reset_ok", "Paramètres du verre réinitialisés");
         fr.put("toast_blur_t", "Verre pour notifications Toast");
@@ -1464,6 +1470,7 @@ public final class AppStrings {
         pt.put("glass_preview_toast_text", "Prévia de vidro NothingLayer");
         pt.put("glass_blur_lbl", "Intensidade do desfoque");
         pt.put("glass_opacity_lbl", "Densidade do vidro");
+        pt.put("glass_border_lbl", "Borda do vidro");
         pt.put("glass_reset_btn", "Redefinir padrões");
         pt.put("glass_reset_ok", "Configurações de vidro redefinidas");
         pt.put("toast_blur_t", "Vidro em avisos Toast");
@@ -1672,6 +1679,7 @@ public final class AppStrings {
         ja.put("glass_preview_toast_text", "NothingLayer フロストガラス プレビュー");
         ja.put("glass_blur_lbl", "ぼかし強度");
         ja.put("glass_opacity_lbl", "ガラス濃度");
+        ja.put("glass_border_lbl", "ガラスの枠線");
         ja.put("glass_reset_btn", "デフォルトに戻す");
         ja.put("glass_reset_ok", "ガラス設定をリセットしました");
         ja.put("toast_blur_t", "トースト通知のガラス効果");
@@ -1880,6 +1888,7 @@ public final class AppStrings {
         ko.put("glass_preview_toast_text", "NothingLayer 글래스 미리보기");
         ko.put("glass_blur_lbl", "블러 강도");
         ko.put("glass_opacity_lbl", "유리 밀도");
+        ko.put("glass_border_lbl", "유리 테두리");
         ko.put("glass_reset_btn", "기본값으로 재설정");
         ko.put("glass_reset_ok", "유리 설정이 초기화되었습니다");
         ko.put("toast_blur_t", "토스트 알림 유리 효과");
@@ -2088,6 +2097,7 @@ public final class AppStrings {
         uk.put("glass_preview_toast_text", "Попередній перегляд скла NothingLayer");
         uk.put("glass_blur_lbl", "Сила розмиття");
         uk.put("glass_opacity_lbl", "Щільність скла");
+        uk.put("glass_border_lbl", "Окантовка скла");
         uk.put("glass_reset_btn", "Скинути за замовчуванням");
         uk.put("glass_reset_ok", "Налаштування скла скинуто");
         uk.put("toast_blur_t", "Скло Toast-сповіщень");
