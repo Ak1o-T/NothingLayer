@@ -1403,14 +1403,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                 XC_MethodHook bouncerShowHook = new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                        Log.e(TAG, "StatusBarKeyguardViewManager show hook: " + param.method.getName());
                         onBouncerShowingChanged(true);
                     }
                 };
                 XC_MethodHook bouncerHideHook = new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        Log.e(TAG, "StatusBarKeyguardViewManager hide hook: " + param.method.getName());
                         onBouncerShowingChanged(false);
                     }
                 };
@@ -1465,14 +1463,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                 XposedBridge.hookAllMethods(pbiCls, "show", new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                        Log.e(TAG, "PrimaryBouncerInteractor.show called!");
                         onBouncerShowingChanged(true);
                     }
                 });
                 XposedBridge.hookAllMethods(pbiCls, "hide", new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        Log.e(TAG, "PrimaryBouncerInteractor.hide called!");
                         onBouncerShowingChanged(false);
                     }
                 });
@@ -1483,14 +1479,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                 XC_MethodHook bouncerRepoShowHook = new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                        Log.e(TAG, "KeyguardBouncerRepositoryImpl show: " + param.method.getName());
                         onBouncerShowingChanged(true, "KeyguardBouncerRepositoryImpl." + param.method.getName());
                     }
                 };
                 XC_MethodHook bouncerRepoHideHook = new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        Log.e(TAG, "KeyguardBouncerRepositoryImpl hide: " + param.method.getName());
                         onBouncerShowingChanged(false, "KeyguardBouncerRepositoryImpl." + param.method.getName());
                     }
                 };
@@ -4474,7 +4468,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static void onBouncerShowingChanged(boolean showing, String reason) {
         if (sBouncerShowing == showing) return;
         sBouncerShowing = showing;
-        Log.e(TAG, "onBouncerShowingChanged: " + showing + " (" + reason + ")");
         Handler h = getMainHandler();
         if (showing) {
             sBouncerFullyShown = false;

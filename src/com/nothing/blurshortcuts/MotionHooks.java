@@ -40,6 +40,13 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
+import static com.nothing.blurshortcuts.HookUtils.easeInExpo;
+import static com.nothing.blurshortcuts.HookUtils.easeOutExpo;
+import static com.nothing.blurshortcuts.HookUtils.findClassSafe;
+import static com.nothing.blurshortcuts.HookUtils.findFieldSafe;
+import static com.nothing.blurshortcuts.HookUtils.findMethodSafe;
+import static com.nothing.blurshortcuts.HookUtils.getStaticFieldSafe;
+
 /**
  * Modular motion, transition blur, and display corner hooks for Nothing OS 5.0:
  *  - App Transition & Recents Depth Blur (Launcher3 BaseDepthControllerImpl)
@@ -66,8 +73,6 @@ public final class MotionHooks {
     private static boolean sShadeQsInstalled = false;
     private static boolean sHapticNoThrottleInstalled = false;
 
-    private static final float EXPO_NORM = 1f - (float) Math.pow(2.0, -10.0);
-
     private MotionHooks() {}
 
     public static void updatePrefs(boolean appTransitionBlur, boolean hunFly,
@@ -81,18 +86,6 @@ public final class MotionHooks {
         sPrefNotifPopupExpo = notifPopupExpo;
         sPrefShadeQsExpo = shadeQsExpo;
         sPrefHapticNoThrottle = hapticNoThrottle;
-    }
-
-    private static float easeOutExpo(float t) {
-        if (t >= 1f) return 1f;
-        if (t <= 0f) return 0f;
-        return (1f - (float) Math.pow(2.0, -10.0 * t)) / EXPO_NORM;
-    }
-
-    private static float easeInExpo(float t) {
-        if (t <= 0f) return 0f;
-        if (t >= 1f) return 1f;
-        return ((float) Math.pow(2.0, 10.0 * (t - 1.0)) - (float) Math.pow(2.0, -10.0)) / EXPO_NORM;
     }
 
     // =========================================================================
@@ -1307,51 +1300,6 @@ public final class MotionHooks {
             }
         } catch (Throwable t) {
             Log.e(TAG, "initHapticNoThrottle failed: " + t.getMessage());
-        }
-    }
-
-    // =========================================================================
-    // Reflection utilities
-    // =========================================================================
-    private static Class<?> findClassSafe(String name, ClassLoader cl) {
-        try {
-            return XposedHelpers.findClass(name, cl);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static Object getStaticFieldSafe(Class<?> cls, String name) {
-        try {
-            Field f = cls.getField(name);
-            f.setAccessible(true);
-            return f.get(null);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static Field findFieldSafe(Class<?> cls, String name) {
-        Class<?> cur = cls;
-        while (cur != null && cur != Object.class) {
-            try {
-                Field f = cur.getDeclaredField(name);
-                f.setAccessible(true);
-                return f;
-            } catch (NoSuchFieldException ignored) {
-                cur = cur.getSuperclass();
-            }
-        }
-        return null;
-    }
-
-    private static Method findMethodSafe(Class<?> cls, String name, Class<?>... params) {
-        try {
-            Method m = cls.getMethod(name, params);
-            m.setAccessible(true);
-            return m;
-        } catch (Throwable ignored) {
-            return null;
         }
     }
 }

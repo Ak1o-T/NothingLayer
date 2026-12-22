@@ -21,6 +21,10 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
+import static com.nothing.blurshortcuts.HookUtils.EASE_OUT_EXPO;
+import static com.nothing.blurshortcuts.HookUtils.findClassSafe;
+import static com.nothing.blurshortcuts.HookUtils.findFieldSafe;
+
 /**
  * Stage 2 Nothing Launcher Performance & Smooth Animations hooks (DexKit-backed):
  *  - 25. Lighter launcher main thread (KEY_LAUNCHER_GESTURE_LEAN):
@@ -46,19 +50,6 @@ public final class LauncherPerfAndAnimHooks {
         sPrefGestureLean = gestureLean;
         sPrefAnimExpo = animExpo;
     }
-
-    private static float easeOutExpo(float t) {
-        if (t >= 1f) return 1f;
-        if (t <= 0f) return 0f;
-        return 1f - (float) Math.pow(2.0, -10.0 * t);
-    }
-
-    private static final Interpolator EASE_OUT_EXPO = new Interpolator() {
-        @Override
-        public float getInterpolation(float t) {
-            return easeOutExpo(t);
-        }
-    };
 
     public static synchronized void initLauncher(Context ctx, ClassLoader cl) {
         if (cl == null) return;
@@ -381,30 +372,5 @@ public final class LauncherPerfAndAnimHooks {
                 child.setInterpolator((TimeInterpolator) EASE_OUT_EXPO);
             }
         }
-    }
-
-    // =========================================================================
-    // Reflection utilities
-    // =========================================================================
-    private static Class<?> findClassSafe(String name, ClassLoader cl) {
-        try {
-            return XposedHelpers.findClass(name, cl);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static Field findFieldSafe(Class<?> cls, String name) {
-        Class<?> cur = cls;
-        while (cur != null && cur != Object.class) {
-            try {
-                Field f = cur.getDeclaredField(name);
-                f.setAccessible(true);
-                return f;
-            } catch (NoSuchFieldException ignored) {
-                cur = cur.getSuperclass();
-            }
-        }
-        return null;
     }
 }

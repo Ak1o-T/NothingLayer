@@ -15,10 +15,13 @@ Xposed/LSPosed-модуль визуальных и анимационных у�
 - Завершён и проверен на устройстве этап 3 аудита:
   - `build.sh` переведён с `D8` на `R8` (`--release`, `-dontobfuscate`) с [proguard-rules.pro](proguard-rules.pro).
   - Размер `bin/NothingLayer.apk` уменьшен с **1.41 MiB → 0.66 MiB (-53%)**, DEX ужался ~в 3 раза за счёт удаления неиспользуемого `kotlin-stdlib`; подпись совместима с установленным APK.
-- Сборка `./build.sh` → `bin/NothingLayer.apk`; `build_env/` в `.gitignore`.
+- Завершён и проверен на устройстве этап 4 аудита:
+  - Общие утилиты рефлексии (`findClassSafe`, `findFieldSafe`, `findMethodSafe`, `getStaticFieldSafe`, `findPrefixedMethod`) и нормализованные кривые `easeOutExpo`/`easeInExpo` вынесены в [HookUtils.java](src/com/nothing/blurshortcuts/HookUtils.java); дубли удалены из 7 классов хуков (~270 строк дубликатов).
+  - Убран частый `Log.e`-спам bouncer-событий в `XposedInit.java`.
+- Сборка `./build.sh` → `bin/NothingLayer.apk` (0.66 MiB, R8); `build_env/` в `.gitignore`.
 
 ## Следующие шаги
-- Этап 4 аудита: вынос общих `HookUtils`/`AnimUtils`, очистка шумных `Log.e` в `XposedInit.java` и декомпозиция монолита.
+- Все 4 этапа аудита завершены и проверены на устройстве. При необходимости — подготовить релиз (поднять `versionCode`/`versionName`, обновить README/changelog).
 
 ## Грабли
 - `build_env` — локальный симлинк на тулчейн, не коммитить.

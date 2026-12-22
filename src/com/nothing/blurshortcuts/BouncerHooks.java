@@ -24,6 +24,10 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
+import static com.nothing.blurshortcuts.HookUtils.findClassSafe;
+import static com.nothing.blurshortcuts.HookUtils.findFieldSafe;
+import static com.nothing.blurshortcuts.HookUtils.findPrefixedMethod;
+
 /**
  * PIN Bouncer & AOD Wake Optimization hooks for Nothing OS 5.0 (Android 17 / SystemUI):
  *  1. Larger bouncer prompt (14sp -> 20sp)
@@ -865,40 +869,5 @@ public final class BouncerHooks {
                 return null;
             }
         });
-    }
-
-    private static Class<?> findClassSafe(String name, ClassLoader cl) {
-        try {
-            return XposedHelpers.findClass(name, cl);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static Method findPrefixedMethod(Class<?> cls, String prefix, String preferredName, Class<?>... params) {
-        if (cls == null) return null;
-        Method fallback = null;
-        for (Method m : cls.getMethods()) {
-            String n = m.getName();
-            if (!n.startsWith(prefix) || n.contains("$")) continue;
-            if (!Arrays.equals(m.getParameterTypes(), params)) continue;
-            if (preferredName != null && preferredName.equals(n)) return m;
-            if (fallback == null) fallback = m;
-        }
-        return fallback;
-    }
-
-    private static Field findFieldSafe(Class<?> cls, String name) {
-        Class<?> cur = cls;
-        while (cur != null && cur != Object.class) {
-            try {
-                Field f = cur.getDeclaredField(name);
-                f.setAccessible(true);
-                return f;
-            } catch (NoSuchFieldException ignored) {
-                cur = cur.getSuperclass();
-            }
-        }
-        return null;
     }
 }

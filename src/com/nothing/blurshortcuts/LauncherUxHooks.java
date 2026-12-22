@@ -27,6 +27,10 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
+import static com.nothing.blurshortcuts.HookUtils.easeOutExpo;
+import static com.nothing.blurshortcuts.HookUtils.findClassSafe;
+import static com.nothing.blurshortcuts.HookUtils.findFieldSafe;
+
 /**
  * Nothing Launcher UX & Gesture hooks (Stage 1 — no DexKit):
  *  - 27. App drawer back gesture (no predictive-back shrink, light 0.96 home pull-back, 300ms easeOutExpo close)
@@ -45,12 +49,6 @@ public final class LauncherUxHooks {
     public static void updatePrefs(boolean drawerBack, boolean thumbReach) {
         sPrefDrawerBack = drawerBack;
         sPrefThumbReach = thumbReach;
-    }
-
-    private static float easeOutExpo(float t) {
-        if (t >= 1f) return 1f;
-        if (t <= 0f) return 0f;
-        return 1f - (float) Math.pow(2.0, -10.0 * t);
     }
 
     public static synchronized void initLauncher(ClassLoader cl) {
@@ -777,30 +775,5 @@ public final class LauncherUxHooks {
         sMode = MODE_IDLE;
         if (sGatherAnim != null) sGatherAnim.cancel();
         finishThumbReach(sItems);
-    }
-
-    // =========================================================================
-    // Reflection utilities
-    // =========================================================================
-    private static Class<?> findClassSafe(String name, ClassLoader cl) {
-        try {
-            return XposedHelpers.findClass(name, cl);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static Field findFieldSafe(Class<?> cls, String name) {
-        Class<?> cur = cls;
-        while (cur != null && cur != Object.class) {
-            try {
-                Field f = cur.getDeclaredField(name);
-                f.setAccessible(true);
-                return f;
-            } catch (NoSuchFieldException ignored) {
-                cur = cur.getSuperclass();
-            }
-        }
-        return null;
     }
 }

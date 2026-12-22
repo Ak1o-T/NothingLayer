@@ -34,6 +34,9 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
+import static com.nothing.blurshortcuts.HookUtils.findClassSafe;
+import static com.nothing.blurshortcuts.HookUtils.findFieldSafe;
+
 /**
  * Navigation hooks for Nothing OS 5.0 (Android 17):
  *  - 29. AOSP-width gesture handle (108dp instead of 48dp, in com.nothing.launcher)
@@ -656,30 +659,5 @@ public final class NavigationHooks {
                 @Override public void onLowMemory() {}
             });
         } catch (Throwable ignored) {}
-    }
-
-    // =========================================================================
-    // Reflection utilities
-    // =========================================================================
-    private static Class<?> findClassSafe(String name, ClassLoader cl) {
-        try {
-            return XposedHelpers.findClass(name, cl);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static Field findFieldSafe(Class<?> cls, String name) {
-        Class<?> cur = cls;
-        while (cur != null && cur != Object.class) {
-            try {
-                Field f = cur.getDeclaredField(name);
-                f.setAccessible(true);
-                return f;
-            } catch (NoSuchFieldException ignored) {
-                cur = cur.getSuperclass();
-            }
-        }
-        return null;
     }
 }

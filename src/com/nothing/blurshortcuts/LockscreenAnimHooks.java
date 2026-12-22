@@ -39,6 +39,11 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
+import static com.nothing.blurshortcuts.HookUtils.easeOutExpo;
+import static com.nothing.blurshortcuts.HookUtils.findClassSafe;
+import static com.nothing.blurshortcuts.HookUtils.findFieldSafe;
+import static com.nothing.blurshortcuts.HookUtils.findMethodSafe;
+
 /**
  * Lock screen animation hooks (Stage 2 / Group B) for Nothing OS 5.0 (Android 17):
  *  1. AOD widget crossfade (500ms easeOutExpo RenderNode snapshot crossfade)
@@ -60,12 +65,6 @@ public final class LockscreenAnimHooks {
         sPrefWidgetAodCrossfade = widgetAodCrossfade;
         sPrefUnlockZoom = unlockZoom;
         sPrefWakeAnim = wakeAnim;
-    }
-
-    private static float easeOutExpo(float t) {
-        if (t >= 1f) return 1f;
-        if (t <= 0f) return 0f;
-        return 1f - (float) Math.pow(2.0, -10.0 * t);
     }
 
     public static synchronized void initSystemUI(ClassLoader cl) {
@@ -833,44 +832,5 @@ public final class LockscreenAnimHooks {
         } catch (Throwable t) {
             Log.e(TAG, "installWakeSleepAnim failed: " + t.getMessage());
         }
-    }
-
-    // =========================================================================
-    // Reflection utilities
-    // =========================================================================
-    private static Class<?> findClassSafe(String name, ClassLoader cl) {
-        try {
-            return XposedHelpers.findClass(name, cl);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static Field findFieldSafe(Class<?> cls, String name) {
-        Class<?> cur = cls;
-        while (cur != null && cur != Object.class) {
-            try {
-                Field f = cur.getDeclaredField(name);
-                f.setAccessible(true);
-                return f;
-            } catch (NoSuchFieldException ignored) {
-                cur = cur.getSuperclass();
-            }
-        }
-        return null;
-    }
-
-    private static Method findMethodSafe(Class<?> cls, String name, Class<?>... params) {
-        Class<?> cur = cls;
-        while (cur != null && cur != Object.class) {
-            try {
-                Method m = cur.getDeclaredMethod(name, params);
-                m.setAccessible(true);
-                return m;
-            } catch (NoSuchMethodException ignored) {
-                cur = cur.getSuperclass();
-            }
-        }
-        return null;
     }
 }
