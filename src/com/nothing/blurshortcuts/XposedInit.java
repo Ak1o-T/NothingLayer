@@ -632,7 +632,16 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 int strokeWidth = GlassStyleConfig.sVolBorder
                                         ? Math.max(2, Math.round(1.0f * vctx.getResources().getDisplayMetrics().density))
                                         : 0;
+                                int cornerRadius = sVolCornerRadiusPx;
+                                if (v.getWidth() > 0) {
+                                    int halfW = v.getWidth() / 2;
+                                    if (halfW > 0 && halfW <= cornerRadius * 2) cornerRadius = halfW;
+                                }
+                                int blurRadius = (GlassStyleConfig.sVolBlurDp == BlurPrefs.DEFAULT_GLASS_VOL_BLUR)
+                                        ? sVolBlurRadiusPx
+                                        : Math.round(GlassStyleConfig.sVolBlurDp * vctx.getResources().getDisplayMetrics().density);
                                 BlurredCapsuleDrawable bcd = (BlurredCapsuleDrawable) bg;
+                                bcd.updateBlur(blurRadius, cornerRadius);
                                 bcd.setColor(tintColor);
                                 bcd.setStroke(strokeWidth, strokeColor);
                             }
@@ -5096,13 +5105,13 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final java.util.Map<Drawable, HunBorderCache> sFrostedBorderCaches =
             Collections.synchronizedMap(new WeakHashMap<Drawable, HunBorderCache>());
     private static final java.util.Set<Class<?>> sHookedFrostedDrawableClasses =
-            Collections.synchronizedSet(new java.util.HashSet<Class<?>>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Class<?>, Boolean>()));
     private static final java.util.Set<Class<?>> sHookedFrostedConfigClasses =
-            Collections.synchronizedSet(new java.util.HashSet<Class<?>>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Class<?>, Boolean>()));
     private static final java.util.Set<ClassLoader> sInspectedWidgetClassLoaders =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<ClassLoader, Boolean>()));
     private static final java.util.Map<Class<?>, Field> sFrostedClipRadiusFields =
-            new java.util.concurrent.ConcurrentHashMap<Class<?>, Field>();
+            Collections.synchronizedMap(new WeakHashMap<Class<?>, Field>());
     private static final RectF sFrostedBorderRectF = new RectF();
     private static final Paint sFrostedMaterialTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     static {
@@ -5382,10 +5391,14 @@ public class XposedInit implements IXposedHookLoadPackage {
                         cornerR = tracked;
                     } else {
                         Class<?> cls = d.getClass();
-                        Field f = sFrostedClipRadiusFields.get(cls);
-                        if (f == null && !sFrostedClipRadiusFields.containsKey(cls)) {
-                            f = HookUtils.findFieldSafe(cls, "clipRadius");
-                            if (f != null) sFrostedClipRadiusFields.put(cls, f);
+                        Field f;
+                        synchronized (sFrostedClipRadiusFields) {
+                            if (sFrostedClipRadiusFields.containsKey(cls)) {
+                                f = sFrostedClipRadiusFields.get(cls);
+                            } else {
+                                f = HookUtils.findFieldSafe(cls, "clipRadius");
+                                sFrostedClipRadiusFields.put(cls, f);
+                            }
                         }
                         if (f != null) {
                             try {
