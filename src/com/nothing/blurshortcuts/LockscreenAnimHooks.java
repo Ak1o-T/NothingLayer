@@ -720,6 +720,10 @@ public final class LockscreenAnimHooks {
         return false;
     }
 
+    private static boolean shouldAnimateAlpha(View v) {
+        return v != null && (sIdNotificationStack == 0 || v.getId() != sIdNotificationStack);
+    }
+
     private static void resetWakeSleepAnim() {
         sWakeSleepAnimActive = false;
         if (sWakeSleepAnim != null) {
@@ -731,7 +735,9 @@ public final class LockscreenAnimHooks {
             View v = sAnimatedTargets.get(i);
             try {
                 v.setTranslationY(0f);
-                v.setAlpha(1f);
+                if (shouldAnimateAlpha(v)) {
+                    v.setAlpha(1f);
+                }
             } catch (Throwable ignored) {}
         }
         sAnimatedTargets.clear();
@@ -796,7 +802,9 @@ public final class LockscreenAnimHooks {
                                             float ty = driftPx * f;
                                             for (int i = 0; i < targets.size(); i++) {
                                                 View v = targets.get(i);
-                                                v.setAlpha(alpha);
+                                                if (shouldAnimateAlpha(v)) {
+                                                    v.setAlpha(alpha);
+                                                }
                                                 v.setTranslationY(ty);
                                             }
                                         }
@@ -810,7 +818,10 @@ public final class LockscreenAnimHooks {
                                                 // Keep alpha=0f until display is physically off (ScreenLifecycle.dispatchScreenTurnedOff)
                                                 for (int i = 0; i < targets.size(); i++) {
                                                     try {
-                                                        targets.get(i).setAlpha(0f);
+                                                        View v = targets.get(i);
+                                                        if (shouldAnimateAlpha(v)) {
+                                                            v.setAlpha(0f);
+                                                        }
                                                     } catch (Throwable ignored) {}
                                                 }
                                             }
@@ -920,7 +931,9 @@ public final class LockscreenAnimHooks {
                     for (int i = 0; i < targets.size(); i++) {
                         View v = targets.get(i);
                         v.setTranslationY(risePx);
-                        v.setAlpha(0f);
+                        if (shouldAnimateAlpha(v)) {
+                            v.setAlpha(0f);
+                        }
                     }
 
                     ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f).setDuration(WAKE_DURATION_MS);
@@ -934,7 +947,9 @@ public final class LockscreenAnimHooks {
                             for (int i = 0; i < targets.size(); i++) {
                                 View v = targets.get(i);
                                 v.setTranslationY(ty);
-                                v.setAlpha(f);
+                                if (shouldAnimateAlpha(v)) {
+                                    v.setAlpha(f);
+                                }
                             }
                         }
                     });

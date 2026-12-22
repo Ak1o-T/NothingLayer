@@ -4917,12 +4917,12 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
         }
 
-        // Reset stale FrostedBackdropDrawable instances when waking from sleep so every standalone & grouped card refreshes cleanly
+        // Soft-refresh FrostedBackdropDrawable instances when waking from sleep without tearing them down
         if (wasAsleep) {
             Runnable resetTask = new Runnable() {
                 @Override
                 public void run() {
-                    refreshLockscreenFrostedDrawables(true);
+                    refreshLockscreenFrostedDrawables(false);
                 }
             };
             if (Looper.myLooper() == Looper.getMainLooper()) {

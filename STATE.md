@@ -11,7 +11,7 @@ Xposed/LSPosed-модуль визуальных/анимационных улу
 - Нет сброса настроек под `VectorLegacyBridge`: `XSharedPreferences` → `PrefsProvider` (`directBootAware`) → DE-кэш.
 - **Glass Customizer (7 зон):** блюр, плотность, оттенок (Nothing / Material You) и окантовка стекла (тумблер на каждую зону, 10 языков, сброс, бэкап).
 - Окантовка и Material You работают везде: виджеты (`CardClassLoader` + `WeakHashMap`), иконки/папки, экран блокировки, `RemoteInputView`, кнопки скриншота, live-громкость.
-- **Оптимизирована анимация wake/sleep на локскрине:** убран конфликт `sNsslView.setAlpha`, `sKeyguardAlpha`, `clearAllNotificationBlurs()` и `cleanupBlur` при `alpha < 0.01f` во время wake/sleep-анимации, убран `LAYER_TYPE_HARDWARE` с полноэкранных контейнеров с блюром, закэшированы `doze_always_on` (`ContentObserver`) и view ID, старт wake с дедупликацией по первому из `dispatchScreenTurningOn`/`dispatchStartedWakingUp`, сброс по `ScreenLifecycle.dispatchScreenTurnedOff`, защита от wake-and-unlock (30 мс задержка, 340 мс wake / 180 мс sleep).
+- **Оптимизирована анимация wake/sleep на локскрине:** для `notification_stack_scroller` анимируется только `translationY` (без борьбы с `NotificationWakeUpCoordinator` за `alpha`), `handleWakingUp` делает мягкий refresh блюра без сноса `FrostedBackdropDrawable`, убран `LAYER_TYPE_HARDWARE`, закэшированы `doze_always_on` (`ContentObserver`) и view ID, старт wake с дедупликацией по `dispatchScreenTurningOn`/`dispatchStartedWakingUp`, сброс по `ScreenLifecycle.dispatchScreenTurnedOff`, защита от wake-and-unlock (30 мс задержка, 340 мс wake / 180 мс sleep).
 
 ## Следующие шаги
 - Установить обновлённый `bin/NothingLayer.apk` на устройство и проверить плавность wake/sleep на экране блокировки.
