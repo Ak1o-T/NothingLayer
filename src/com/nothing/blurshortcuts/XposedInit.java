@@ -113,14 +113,15 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static void syncNotificationAlpha(float alpha) {
         if (sStatusBarState == 1 && sNsslView != null) {
-            if (!LockscreenAnimHooks.isWakeSleepAnimActive()) {
+            boolean wakeSleepAnim = LockscreenAnimHooks.isWakeSleepAnimActive();
+            if (!wakeSleepAnim) {
                 float current = sNsslView.getAlpha();
                 if (Math.abs(current - alpha) > 0.005f) {
                     sNsslView.setAlpha(alpha);
                 }
             }
             if (alpha < 0.03f) {
-                if (!sNotificationBlursCleared) {
+                if (!wakeSleepAnim && !sNotificationBlursCleared) {
                     sNotificationBlursCleared = true;
                     clearAllNotificationBlurs();
                 }
@@ -4853,11 +4854,13 @@ public class XposedInit implements IXposedHookLoadPackage {
                 } catch (Throwable ignored) {}
             }
             if (sScreenAwake && !sBouncerShowing && sStatusBarState == 1) {
-                sKeyguardAlpha = 1.0f;
-                if (sNsslView != null && !LockscreenAnimHooks.isWakeSleepAnimActive()) {
-                    sNsslView.setAlpha(1.0f);
+                if (!LockscreenAnimHooks.isWakeSleepAnimActive()) {
+                    sKeyguardAlpha = 1.0f;
+                    if (sNsslView != null) {
+                        sNsslView.setAlpha(1.0f);
+                    }
+                    refreshLockscreenFrostedDrawables(false);
                 }
-                refreshLockscreenFrostedDrawables(false);
             }
         }
     };
@@ -4866,9 +4869,11 @@ public class XposedInit implements IXposedHookLoadPackage {
         @Override
         public void run() {
             if (sScreenAwake && !sBouncerShowing && !sBouncerFullyShown && sStatusBarState == 1) {
-                sKeyguardAlpha = 1.0f;
-                if (sNsslView != null && !LockscreenAnimHooks.isWakeSleepAnimActive()) {
-                    sNsslView.setAlpha(1.0f);
+                if (!LockscreenAnimHooks.isWakeSleepAnimActive()) {
+                    sKeyguardAlpha = 1.0f;
+                    if (sNsslView != null) {
+                        sNsslView.setAlpha(1.0f);
+                    }
                 }
                 refreshLockscreenFrostedDrawables(false);
             }
@@ -4904,9 +4909,11 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         sBouncerFullyShown = false;
-        sKeyguardAlpha = 1.0f;
-        if (sNsslView != null && !LockscreenAnimHooks.isWakeSleepAnimActive()) {
-            sNsslView.setAlpha(1.0f);
+        if (!LockscreenAnimHooks.isWakeSleepAnimActive()) {
+            sKeyguardAlpha = 1.0f;
+            if (sNsslView != null) {
+                sNsslView.setAlpha(1.0f);
+            }
         }
 
         // Reset stale FrostedBackdropDrawable instances when waking from sleep so every standalone & grouped card refreshes cleanly

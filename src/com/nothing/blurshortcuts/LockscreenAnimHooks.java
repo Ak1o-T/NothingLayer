@@ -864,7 +864,7 @@ public final class LockscreenAnimHooks {
             if (wakingUp != null) {
                 XposedBridge.hookMethod(wakingUp, new XC_MethodHook() {
                     @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
+                    protected void beforeHookedMethod(MethodHookParam param) {
                         postToMain(new Runnable() {
                             @Override
                             public void run() {
