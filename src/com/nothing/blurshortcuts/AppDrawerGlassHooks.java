@@ -2,19 +2,26 @@ package com.nothing.blurshortcuts;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -41,7 +48,7 @@ public final class AppDrawerGlassHooks {
     private static final int TAG_ORIG_VIEW_BG = 0x7e0b9202;
     private static final int TAG_ORIG_RV_PAINT_COLOR = 0x7e0b9203;
     private static final int TAG_ORIG_FG_PAINT_COLOR = 0x7e0b9204;
-    private static final float TARGET_ALL_APPS_DEPTH = 0.5f;
+    private static final float TARGET_ALL_APPS_DEPTH = 1.0f;
 
     private static volatile boolean sPrefEnabled = true;
     private static boolean sInstalled = false;
@@ -64,6 +71,13 @@ public final class AppDrawerGlassHooks {
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Set<View> sRecyclerViews =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    private static final Map<View, List<Drawable>> sRvPanelDrawables =
+            Collections.synchronizedMap(new WeakHashMap<View, List<Drawable>>());
+    private static final Map<View, Integer> sRvLastUiMode =
+            Collections.synchronizedMap(new WeakHashMap<View, Integer>());
+    private static final int[] sRvScreenLoc = new int[2];
+    private static final RectF sTmpPanelRect = new RectF();
+    private static volatile boolean sLoggedUnknownPanelType = false;
 
     private static volatile int sOrigSheetColorFallback = 0;
     private static volatile int sOrigSheetColorOverBlur = 0;
@@ -89,6 +103,8 @@ public final class AppDrawerGlassHooks {
     private static Field sBottomSheetColorOverBlurField;
     private static Field sNtForegroundPaintField;
     private static Field sNtRvBgPaintField;
+    private static Field sNtRvBgRadiusField;
+    private static Field sNtRvPanelSizesField;
     private static Method sScrimSetBgColorMethod;
     private static Method sScrimSetColorsMethod;
     private static Class<?> sScrimColorsCls;
@@ -372,6 +388,25 @@ public final class AppDrawerGlassHooks {
                 } catch (Throwable ignored) {}
             }
         });
+
+        // Dynamically update App Drawer icon & panel FrostedBackdropDrawable during swipe open/close at 120 FPS
+        XposedBridge.hookAllMethods(transCtrlCls, "setProgress", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled) return;
+                View appsView = sAppsViewRef.get();
+                if (appsView instanceof ViewGroup && appsView.getVisibility() == View.VISIBLE) {
+                    IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
+                    synchronized (sRecyclerViews) {
+                        for (View rv : sRecyclerViews) {
+                            if (rv != null && rv.isAttachedToWindow()) {
+                                rv.invalidate();
+                            }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     private static void hookAppsContainer(Class<?> appsContainerCls, Class<?> ntAppsContainerCls) {
@@ -428,6 +463,8 @@ public final class AppDrawerGlassHooks {
 
     private static void hookAllAppsRecyclerView(final Class<?> ntAllAppsRvCls) {
         sNtRvBgPaintField = findFieldSafe(ntAllAppsRvCls, "backgroundPaint");
+        sNtRvBgRadiusField = findFieldSafe(ntAllAppsRvCls, "backgroundRadius");
+        sNtRvPanelSizesField = findFieldSafe(ntAllAppsRvCls, "panelBackgroundSizes");
         if (sNtRvBgPaintField == null) return;
 
         XposedBridge.hookAllMethods(ntAllAppsRvCls, "dispatchDraw", new XC_MethodHook() {
@@ -439,10 +476,13 @@ public final class AppDrawerGlassHooks {
                     sRecyclerViews.add(rv);
                 }
                 applyRecyclerViewPanelGlass(rv);
+                if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
+                    drawFolderStylePanels(rv, (Canvas) param.args[0]);
+                }
             }
         });
 
-        // Keep per-icon FrostedBackdropDrawable wallpaper offsets anchored at 120 FPS during scroll
+        // Keep per-icon & per-panel FrostedBackdropDrawable wallpaper offsets anchored at 120 FPS during scroll
         try {
             Class<?> rvSuper = ntAllAppsRvCls.getSuperclass();
             while (rvSuper != null && !rvSuper.getName().endsWith("RecyclerView")) {
@@ -452,16 +492,11 @@ public final class AppDrawerGlassHooks {
                 XposedBridge.hookAllMethods(rvSuper, "onScrolled", new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
-                        if (!sPrefEnabled || !(param.thisObject instanceof android.view.ViewGroup)) return;
+                        if (!sPrefEnabled || !(param.thisObject instanceof ViewGroup)) return;
                         if (!ntAllAppsRvCls.isInstance(param.thisObject)) return;
-                        android.view.ViewGroup vg = (android.view.ViewGroup) param.thisObject;
-                        int count = vg.getChildCount();
-                        for (int i = 0; i < count; i++) {
-                            View c = vg.getChildAt(i);
-                            if (c != null && c.getVisibility() == View.VISIBLE) {
-                                c.invalidate();
-                            }
-                        }
+                        ViewGroup vg = (ViewGroup) param.thisObject;
+                        IconsBlurHook.invalidateDrawerIconsDrawOnly(vg);
+                        vg.invalidate();
                     }
                 });
             }
@@ -493,10 +528,8 @@ public final class AppDrawerGlassHooks {
                 return;
             }
 
-            // Replace opaque card/panel fill behind icons with subtle frosted glass panel
-            Context ctx = rv.getContext();
-            boolean isDark = isDarkMode(ctx);
-            p.setColor(computePanelGlassColor(ctx, isDark));
+            // Silence stock flat backgroundPaint because drawFolderStylePanels draws native FrostedBackdropDrawable
+            p.setAlpha(0);
 
             Drawable rvBg = rv.getBackground();
             if (rvBg != null) {
@@ -506,6 +539,156 @@ public final class AppDrawerGlassHooks {
                 rv.setBackground(null);
             }
         } catch (Throwable ignored) {}
+    }
+
+    private static void drawFolderStylePanels(View rv, Canvas canvas) {
+        if (rv == null || canvas == null) return;
+        Context ctx = rv.getContext();
+        if (ctx == null || rv.getWidth() <= 0 || rv.getHeight() <= 0) return;
+
+        try {
+            float density = (ctx.getResources() != null) ? ctx.getResources().getDisplayMetrics().density : 3.0f;
+            float radius = 28f * density;
+            if (sNtRvBgRadiusField != null) {
+                int rPx = sNtRvBgRadiusField.getInt(rv);
+                if (rPx > 0) radius = rPx;
+            }
+
+            List<?> panels = null;
+            if (sNtRvPanelSizesField != null) {
+                Object obj = sNtRvPanelSizesField.get(rv);
+                if (obj instanceof List) panels = (List<?>) obj;
+            }
+
+            int uiMode = (ctx.getResources() != null)
+                    ? (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                    : Configuration.UI_MODE_NIGHT_YES;
+            Integer prevUi = sRvLastUiMode.get(rv);
+            boolean themeChanged = (prevUi != null && prevUi != uiMode);
+            sRvLastUiMode.put(rv, uiMode);
+
+            rv.getLocationOnScreen(sRvScreenLoc);
+            int rvX = sRvScreenLoc[0];
+            int rvY = sRvScreenLoc[1];
+            int rvW = rv.getWidth();
+            int rvH = rv.getHeight();
+            int padL = rv.getPaddingLeft();
+            int padR = rv.getPaddingRight();
+
+            List<Drawable> pool = sRvPanelDrawables.get(rv);
+            if (pool == null) {
+                pool = new ArrayList<>();
+                sRvPanelDrawables.put(rv, pool);
+            }
+
+            int drawnCount = 0;
+            if (panels != null && !panels.isEmpty()) {
+                for (int i = 0; i < panels.size(); i++) {
+                    Object item = panels.get(i);
+                    if (!extractPanelRect(item, padL, rvW - padR, sTmpPanelRect)) {
+                        continue;
+                    }
+                    if (sTmpPanelRect.bottom <= 0 || sTmpPanelRect.top >= rvH) continue;
+                    float w = sTmpPanelRect.width();
+                    float h = sTmpPanelRect.height();
+                    if (w < 8f || h < 8f) continue;
+
+                    drawSingleFrostedPanel(rv, ctx, canvas, pool, drawnCount,
+                            sTmpPanelRect.left, sTmpPanelRect.top, w, h,
+                            rvX + sTmpPanelRect.left, rvY + sTmpPanelRect.top,
+                            radius, themeChanged);
+                    drawnCount++;
+                }
+            }
+
+            // Fallback: if panelBackgroundSizes is empty (e.g. default single-grid layout),
+            // draw one open-folder frosted card behind the icon grid area.
+            if (drawnCount == 0 && rv instanceof ViewGroup && ((ViewGroup) rv).getChildCount() > 0) {
+                float top = rv.getPaddingTop();
+                float bottom = rvH - rv.getPaddingBottom();
+                float left = Math.max(padL, 8f * density);
+                float right = Math.min(rvW - padR, rvW - 8f * density);
+                if (right > left + 16f && bottom > top + 16f) {
+                    drawSingleFrostedPanel(rv, ctx, canvas, pool, 0,
+                            left, top, right - left, bottom - top,
+                            rvX + left, rvY + top,
+                            radius, themeChanged);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void drawSingleFrostedPanel(
+            View rv, Context ctx, Canvas canvas, List<Drawable> pool, int slot,
+            float left, float top, float w, float h,
+            float screenX, float screenY, float radius, boolean themeChanged
+    ) {
+        while (pool.size() <= slot) {
+            pool.add(null);
+        }
+        Drawable d = pool.get(slot);
+        if (d == null) {
+            d = IconsBlurHook.createDrawerFrostedDrawable(ctx, rv.getClass().getClassLoader());
+            if (d == null) return;
+            pool.set(slot, d);
+        }
+        IconsBlurHook.updateDrawerFrostedDrawable(d, screenX, screenY, radius, themeChanged);
+        canvas.save();
+        canvas.translate(left, top);
+        d.setBounds(0, 0, Math.round(w), Math.round(h));
+        d.draw(canvas);
+        canvas.restore();
+    }
+
+    private static boolean extractPanelRect(Object item, float defaultLeft, float defaultRight, RectF out) {
+        if (item == null) return false;
+        if (item instanceof RectF) {
+            out.set((RectF) item);
+            return true;
+        }
+        if (item instanceof Rect) {
+            out.set((Rect) item);
+            return true;
+        }
+        if (item instanceof android.util.Pair) {
+            android.util.Pair<?, ?> p = (android.util.Pair<?, ?>) item;
+            if (p.first instanceof Number && p.second instanceof Number) {
+                out.set(defaultLeft, ((Number) p.first).floatValue(),
+                        defaultRight, ((Number) p.second).floatValue());
+                return true;
+            }
+        }
+        try {
+            Class<?> c = item.getClass();
+            Field fFirst = findFieldSafe(c, "first");
+            Field fSecond = findFieldSafe(c, "second");
+            if (fFirst != null && fSecond != null) {
+                Object a = fFirst.get(item);
+                Object b = fSecond.get(item);
+                if (a instanceof Number && b instanceof Number) {
+                    out.set(defaultLeft, ((Number) a).floatValue(),
+                            defaultRight, ((Number) b).floatValue());
+                    return true;
+                }
+            }
+            Field fL = findFieldSafe(c, "left");
+            Field fT = findFieldSafe(c, "top");
+            Field fR = findFieldSafe(c, "right");
+            Field fB = findFieldSafe(c, "bottom");
+            if (fT != null && fB != null) {
+                float l = (fL != null) ? ((Number) fL.get(item)).floatValue() : defaultLeft;
+                float r = (fR != null) ? ((Number) fR.get(item)).floatValue() : defaultRight;
+                float t = ((Number) fT.get(item)).floatValue();
+                float b = ((Number) fB.get(item)).floatValue();
+                out.set(l, t, r, b);
+                return true;
+            }
+            if (!sLoggedUnknownPanelType) {
+                sLoggedUnknownPanelType = true;
+                Log.w(TAG, "Unknown panelBackgroundSizes item class: " + c.getName());
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     private static void applyContainerGlass(View container) {
@@ -668,22 +851,9 @@ public final class AppDrawerGlassHooks {
     }
 
     private static int computeDrawerScrimColor(Context ctx, boolean isDark) {
-        // 50% opacity slider -> stock-balanced translucent frosted glass; 0% -> clear; 100% -> dense
-        int baseTint = isDark ? 0x8A121216 : 0x96F2F3F7;
+        // Airy Recents-style backdrop scrim over full-depth blurred wallpaper (50% = light Recents tint)
+        int baseTint = isDark ? 0x46101014 : 0x4CF2F3F7;
         return GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sDrawerOpacity);
-    }
-
-    private static int computePanelGlassColor(Context ctx, boolean isDark) {
-        // Subtle frosted card fill behind icon groups so blurred wallpaper shines through cleanly
-        if (BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)) {
-            int base = isDark ? 0x342A2E38 : 0x52FFFFFF;
-            return GlassStyleConfig.adjustTintColor(ctx, base, isDark, GlassStyleConfig.sDrawerOpacity);
-        }
-        int base = isDark ? 0x1EFFFFFF : 0x44FFFFFF;
-        int p = Math.max(0, Math.min(100, GlassStyleConfig.sDrawerOpacity));
-        float scale = 0.50f + (p / 100.0f) * 1.00f;
-        int a = Math.max(0x0E, Math.min(0x78, Math.round(Color.alpha(base) * scale)));
-        return Color.argb(a, Color.red(base), Color.green(base), Color.blue(base));
     }
 
     private static int computeSearchPillColor(Context ctx, boolean isDark) {

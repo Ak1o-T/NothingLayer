@@ -140,6 +140,56 @@ public class IconsBlurHook {
         } catch (Throwable ignored) {}
     }
 
+    public static void invalidateDrawerIconsDrawOnly(ViewGroup vg) {
+        invalidateIconsDrawOnly(vg);
+    }
+
+    public static Drawable createDrawerFrostedDrawable(Context ctx, ClassLoader cl) {
+        if (ctx == null || cl == null) return null;
+        try {
+            Object provider = getFrostedProvider(ctx, cl);
+            if (provider == null || drawableClass == null) return null;
+            Drawable d = (Drawable) XposedHelpers.newInstance(drawableClass, ctx, provider);
+            if (d != null) {
+                d.setCallback(null);
+                if (setAnimateEntranceMethod != null) {
+                    setAnimateEntranceMethod.invoke(d, false);
+                }
+                if (completeTransitionNowMethod != null) {
+                    completeTransitionNowMethod.invoke(d);
+                }
+                if (onThemeChangedMethod != null) {
+                    try { onThemeChangedMethod.invoke(d); } catch (Throwable ignored) {}
+                }
+            }
+            return d;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static void updateDrawerFrostedDrawable(Drawable d, float targetX, float targetY, float radius, boolean themeChanged) {
+        if (d == null) return;
+        try {
+            d.setCallback(null);
+            if (themeChanged && onThemeChangedMethod != null) {
+                try { onThemeChangedMethod.invoke(d); } catch (Throwable ignored) {}
+            }
+            if (setAnimateEntranceMethod != null) {
+                setAnimateEntranceMethod.invoke(d, false);
+            }
+            if (setClipRadiusMethod != null) {
+                setClipRadiusMethod.invoke(d, radius);
+            }
+            if (updateOffsetMethod != null) {
+                updateOffsetMethod.invoke(d, targetX, targetY);
+            }
+            if (completeTransitionNowMethod != null) {
+                completeTransitionNowMethod.invoke(d);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static void releaseFloatingOrigIcon(View clipView) {
         if (clipView == null) return;
         View orig = floatingOrigIconMap.remove(clipView);
@@ -1683,11 +1733,11 @@ public class IconsBlurHook {
                                 state.drawable.setBounds(0, 0, blurBounds.width(), blurBounds.height());
                                 state.drawable.draw(canvas);
 
-                                if (inFolder) {
-                                    // Highlight icons inside folders:
+                                if (inFolder || inAllApps) {
+                                    // Highlight icons inside folders & frosted App Drawer panels:
                                     // In light mode: soft milky white overlay (lighter tone).
                                     // In dark mode: soft dark smoked glass overlay (darker tone) so it matches
-                                    // dark style while staying distinct from the folder background.
+                                    // dark style while staying distinct from the frosted folder/panel background.
                                     boolean isDark = (currentUiMode == Configuration.UI_MODE_NIGHT_YES);
                                     int highlightColor = isDark ? 0x44000000 : 0x48FFFFFF;
                                     folderPlateHighlightPaint.setColor(highlightColor);
