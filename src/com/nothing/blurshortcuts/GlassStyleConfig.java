@@ -185,8 +185,8 @@ public final class GlassStyleConfig {
             }
             int p = clamp(opacityPct, 0, 100);
             float scale = (p <= 50) ? (p / 50.0f) : (1.0f + ((p - 50) / 50.0f) * 0.85f);
-            int baseA = isDark ? 0x4A : 0x3E;
-            int newA = clamp(Math.round(baseA * scale), 0, 175);
+            int baseA = isDark ? 0x62 : 0x52;
+            int newA = clamp(Math.round(baseA * scale), 0, 195);
             if (newA <= 0) return 0;
             return (newA << 24) | (accent & 0x00FFFFFF);
         } catch (Throwable ignored) {
