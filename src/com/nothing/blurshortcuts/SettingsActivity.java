@@ -687,10 +687,8 @@ public class SettingsActivity extends Activity {
         addSectionTitle(root, s("sec_categories"));
         LinearLayout catsCard = createCard();
 
-        // 1. Lockscreen & AOD (11 items)
+        // 1. Lockscreen & AOD (9 tweaks — glass toggles live in Glass Customizer)
         final ToggleItem[] lsItems = new ToggleItem[]{
-                new ToggleItem(BlurPrefs.KEY_LOCKSCREEN_SHORTCUTS, s("ls_shortcuts_t"), s("ls_shortcuts_s")),
-                new ToggleItem(BlurPrefs.KEY_LOCKSCREEN_NOTIFICATIONS, s("ls_notifs_t"), s("ls_notifs_s")),
                 new ToggleItem(BlurPrefs.KEY_LS_SHORTCUT_SPACING, s("ls_shortcut_sp_t"), s("ls_shortcut_sp_s")),
                 new ToggleItem(BlurPrefs.KEY_LS_HIDE_NAV_HANDLE, s("ls_hide_handle_t"), s("ls_hide_handle_s")),
                 new ToggleItem(BlurPrefs.KEY_LS_UNLOCK_SOUND_ONCE, s("ls_sound_once_t"), s("ls_sound_once_s")),
@@ -704,7 +702,7 @@ public class SettingsActivity extends Activity {
         addCategoryFolderRow(catsCard, formatCategoryTitle(s("sec_lockscreen")), lsItems);
         addDivider(catsCard);
 
-        // 2. PIN Screen (5 items)
+        // 2. PIN Screen (5 tweaks)
         final ToggleItem[] bouncerItems = new ToggleItem[]{
                 new ToggleItem(BlurPrefs.KEY_BOUNCER_MSG_SIZE, s("bnc_msg_t"), s("bnc_msg_s")),
                 new ToggleItem(BlurPrefs.KEY_BOUNCER_PIN_PAD, s("bnc_pad_t"), s("bnc_pad_s")),
@@ -715,37 +713,25 @@ public class SettingsActivity extends Activity {
         addCategoryFolderRow(catsCard, s("sec_bouncer"), bouncerItems);
         addDivider(catsCard);
 
-        // 3. Notifications & Shade (7 items)
+        // 3. Notifications & Shade (3 tweaks — blur toggles live in Glass Customizer)
         final ToggleItem[] notifItems = new ToggleItem[]{
-                new ToggleItem(BlurPrefs.KEY_HUN_BLUR, s("hun_t"), s("hun_s")),
                 new ToggleItem(BlurPrefs.KEY_HUN_FLY, s("hun_fly_t"), s("hun_fly_s")),
                 new ToggleItem(BlurPrefs.KEY_NOTIF_POPUP_EXPO, s("notif_popup_t"), s("notif_popup_s")),
-                new ToggleItem(BlurPrefs.KEY_SHADE_QS_EXPO, s("shade_qs_expo_t"), s("shade_qs_expo_s")),
-                new ToggleItem(BlurPrefs.KEY_TOAST_BLUR, s("toast_blur_t"), s("toast_blur_s")),
-                new ToggleItem(BlurPrefs.KEY_OVERLAY_BLUR, s("overlay_blur_t"), s("overlay_blur_s")),
-                new ToggleItem(BlurPrefs.KEY_POWER_MENU_BLUR, s("power_menu_blur_t"), s("power_menu_blur_s"))
+                new ToggleItem(BlurPrefs.KEY_SHADE_QS_EXPO, s("shade_qs_expo_t"), s("shade_qs_expo_s"))
         };
         addCategoryFolderRow(catsCard, s("sec_notif_shade"), notifItems);
         addDivider(catsCard);
 
-        // 4. Icons & Folders (4 items)
+        // 4. Icons & Folders (1 tweak — icon blur toggles live in Glass Customizer)
         final ToggleItem[] iconItems = new ToggleItem[]{
-                new ToggleItem(BlurPrefs.KEY_ICONS_WORKSPACE_BLUR, s("ic_ws_t"), s("ic_ws_s")),
-                new ToggleItem(BlurPrefs.KEY_ICONS_FOLDER_BLUR, s("ic_folder_t"), s("ic_folder_s")),
-                new ToggleItem(BlurPrefs.KEY_ICONS_DRAG_BLUR, s("ic_drag_t"), s("ic_drag_s")),
                 new ToggleItem(BlurPrefs.KEY_ICONS_ALL_APPS_MONO, s("ic_allapps_t"), s("ic_allapps_s"))
         };
         addCategoryFolderRow(catsCard, s("sec_icons_short"), iconItems);
         addDivider(catsCard);
 
-        // 5. Launcher & Recents (10 items)
+        // 5. Launcher & Recents (5 tweaks — blur toggles live in Glass Customizer)
         final ToggleItem[] launcherRecItems = new ToggleItem[]{
-                new ToggleItem(BlurPrefs.KEY_APP_DRAWER_BLUR, s("drawer_blur_t"), s("drawer_blur_s")),
-                new ToggleItem(BlurPrefs.KEY_RECENTS_PILL, s("rec_pill_t"), s("rec_pill_s")),
-                new ToggleItem(BlurPrefs.KEY_RECENTS_MENU, s("rec_menu_t"), s("rec_menu_s")),
-                new ToggleItem(BlurPrefs.KEY_RECENTS_CLEAR_ALL, s("rec_clear_t"), s("rec_clear_s")),
                 new ToggleItem(BlurPrefs.KEY_RECENTS_NO_MENU_DIM, s("rec_nodim_t"), s("rec_nodim_s")),
-                new ToggleItem(BlurPrefs.KEY_APP_TRANSITION_BLUR, s("app_trans_blur_t"), s("app_trans_blur_s")),
                 new ToggleItem(BlurPrefs.KEY_LAUNCHER_ANIM_EXPO, s("launcher_anim_t"), s("launcher_anim_s")),
                 new ToggleItem(BlurPrefs.KEY_DRAWER_BACK, s("drawer_back_t"), s("drawer_back_s")),
                 new ToggleItem(BlurPrefs.KEY_THUMB_REACH, s("thumb_reach_t"), s("thumb_reach_s")),
@@ -754,7 +740,7 @@ public class SettingsActivity extends Activity {
         addCategoryFolderRow(catsCard, s("sec_launcher_recents"), launcherRecItems);
         addDivider(catsCard);
 
-        // 6. Navigation (4 items)
+        // 6. Navigation (4 tweaks)
         final ToggleItem[] navItems = new ToggleItem[]{
                 new ToggleItem(BlurPrefs.KEY_NAV_HANDLE_WIDTH, s("nav_width_t"), s("nav_width_s")),
                 new ToggleItem(BlurPrefs.KEY_NAV_HANDLE_FOLLOW, s("nav_follow_t"), s("nav_follow_s")),
@@ -764,9 +750,8 @@ public class SettingsActivity extends Activity {
         addCategoryFolderRow(catsCard, s("sec_navigation"), navItems);
         addDivider(catsCard);
 
-        // 7. Sound, Haptics & Display (4 items)
+        // 7. Sound, Haptics & Display (3 tweaks — volume blur toggle lives in Glass Customizer)
         final ToggleItem[] displayItems = new ToggleItem[]{
-                new ToggleItem(BlurPrefs.KEY_VOLUME_BLUR, s("vol_t"), s("vol_s")),
                 new ToggleItem(BlurPrefs.KEY_VOLUME_MOTION, s("vol_motion_t"), s("vol_motion_s")),
                 new ToggleItem(BlurPrefs.KEY_HAPTIC_NO_THROTTLE, s("haptic_no_thr_t"), s("haptic_no_thr_s")),
                 new ToggleItem(BlurPrefs.KEY_GLASS_CORNER_RADIUS, s("glass_corner_t"), s("glass_corner_s"))
@@ -3209,43 +3194,64 @@ public class SettingsActivity extends Activity {
         uiRefreshers.add(refreshTintButtons);
         body.addView(tintCard);
 
-        // 2. Per-surface blur, density & border cards (each with a live preview trigger button)
+        // 2. Per-surface blur, density, border & enable toggles (each with a live preview trigger button)
         addGlassZoneCard(body, s("glass_zone_hun"),
+                BlurPrefs.KEY_HUN_BLUR, null,
                 BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.DEFAULT_GLASS_HUN_BLUR, 64, "dp",
                 BlurPrefs.KEY_GLASS_HUN_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_HUN_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewHunNotification(); } });
         addGlassZoneCard(body, s("glass_zone_vol"),
+                BlurPrefs.KEY_VOLUME_BLUR, null,
                 BlurPrefs.KEY_GLASS_VOL_BLUR, BlurPrefs.DEFAULT_GLASS_VOL_BLUR, 64, "dp",
                 BlurPrefs.KEY_GLASS_VOL_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_VOL_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewVolumePanel(); } });
         addGlassZoneCard(body, s("glass_zone_rec"),
+                null,
+                new ToggleItem[]{
+                        new ToggleItem(BlurPrefs.KEY_RECENTS_PILL, s("rec_pill_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_RECENTS_MENU, s("rec_menu_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_RECENTS_CLEAR_ALL, s("rec_clear_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_APP_TRANSITION_BLUR, s("app_trans_blur_t"), null)
+                },
                 BlurPrefs.KEY_GLASS_RECENTS_BLUR, BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR, 64, "dp",
                 BlurPrefs.KEY_GLASS_RECENTS_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_RECENTS_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { runRootKeyevent("KEYCODE_APP_SWITCH"); } });
         addGlassZoneCard(body, s("glass_zone_wid"),
+                null,
+                new ToggleItem[]{
+                        new ToggleItem(BlurPrefs.KEY_LOCKSCREEN_SHORTCUTS, s("ls_shortcuts_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_LOCKSCREEN_NOTIFICATIONS, s("ls_notifs_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_ICONS_WORKSPACE_BLUR, s("ic_ws_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_ICONS_FOLDER_BLUR, s("ic_folder_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_ICONS_DRAG_BLUR, s("ic_drag_t"), null)
+                },
                 BlurPrefs.KEY_GLASS_WIDGET_BLUR, BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR, 35, "",
                 BlurPrefs.KEY_GLASS_WIDGET_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_WIDGET_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewHomeScreen(); } });
         addGlassZoneCard(body, s("glass_zone_toast"),
+                BlurPrefs.KEY_TOAST_BLUR, null,
                 BlurPrefs.KEY_GLASS_TOAST_BLUR, BlurPrefs.DEFAULT_GLASS_TOAST_BLUR, 64, "dp",
                 BlurPrefs.KEY_GLASS_TOAST_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_TOAST_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewToast(); } });
         addGlassZoneCard(body, s("glass_zone_power"),
+                BlurPrefs.KEY_POWER_MENU_BLUR, null,
                 BlurPrefs.KEY_GLASS_POWER_BLUR, BlurPrefs.DEFAULT_GLASS_POWER_BLUR, 64, "dp",
                 BlurPrefs.KEY_GLASS_POWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_POWER_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { runRootKeyevent("--longpress 26"); } });
         addGlassZoneCard(body, s("glass_zone_overlay"),
+                BlurPrefs.KEY_OVERLAY_BLUR, null,
                 BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR, 64, "dp",
                 BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_OVERLAY_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { runRootKeyevent("120"); } });
         addGlassZoneCard(body, s("glass_zone_drawer"),
+                BlurPrefs.KEY_APP_DRAWER_BLUR, null,
                 BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR, 64, "dp",
                 BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_DRAWER_BORDER, uiRefreshers,
@@ -3337,6 +3343,8 @@ public class SettingsActivity extends Activity {
     private void addGlassZoneCard(
             LinearLayout parent,
             String zoneTitle,
+            final String masterToggleKey,
+            final ToggleItem[] subToggles,
             final String blurKey, final int blurDef, final int blurMax, final String blurUnit,
             final String opKey, final int opDef,
             final String borderKey,
@@ -3382,13 +3390,132 @@ public class SettingsActivity extends Activity {
             plp.leftMargin = dp(8);
             hdrRow.addView(prevBtn, plp);
         }
+
+        final LinearLayout controlsBox = new LinearLayout(this);
+        controlsBox.setOrientation(LinearLayout.VERTICAL);
+
+        final Runnable updateControlsAlpha = new Runnable() {
+            @Override
+            public void run() {
+                boolean active = true;
+                if (masterToggleKey != null) {
+                    active = mPrefs.getBoolean(masterToggleKey, true);
+                } else if (subToggles != null && subToggles.length > 0) {
+                    active = false;
+                    for (ToggleItem it : subToggles) {
+                        if (mPrefs.getBoolean(it.key, true)) {
+                            active = true;
+                            break;
+                        }
+                    }
+                }
+                controlsBox.setAlpha(active ? 1.0f : 0.42f);
+            }
+        };
+
+        if (masterToggleKey != null) {
+            final Switch masterSw = new Switch(this);
+            styleSwitch(masterSw);
+            final boolean[] syncing = new boolean[]{false};
+            final Runnable syncMaster = new Runnable() {
+                @Override
+                public void run() {
+                    syncing[0] = true;
+                    masterSw.setChecked(mPrefs.getBoolean(masterToggleKey, true));
+                    syncing[0] = false;
+                    updateControlsAlpha.run();
+                }
+            };
+            syncMaster.run();
+            refreshers.add(syncMaster);
+            masterSw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    if (syncing[0]) return;
+                    mPrefs.edit().putBoolean(masterToggleKey, isChecked).commit();
+                    updateControlsAlpha.run();
+                    BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
+                }
+            });
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            swLp.leftMargin = dp(8);
+            hdrRow.addView(masterSw, swLp);
+        }
         card.addView(hdrRow);
 
-        addGlassSliderRow(card, s("glass_blur_lbl"), blurKey, blurDef, blurMax, blurUnit, refreshers);
-        addGlassSliderRow(card, s("glass_opacity_lbl"), opKey, opDef, 100, "%", refreshers);
-        addGlassBorderToggleRow(card, s("glass_border_lbl"), borderKey, refreshers);
+        if (subToggles != null && subToggles.length > 0) {
+            for (final ToggleItem item : subToggles) {
+                addGlassFeatureToggleRow(card, item.title, item.key, refreshers, updateControlsAlpha);
+            }
+            View subDiv = new View(this);
+            subDiv.setBackgroundColor(mPal.cardBorder);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            dlp.topMargin = dp(8);
+            card.addView(subDiv, dlp);
+            updateControlsAlpha.run();
+        }
+
+        addGlassSliderRow(controlsBox, s("glass_blur_lbl"), blurKey, blurDef, blurMax, blurUnit, refreshers);
+        addGlassSliderRow(controlsBox, s("glass_opacity_lbl"), opKey, opDef, 100, "%", refreshers);
+        addGlassBorderToggleRow(controlsBox, s("glass_border_lbl"), borderKey, refreshers);
+        card.addView(controlsBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         parent.addView(card, clp);
+    }
+
+    private void addGlassFeatureToggleRow(
+            LinearLayout card,
+            String label,
+            final String key,
+            List<Runnable> refreshers,
+            final Runnable onChangedCallback
+    ) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(8);
+
+        TextView lblTv = new TextView(this);
+        lblTv.setText(label);
+        lblTv.setTextColor(mPal.textPrimary);
+        lblTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f);
+        row.addView(lblTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final Switch sw = new Switch(this);
+        styleSwitch(sw);
+        final boolean[] syncing = new boolean[]{false};
+        final Runnable sync = new Runnable() {
+            @Override
+            public void run() {
+                syncing[0] = true;
+                sw.setChecked(mPrefs.getBoolean(key, true));
+                syncing[0] = false;
+                if (onChangedCallback != null) onChangedCallback.run();
+            }
+        };
+        sync.run();
+        refreshers.add(sync);
+
+        sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (syncing[0]) return;
+                mPrefs.edit().putBoolean(key, isChecked).commit();
+                if (onChangedCallback != null) onChangedCallback.run();
+                BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
+            }
+        });
+        row.addView(sw);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { sw.toggle(); }
+        });
+        card.addView(row, rlp);
     }
 
     private void addGlassBorderToggleRow(
