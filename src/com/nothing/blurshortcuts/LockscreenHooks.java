@@ -72,18 +72,25 @@ public final class LockscreenHooks {
                 mod = Class.forName("androidx.compose.ui.Modifier", false, cl);
                 Class<?> padCls = Class.forName("androidx.compose.foundation.layout.PaddingKt", false, cl);
                 for (Method m : padCls.getDeclaredMethods()) {
-                    if ("padding-qDBjuR0".equals(m.getName()) && m.getParameterTypes().length == 5) {
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (m.getName().startsWith("padding-") && !m.getName().contains("$")
+                            && pts.length == 5
+                            && pts[1] == float.class && pts[2] == float.class
+                            && pts[3] == float.class && pts[4] == float.class) {
                         m.setAccessible(true);
                         pad = m;
-                        break;
+                        if ("padding-qDBjuR0".equals(m.getName())) break;
                     }
                 }
                 Class<?> offCls = Class.forName("androidx.compose.foundation.layout.OffsetKt", false, cl);
                 for (Method m : offCls.getDeclaredMethods()) {
-                    if ("offset-VpY3zN4".equals(m.getName()) && m.getParameterTypes().length == 3) {
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (m.getName().startsWith("offset-") && !m.getName().contains("$")
+                            && pts.length == 3
+                            && pts[1] == float.class && pts[2] == float.class) {
                         m.setAccessible(true);
                         off = m;
-                        break;
+                        if ("offset-VpY3zN4".equals(m.getName())) break;
                     }
                 }
             } catch (Throwable t) {
@@ -261,9 +268,14 @@ public final class LockscreenHooks {
         try {
             String base = "com.android.systemui.keyguard.ui.viewmodel.LockscreenToGoneTransitionViewModel";
             int hooked = 0;
-            for (int i = 0; i < 16; i++) {
+            int missesAfter16 = 0;
+            for (int i = 0; i < 32; i++) {
                 Class<?> lambdaCls = findClassSafe(base + "$$ExternalSyntheticLambda" + i, cl);
-                if (lambdaCls == null) continue;
+                if (lambdaCls == null) {
+                    if (i >= 16 && ++missesAfter16 >= 4) break;
+                    continue;
+                }
+                missesAfter16 = 0;
                 for (Method m : lambdaCls.getDeclaredMethods()) {
                     if ("invoke".equals(m.getName()) && m.getParameterTypes().length == 1) {
                         XposedBridge.hookMethod(m, new XC_MethodHook() {

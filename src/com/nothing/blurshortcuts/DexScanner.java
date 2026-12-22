@@ -39,7 +39,7 @@ public final class DexScanner {
 
     private DexScanner() {}
 
-    private static synchronized boolean ensureNativeLib() {
+    private static synchronized boolean ensureNativeLib(Context ctx) {
         if (sLibLoaded) return true;
         if (sLibFailed) return false;
         try {
@@ -47,6 +47,24 @@ public final class DexScanner {
             sLibLoaded = true;
             return true;
         } catch (Throwable t) {
+            // Fallback: load libdexkit.so directly from our module's nativeLibraryDir
+            if (ctx != null) {
+                try {
+                    String libDir = ctx.getPackageManager()
+                            .getApplicationInfo(BlurPrefs.PACKAGE_NAME, 0).nativeLibraryDir;
+                    if (libDir != null && !libDir.isEmpty()) {
+                        File so = new File(libDir, "libdexkit.so");
+                        if (so.exists()) {
+                            System.load(so.getAbsolutePath());
+                            sLibLoaded = true;
+                            Log.i(TAG, "Loaded libdexkit.so via module fallback path");
+                            return true;
+                        }
+                    }
+                } catch (Throwable fallbackErr) {
+                    Log.w(TAG, "libdexkit.so fallback load failed: " + fallbackErr.getMessage());
+                }
+            }
             sLibFailed = true;
             Log.w(TAG, "libdexkit.so not loaded: " + t.getMessage());
             return false;
@@ -85,7 +103,7 @@ public final class DexScanner {
                 return result;
             }
 
-            if (apkPath == null || !ensureNativeLib()) {
+            if (apkPath == null || !ensureNativeLib(ctx)) {
                 return result;
             }
 

@@ -93,24 +93,36 @@ public final class BouncerHooks {
                     "com.nothing.systemui.qs.workspace.workspace.NTIsolatedMarqueeKt", cl);
             if (singletonsCls == null || textKtCls == null) return;
 
-            Method lambdaMethod = null;
+            List<Method> lambdaMethods = new java.util.ArrayList<>();
+            Method exactLambda = null;
             for (Method m : singletonsCls.getDeclaredMethods()) {
                 if ("lambda__249896952$lambda$9".equals(m.getName())) {
-                    lambdaMethod = m;
+                    exactLambda = m;
                     break;
                 }
+                Class<?>[] pts = m.getParameterTypes();
+                if (m.getName().contains("lambda") && pts.length >= 2
+                        && pts[pts.length - 1] == int.class
+                        && "androidx.compose.runtime.Composer".equals(pts[pts.length - 2].getName())) {
+                    lambdaMethods.add(m);
+                }
+            }
+            if (exactLambda != null) {
+                lambdaMethods.clear();
+                lambdaMethods.add(exactLambda);
             }
             Method textMethod = null;
             for (Method m : textKtCls.getDeclaredMethods()) {
-                if ("Text-Nvy7gAk".equals(m.getName()) && m.getParameterTypes().length > 4
-                        && m.getParameterTypes()[0] == String.class) {
+                Class<?>[] pts = m.getParameterTypes();
+                if (m.getName().startsWith("Text-") && !m.getName().contains("$")
+                        && pts.length > 4 && pts[0] == String.class && pts[4] == long.class) {
                     textMethod = m;
-                    break;
+                    if ("Text-Nvy7gAk".equals(m.getName())) break;
                 }
             }
-            if (lambdaMethod == null || textMethod == null) return;
+            if (lambdaMethods.isEmpty() || textMethod == null) return;
 
-            XposedBridge.hookMethod(lambdaMethod, new XC_MethodHook() {
+            XC_MethodHook depthHook = new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     sMsgDepth.set(sMsgDepth.get() + 1);
@@ -119,7 +131,10 @@ public final class BouncerHooks {
                 protected void afterHookedMethod(MethodHookParam param) {
                     sMsgDepth.set(Math.max(0, sMsgDepth.get() - 1));
                 }
-            });
+            };
+            for (Method lm : lambdaMethods) {
+                XposedBridge.hookMethod(lm, depthHook);
+            }
 
             XposedBridge.hookMethod(textMethod, new XC_MethodHook() {
                 @Override
@@ -134,19 +149,22 @@ public final class BouncerHooks {
             if (marqueeCls != null) {
                 Method marqueeMethod = null;
                 for (Method m : marqueeCls.getDeclaredMethods()) {
-                    if ("NTIsolatedMarqueeText-Y2L_72g".equals(m.getName())) {
+                    if (m.getName().startsWith("NTIsolatedMarqueeText-") && !m.getName().contains("$")
+                            && m.getParameterTypes().length > 2) {
                         marqueeMethod = m;
-                        break;
+                        if ("NTIsolatedMarqueeText-Y2L_72g".equals(m.getName())) break;
                     }
                 }
                 Method copyDefault = null;
                 try {
                     Class<?> tsCls = Class.forName("androidx.compose.ui.text.TextStyle", false, cl);
                     for (Method m : tsCls.getDeclaredMethods()) {
-                        if ("copy-p1EtxEg$default".equals(m.getName())) {
+                        Class<?>[] pts = m.getParameterTypes();
+                        if (m.getName().startsWith("copy-") && m.getName().endsWith("$default")
+                                && pts.length > 6 && pts[2] == long.class) {
                             m.setAccessible(true);
                             copyDefault = m;
-                            break;
+                            if ("copy-p1EtxEg$default".equals(m.getName())) break;
                         }
                     }
                 } catch (Throwable ignored) {}
@@ -200,14 +218,29 @@ public final class BouncerHooks {
             Method contentMethod = null;
             Method digitMethod = null;
             for (Method m : pinCls.getDeclaredMethods()) {
-                if ("PinPadContent-EUb7tLY".equals(m.getName())) contentMethod = m;
-                else if ("DigitButton-3EhgFcU".equals(m.getName())) digitMethod = m;
+                Class<?>[] pts = m.getParameterTypes();
+                if ("PinPadContent-EUb7tLY".equals(m.getName())) {
+                    contentMethod = m;
+                } else if (contentMethod == null && m.getName().startsWith("PinPadContent-") && !m.getName().contains("$")) {
+                    contentMethod = m;
+                }
+                if ("DigitButton-3EhgFcU".equals(m.getName())) {
+                    digitMethod = m;
+                } else if (digitMethod == null && m.getName().startsWith("DigitButton-")
+                        && !m.getName().contains("$") && pts.length > 6) {
+                    digitMethod = m;
+                }
             }
             Method gridMethod = null;
             for (Method m : gridCls.getDeclaredMethods()) {
+                Class<?>[] pts = m.getParameterTypes();
                 if ("VerticalGrid-K4TaLZ0".equals(m.getName())) {
                     gridMethod = m;
                     break;
+                }
+                if (gridMethod == null && m.getName().startsWith("VerticalGrid-")
+                        && !m.getName().contains("$") && pts.length > 5 && pts[0] == int.class) {
+                    gridMethod = m;
                 }
             }
             if (contentMethod == null || digitMethod == null || gridMethod == null) return;
@@ -266,9 +299,17 @@ public final class BouncerHooks {
 
             Method topMethod = null, statusMsgMethod = null, outputMethod = null;
             for (Method m : contentCls.getDeclaredMethods()) {
-                if ("StandardLayout$lambda$14".equals(m.getName())) topMethod = m;
-                else if ("StatusMessage".equals(m.getName()) && m.getParameterTypes().length == 5) statusMsgMethod = m;
-                else if ("OutputArea".equals(m.getName()) && m.getParameterTypes().length == 6) outputMethod = m;
+                Class<?>[] pts = m.getParameterTypes();
+                if ("StandardLayout$lambda$14".equals(m.getName())) {
+                    topMethod = m;
+                } else if (topMethod == null && m.getName().startsWith("StandardLayout$lambda$")
+                        && pts.length >= 3 && pts[0].getSimpleName().contains("Bouncer")) {
+                    topMethod = m;
+                } else if ("StatusMessage".equals(m.getName()) && pts.length == 5) {
+                    statusMsgMethod = m;
+                } else if ("OutputArea".equals(m.getName()) && pts.length == 6) {
+                    outputMethod = m;
+                }
             }
             Method pinDisplayMethod = null;
             for (Method m : pinDisplayCls.getDeclaredMethods()) {
@@ -295,9 +336,10 @@ public final class BouncerHooks {
             final Method boxIntOffset = Class.forName("androidx.compose.ui.unit.IntOffset", false, cl)
                     .getDeclaredMethod("box-impl", long.class);
             Class<?> coordsCls = Class.forName("androidx.compose.ui.layout.LayoutCoordinates", false, cl);
-            final Method getSize = coordsCls.getMethod("getSize-YbymL2g");
-            final Method localPosOf = coordsCls.getMethod("localPositionOf-R5De75A", coordsCls, long.class);
+            final Method getSize = findPrefixedMethod(coordsCls, "getSize-", "getSize-YbymL2g");
+            final Method localPosOf = findPrefixedMethod(coordsCls, "localPositionOf-", "localPositionOf-R5De75A", coordsCls, long.class);
             final Method isAttached = coordsCls.getMethod("isAttached");
+            if (getSize == null || localPosOf == null) return;
 
             Class<?> snapStateCls = Class.forName("androidx.compose.runtime.SnapshotStateKt", false, cl);
             Object policy = snapStateCls.getMethod("structuralEqualityPolicy").invoke(null);
@@ -474,9 +516,10 @@ public final class BouncerHooks {
             final Method boxIntOffset = Class.forName("androidx.compose.ui.unit.IntOffset", false, cl)
                     .getDeclaredMethod("box-impl", long.class);
             Class<?> coordsCls = Class.forName("androidx.compose.ui.layout.LayoutCoordinates", false, cl);
-            final Method getSize = coordsCls.getMethod("getSize-YbymL2g");
-            final Method localPosOf = coordsCls.getMethod("localPositionOf-R5De75A", coordsCls, long.class);
+            final Method getSize = findPrefixedMethod(coordsCls, "getSize-", "getSize-YbymL2g");
+            final Method localPosOf = findPrefixedMethod(coordsCls, "localPositionOf-", "localPositionOf-R5De75A", coordsCls, long.class);
             final Method isAttached = coordsCls.getMethod("isAttached");
+            if (getSize == null || localPosOf == null) return;
 
             Class<?> snapStateCls = Class.forName("androidx.compose.runtime.SnapshotStateKt", false, cl);
             Object policy = snapStateCls.getMethod("structuralEqualityPolicy").invoke(null);
@@ -830,6 +873,19 @@ public final class BouncerHooks {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private static Method findPrefixedMethod(Class<?> cls, String prefix, String preferredName, Class<?>... params) {
+        if (cls == null) return null;
+        Method fallback = null;
+        for (Method m : cls.getMethods()) {
+            String n = m.getName();
+            if (!n.startsWith(prefix) || n.contains("$")) continue;
+            if (!Arrays.equals(m.getParameterTypes(), params)) continue;
+            if (preferredName != null && preferredName.equals(n)) return m;
+            if (fallback == null) fallback = m;
+        }
+        return fallback;
     }
 
     private static Field findFieldSafe(Class<?> cls, String name) {

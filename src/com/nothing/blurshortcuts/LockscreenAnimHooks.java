@@ -255,23 +255,29 @@ public final class LockscreenAnimHooks {
 
             Class<?> elemCls = findClassSafe("com.android.systemui.keyguard.ui.composable.elements.NTWidgetElementProvider", cl);
             if (elemCls != null) {
+                Method targetWidgetLambda = null;
                 for (Method m : elemCls.getDeclaredMethods()) {
-                    if ("NTWidget$lambda$12$lambda$11".equals(m.getName()) && m.getParameterTypes().length == 3) {
-                        XposedBridge.hookMethod(m, new XC_MethodHook() {
-                            @Override
-                            protected void afterHookedMethod(MethodHookParam param) {
-                                if (!sPrefWidgetAodCrossfade) return;
-                                if (param.args[2] instanceof View) {
-                                    View container = (View) param.args[2];
-                                    if (container.getVisibility() == View.VISIBLE
-                                            && SystemClock.uptimeMillis() < sWidgetOpaqueUntil) {
-                                        container.setAlpha(1f);
-                                    }
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (pts.length == 3 && View.class.isAssignableFrom(pts[2])
+                            && m.getName().startsWith("NTWidget$lambda$")) {
+                        targetWidgetLambda = m;
+                        if ("NTWidget$lambda$12$lambda$11".equals(m.getName())) break;
+                    }
+                }
+                if (targetWidgetLambda != null) {
+                    XposedBridge.hookMethod(targetWidgetLambda, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (!sPrefWidgetAodCrossfade) return;
+                            if (param.args[2] instanceof View) {
+                                View container = (View) param.args[2];
+                                if (container.getVisibility() == View.VISIBLE
+                                        && SystemClock.uptimeMillis() < sWidgetOpaqueUntil) {
+                                    container.setAlpha(1f);
                                 }
                             }
-                        });
-                        break;
-                    }
+                        }
+                    });
                 }
             }
 

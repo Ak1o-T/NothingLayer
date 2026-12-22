@@ -7,15 +7,14 @@ Xposed/LSPosed-модуль визуальных и анимационных у�
 
 ## Сейчас
 - Версия v2.1.0 (versionCode 52), ветка `master`.
-- Завершён и проверен на устройстве (`00019156O000893`) этап 1 аудита:
-  - `UpdateChecker`: защита HTTPS-редиректов, устранён потенциальный deadlock в `installViaRoot` (`ProcessBuilder.redirectErrorStream(true)`).
-  - `IconsBlurHook`: все `WeakHashMap`-кэши обёрнуты в `Collections.synchronizedMap`/`synchronizedSet`.
-  - `BlurPrefs` + `XposedInit`: `ACTION_PREFS_CHANGED` больше не доверяет extras — ресивер перечитывает `XSharedPreferences` напрямую; добавлен live-синк настроек в `system_server` (`ActivityManagerService.systemReady`); часть шумных `Log.e` переведена в `Log.i`/`Log.w`.
-  - `SettingsActivity`: `commit()` вместо `apply()` при импорте JSON-бэкапа.
+- Завершён и проверен на устройстве (`00019156O000893`) этап 1 аудита (`a1c0bfa`): HTTPS-защита и фикс deadlock в `UpdateChecker`, синхронизированные кэши в `IconsBlurHook`, перезагрузка из `XSharedPreferences` без доверия к extras, live-синк в `system_server`, `commit()` при импорте бэкапа.
+- Завершён и проверен на устройстве этап 2 аудита (18/18 SystemUI-хуков активны, 0 ошибок):
+  - `MotionHooks`: исправлены пакеты `HeadsUpAnimator` (`headsup.HeadsUpAnimator`) и `HeadsUpTouchHelperEx` (`phone.HeadsUpTouchHelperEx`) с fallback — заработали ранее пропущенные `HUN fly` и `Notification -> pop-up window`.
+  - `BouncerHooks`, `LockscreenHooks`, `LockscreenAnimHooks`: структурный поиск Compose-методов/лямбд по префиксам и сигнатурам вместо жёстких хэшей.
+  - `DexScanner`: добавлена fallback-загрузка `libdexkit.so` из `nativeLibraryDir` модуля.
 - Сборка `./build.sh` → `bin/NothingLayer.apk`; `build_env/` в `.gitignore`.
 
 ## Следующие шаги
-- Этап 2 аудита: OTA-устойчивость SystemUI-хуков (убрать хрупкие синтетические имена Compose-лямбд в `BouncerHooks`/`LockscreenHooks`/`LockscreenAnimHooks` + проверить пропущенные `HUN fly` и `Pop-up window` классы из logcat).
 - Этап 3 аудита: R8-шринкинг и релизная подпись в `build.sh`.
 - Этап 4 аудита: вынос общих `HookUtils`/`AnimUtils` и декомпозиция `XposedInit.java`.
 

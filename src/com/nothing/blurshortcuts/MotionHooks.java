@@ -438,8 +438,11 @@ public final class MotionHooks {
 
         try {
             final String pkg = "com.android.systemui.statusbar.notification";
-            final Class<?> headsUpAnimatorCls = findClassSafe(
-                    pkg + ".stack.HeadsUpAnimator", cl);
+            Class<?> headsUpAnimatorCls = findClassSafe(
+                    pkg + ".headsup.HeadsUpAnimator", cl);
+            if (headsUpAnimatorCls == null) {
+                headsUpAnimatorCls = findClassSafe(pkg + ".stack.HeadsUpAnimator", cl);
+            }
             final Class<?> viewStateCls = findClassSafe(
                     pkg + ".stack.ViewState", cl);
             final Class<?> expandableStateCls = findClassSafe(
@@ -946,7 +949,11 @@ public final class MotionHooks {
 
         try {
             Class<?> helperCls = findClassSafe(
-                    "com.nothing.systemui.statusbar.notification.headsup.HeadsUpTouchHelperEx", cl);
+                    "com.nothing.systemui.statusbar.phone.HeadsUpTouchHelperEx", cl);
+            if (helperCls == null) {
+                helperCls = findClassSafe(
+                        "com.nothing.systemui.statusbar.notification.headsup.HeadsUpTouchHelperEx", cl);
+            }
             Class<?> rowCls = findClassSafe(
                     "com.android.systemui.statusbar.notification.row.ExpandableNotificationRow", cl);
             Class<?> humCls = findClassSafe(
