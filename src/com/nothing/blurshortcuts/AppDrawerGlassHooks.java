@@ -50,6 +50,9 @@ public final class AppDrawerGlassHooks {
     private static final int TAG_ORIG_FG_PAINT_COLOR = 0x7e0b9204;
     private static final int TAG_ORIG_PRED_PAINT = 0x7e0b9205;
     private static final int TAG_SMART_CORNER_RADIUS = 0x7e0b9206;
+    private static final int TAG_ORIG_CLIP_PADDING = 0x7e0b9207;
+    private static final int TAG_ORIG_CLIP_CHILDREN = 0x7e0b9208;
+    private static final int TAG_ORIG_CHILD_ALPHA = 0x7e0b9209;
     private static final float TARGET_ALL_APPS_DEPTH = 1.0f;
 
     /**
@@ -93,6 +96,8 @@ public final class AppDrawerGlassHooks {
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Set<View> sSmartFolderCards =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    private static final Set<View> sSmartEntranceCards =
+            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Map<View, List<Drawable>> sRvPanelDrawables =
             Collections.synchronizedMap(new WeakHashMap<View, List<Drawable>>());
     private static final Map<View, Drawable> sSingleCardDrawables =
@@ -131,6 +136,10 @@ public final class AppDrawerGlassHooks {
     private static Field sNtRvPanelSizesField;
     private static Field sPredBgPaintField;
     private static Field sPredBgRadiusField;
+    private static Field sIsDefaultDrawerField;
+    private static Field sEntranceContainerField;
+    private static Class<?> sSmartFolderCardCls;
+    private static Class<?> sSmartEntranceCardCls;
     private static Method sScrimSetBgColorMethod;
     private static Method sScrimSetColorsMethod;
     private static Class<?> sScrimColorsCls;
@@ -184,7 +193,10 @@ public final class AppDrawerGlassHooks {
             Class<?> ntAllAppsRvCls = findClassSafe("com.nothing.launcher.allapps.search.NTAllAppsRecyclerView", cl);
             Class<?> predRowCls = findClassSafe("com.android.launcher3.appprediction.PredictionRowView", cl);
             Class<?> smartFolderCardCls = findClassSafe("com.nothing.launcher.allapps.smart.SmartFolderIcon", cl);
+            Class<?> smartEntranceCardCls = findClassSafe("com.nothing.launcher.hiddenapps.view.SmartEntranceIcon", cl);
             Class<?> searchLayoutCls = findClassSafe("com.nothing.launcher.allapps.search.NTAppsSearchContainerLayout", cl);
+            sSmartFolderCardCls = smartFolderCardCls;
+            sSmartEntranceCardCls = smartEntranceCardCls;
 
             if (launcherStateCls != null) {
                 sStateAllApps = getStaticFieldSafe(launcherStateCls, "ALL_APPS");
@@ -232,6 +244,9 @@ public final class AppDrawerGlassHooks {
             }
             if (smartFolderCardCls != null) {
                 hookSmartFolderIcon(smartFolderCardCls);
+            }
+            if (smartEntranceCardCls != null) {
+                hookSmartEntranceIcon(smartEntranceCardCls);
             }
             if (searchLayoutCls != null) {
                 hookSearchContainer(searchLayoutCls);
@@ -446,6 +461,16 @@ public final class AppDrawerGlassHooks {
                             if (sc != null && sc.isAttachedToWindow()) sc.invalidate();
                         }
                     }
+                    synchronized (sSmartEntranceCards) {
+                        for (View se : sSmartEntranceCards) {
+                            if (se != null && se.isAttachedToWindow()) se.invalidate();
+                        }
+                    }
+                    synchronized (sSearchLayouts) {
+                        for (View sl : sSearchLayouts) {
+                            if (sl != null && sl.isAttachedToWindow()) sl.invalidate();
+                        }
+                    }
                 }
             }
         });
@@ -457,6 +482,7 @@ public final class AppDrawerGlassHooks {
         sBottomSheetBgField = findFieldSafe(appsContainerCls, "mBottomSheetBackground");
         sBottomSheetColorFallbackField = findFieldSafe(appsContainerCls, "mBottomSheetBackgroundColorBlurFallback");
         sBottomSheetColorOverBlurField = findFieldSafe(appsContainerCls, "mBottomSheetBackgroundColorOverBlur");
+        sIsDefaultDrawerField = findFieldSafe(appsContainerCls, "mIsDefaultDrawer");
         if (ntAppsContainerCls != null) {
             sNtForegroundPaintField = findFieldSafe(ntAppsContainerCls, "foregroundPaint");
         }
@@ -544,6 +570,11 @@ public final class AppDrawerGlassHooks {
                                 if (sc != null && sc.isAttachedToWindow()) sc.invalidate();
                             }
                         }
+                        synchronized (sSmartEntranceCards) {
+                            for (View se : sSmartEntranceCards) {
+                                if (se != null && se.isAttachedToWindow()) se.invalidate();
+                            }
+                        }
                         synchronized (sPredictionRows) {
                             for (View pr : sPredictionRows) {
                                 if (pr != null && pr.isAttachedToWindow()) pr.invalidate();
@@ -572,6 +603,7 @@ public final class AppDrawerGlassHooks {
                 if (origBg instanceof Drawable && rv.getBackground() == null) {
                     rv.setBackground((Drawable) origBg);
                 }
+                restoreUnclip(rv);
                 return;
             }
 
@@ -587,7 +619,74 @@ public final class AppDrawerGlassHooks {
                 }
                 rv.setBackground(null);
             }
+
+            // Let app list & frosted cards flow cleanly behind the floating bottom search pill
+            unclipForFloatingSearch(rv);
         } catch (Throwable ignored) {}
+    }
+
+    private static void unclipForFloatingSearch(View rv) {
+        if (!(rv instanceof ViewGroup)) return;
+        ViewGroup vg = (ViewGroup) rv;
+        if (vg.getTag(TAG_ORIG_CLIP_PADDING) == null) {
+            vg.setTag(TAG_ORIG_CLIP_PADDING, vg.getClipToPadding());
+        }
+        if (vg.getTag(TAG_ORIG_CLIP_CHILDREN) == null) {
+            vg.setTag(TAG_ORIG_CLIP_CHILDREN, vg.getClipChildren());
+        }
+        vg.setClipToPadding(false);
+        vg.setClipChildren(false);
+        if (vg.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) vg.getParent();
+            if (parent.getTag(TAG_ORIG_CLIP_PADDING) == null) {
+                parent.setTag(TAG_ORIG_CLIP_PADDING, parent.getClipToPadding());
+            }
+            if (parent.getTag(TAG_ORIG_CLIP_CHILDREN) == null) {
+                parent.setTag(TAG_ORIG_CLIP_CHILDREN, parent.getClipChildren());
+            }
+            parent.setClipToPadding(false);
+            parent.setClipChildren(false);
+        }
+    }
+
+    private static void restoreUnclip(View rv) {
+        if (!(rv instanceof ViewGroup)) return;
+        ViewGroup vg = (ViewGroup) rv;
+        Object cp = vg.getTag(TAG_ORIG_CLIP_PADDING);
+        if (cp instanceof Boolean) vg.setClipToPadding((Boolean) cp);
+        Object cc = vg.getTag(TAG_ORIG_CLIP_CHILDREN);
+        if (cc instanceof Boolean) vg.setClipChildren((Boolean) cc);
+        if (vg.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) vg.getParent();
+            Object pcp = parent.getTag(TAG_ORIG_CLIP_PADDING);
+            if (pcp instanceof Boolean) parent.setClipToPadding((Boolean) pcp);
+            Object pcc = parent.getTag(TAG_ORIG_CLIP_CHILDREN);
+            if (pcc instanceof Boolean) parent.setClipChildren((Boolean) pcc);
+        }
+    }
+
+    private static boolean isDefaultListMode(View rv) {
+        // 1. If RecyclerView currently holds SmartFolderIcon or SmartEntranceIcon children, it's Smart Drawer
+        if (rv instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) rv;
+            int count = vg.getChildCount();
+            for (int i = 0; i < count; i++) {
+                View c = vg.getChildAt(i);
+                if (c == null) continue;
+                if ((sSmartFolderCardCls != null && sSmartFolderCardCls.isInstance(c))
+                        || (sSmartEntranceCardCls != null && sSmartEntranceCardCls.isInstance(c))) {
+                    return false;
+                }
+            }
+        }
+        // 2. Check ActivityAllAppsContainerView.mIsDefaultDrawer if available
+        View appsView = sAppsViewRef.get();
+        if (appsView != null && sIsDefaultDrawerField != null) {
+            try {
+                return sIsDefaultDrawerField.getBoolean(appsView);
+            } catch (Throwable ignored) {}
+        }
+        return true;
     }
 
     private static void drawFolderStylePanels(View rv, Canvas canvas) {
@@ -600,10 +699,6 @@ public final class AppDrawerGlassHooks {
             if (sNtRvPanelSizesField != null) {
                 Object obj = sNtRvPanelSizesField.get(rv);
                 if (obj instanceof List) panels = (List<?>) obj;
-            }
-            if (panels == null || panels.isEmpty()) {
-                // In Smart Drawer mode, each category is its own SmartFolderIcon card — never draw a giant fallback box!
-                return;
             }
 
             float density = (ctx.getResources() != null) ? ctx.getResources().getDisplayMetrics().density : 3.0f;
@@ -635,21 +730,61 @@ public final class AppDrawerGlassHooks {
             }
 
             int drawnCount = 0;
-            for (int i = 0; i < panels.size(); i++) {
-                Object item = panels.get(i);
-                if (!extractPanelRect(item, padL, rvW - padR, sTmpPanelRect)) {
-                    continue;
-                }
-                if (sTmpPanelRect.bottom <= 0 || sTmpPanelRect.top >= rvH) continue;
-                float w = sTmpPanelRect.width();
-                float h = sTmpPanelRect.height();
-                if (w < 8f || h < 8f) continue;
+            if (panels != null && !panels.isEmpty()) {
+                for (int i = 0; i < panels.size(); i++) {
+                    Object item = panels.get(i);
+                    if (!extractPanelRect(item, padL, rvW - padR, sTmpPanelRect)) {
+                        continue;
+                    }
+                    if (sTmpPanelRect.bottom <= 0 || sTmpPanelRect.top >= rvH) continue;
+                    float w = sTmpPanelRect.width();
+                    float h = sTmpPanelRect.height();
+                    if (w < 8f || h < 8f) continue;
 
-                drawSingleFrostedPanel(rv, ctx, canvas, pool, drawnCount,
-                        sTmpPanelRect.left, sTmpPanelRect.top, w, h,
-                        rvX + sTmpPanelRect.left, rvY + sTmpPanelRect.top,
-                        radius, themeChanged);
-                drawnCount++;
+                    drawSingleFrostedPanel(rv, ctx, canvas, pool, drawnCount,
+                            sTmpPanelRect.left, sTmpPanelRect.top, w, h,
+                            rvX + sTmpPanelRect.left, rvY + sTmpPanelRect.top,
+                            radius, themeChanged);
+                    drawnCount++;
+                }
+            }
+
+            // In default all-apps list mode (not Smart Drawer!), draw the big frosted card behind the app grid
+            if (drawnCount == 0 && isDefaultListMode(rv) && rv instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) rv;
+                int childCount = vg.getChildCount();
+                if (childCount > 0) {
+                    int minTop = Integer.MAX_VALUE;
+                    int maxBottom = Integer.MIN_VALUE;
+                    for (int i = 0; i < childCount; i++) {
+                        View c = vg.getChildAt(i);
+                        if (c == null || c.getVisibility() != View.VISIBLE) continue;
+                        if (c.getHeight() <= 0) continue;
+                        String cn = c.getClass().getName();
+                        if (cn.contains("FloatingHeader") || cn.contains("PredictionRow")) continue;
+                        if (c.getTop() < minTop) minTop = c.getTop();
+                        if (c.getBottom() > maxBottom) maxBottom = c.getBottom();
+                    }
+                    if (minTop != Integer.MAX_VALUE && maxBottom > minTop) {
+                        float padTopExtra = 10f * density;
+                        float padBotExtra = 14f * density;
+                        float cardTop = Math.max(0f, minTop - padTopExtra);
+                        float cardBot = Math.max(maxBottom + padBotExtra, rvH);
+                        // If scrolled past the end so last item is above bottom, let bottom edge follow smoothly
+                        if (maxBottom + padBotExtra < rvH) {
+                            cardBot = maxBottom + padBotExtra;
+                        }
+                        float sideMargin = (padL > 4) ? padL : (12f * density);
+                        float cardLeft = sideMargin;
+                        float cardRight = rvW - ((padR > 4) ? padR : (12f * density));
+                        if (cardRight > cardLeft + 16f && cardBot > cardTop + 16f) {
+                            drawSingleFrostedPanel(rv, ctx, canvas, pool, 0,
+                                    cardLeft, cardTop, cardRight - cardLeft, cardBot - cardTop,
+                                    rvX + cardLeft, rvY + cardTop,
+                                    radius, themeChanged);
+                        }
+                    }
+                }
             }
         } catch (Throwable ignored) {}
     }
@@ -768,6 +903,66 @@ public final class AppDrawerGlassHooks {
                 Object origBg = v.getTag(TAG_ORIG_VIEW_BG);
                 if (origBg instanceof Drawable && v.getBackground() == null) {
                     v.setBackground((Drawable) origBg);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    // =========================================================================
+    // Smart Drawer "Hidden Apps" card (SmartEntranceIcon: "Скрытые")
+    // =========================================================================
+    private static void hookSmartEntranceIcon(Class<?> smartEntranceCardCls) {
+        sEntranceContainerField = findFieldSafe(smartEntranceCardCls, "folderIconContainer");
+
+        XposedBridge.hookAllMethods(smartEntranceCardCls, "dispatchDraw", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (!(param.thisObject instanceof View)) return;
+                View v = (View) param.thisObject;
+                synchronized (sSmartEntranceCards) {
+                    sSmartEntranceCards.add(v);
+                }
+                applySmartEntranceCardGlass(v);
+                if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
+                    float density = (v.getContext() != null && v.getContext().getResources() != null)
+                            ? v.getContext().getResources().getDisplayMetrics().density : 3.0f;
+                    float radius = 24f * density;
+                    Object rTag = v.getTag(TAG_SMART_CORNER_RADIUS);
+                    if (rTag instanceof Float && (Float) rTag > 0f) {
+                        radius = (Float) rTag;
+                    }
+                    drawSingleViewFrostedCard(v, (Canvas) param.args[0], radius);
+                }
+            }
+        });
+    }
+
+    private static void applySmartEntranceCardGlass(View v) {
+        if (v == null) return;
+        try {
+            applySmartFolderCardGlass(v);
+            if (sEntranceContainerField != null) {
+                Object contObj = sEntranceContainerField.get(v);
+                if (contObj instanceof ViewGroup) {
+                    ViewGroup cont = (ViewGroup) contObj;
+                    int count = cont.getChildCount();
+                    for (int i = 0; i < count; i++) {
+                        View c = cont.getChildAt(i);
+                        if (c == null) continue;
+                        if (sPrefEnabled) {
+                            if (c.getTag(TAG_ORIG_CHILD_ALPHA) == null) {
+                                c.setTag(TAG_ORIG_CHILD_ALPHA, c.getAlpha());
+                            }
+                            if (Math.abs(c.getAlpha() - 0.36f) > 0.01f) {
+                                c.setAlpha(0.36f);
+                            }
+                        } else {
+                            Object origA = c.getTag(TAG_ORIG_CHILD_ALPHA);
+                            if (origA instanceof Float) {
+                                c.setAlpha((Float) origA);
+                            }
+                        }
+                    }
                 }
             }
         } catch (Throwable ignored) {}
@@ -978,11 +1173,38 @@ public final class AppDrawerGlassHooks {
         XposedBridge.hookAllMethods(searchLayoutCls, "updateSearchBg", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onSkinChanged", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onBauhausThemeChanged", styleHook);
+        XposedBridge.hookAllMethods(searchLayoutCls, "dispatchDraw", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
+                if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Canvas)) return;
+                View layout = (View) param.thisObject;
+                synchronized (sSearchLayouts) {
+                    sSearchLayouts.add(layout);
+                }
+                applySearchBarGlass(layout);
+                drawSearchPillFrosted(layout, (Canvas) param.args[0]);
+            }
+        });
     }
 
     private static void applySearchBarGlass(View layout) {
         if (layout == null) return;
         try {
+            // Keep outer search container background completely transparent so apps & cards show right behind it
+            if (sPrefEnabled) {
+                Drawable outerBg = layout.getBackground();
+                if (outerBg != null) {
+                    if (layout.getTag(TAG_ORIG_VIEW_BG) == null) layout.setTag(TAG_ORIG_VIEW_BG, outerBg);
+                    layout.setBackground(null);
+                }
+            } else {
+                Object origOuter = layout.getTag(TAG_ORIG_VIEW_BG);
+                if (origOuter instanceof Drawable && layout.getBackground() == null) {
+                    layout.setBackground((Drawable) origOuter);
+                }
+            }
+
             View target = null;
             if (sSearchRelativeLayoutField != null) {
                 Object obj = sSearchRelativeLayoutField.get(layout);
@@ -991,45 +1213,73 @@ public final class AppDrawerGlassHooks {
             if (target == null) return;
 
             Drawable curBg = target.getBackground();
-            if (!(curBg instanceof DrawerSearchGlassDrawable)) {
-                if (curBg != null) {
+            if (curBg != null && !(curBg instanceof DrawerSearchGlassDrawable)) {
+                if (target.getTag(TAG_ORIG_SEARCH_BG) == null) {
                     target.setTag(TAG_ORIG_SEARCH_BG, curBg);
                 }
             }
 
             if (!sPrefEnabled) {
                 Object origObj = target.getTag(TAG_ORIG_SEARCH_BG);
-                if (origObj instanceof Drawable && target.getBackground() instanceof DrawerSearchGlassDrawable) {
+                if (origObj instanceof Drawable && target.getBackground() == null) {
                     target.setBackground((Drawable) origObj);
                     target.invalidate();
                 }
                 return;
             }
 
-            Context ctx = target.getContext();
-            boolean isDark = isDarkMode(ctx);
-            float density = (ctx != null && ctx.getResources() != null)
-                    ? ctx.getResources().getDisplayMetrics().density
-                    : 3.0f;
-
-            DrawerSearchGlassDrawable bg = (curBg instanceof DrawerSearchGlassDrawable)
-                    ? (DrawerSearchGlassDrawable) curBg
-                    : new DrawerSearchGlassDrawable();
-
-            bg.setCornerRadius(999f);
-            bg.setColor(computeSearchPillColor(ctx, isDark));
-
-            int strokeW = GlassStyleConfig.sDrawerBorder
-                    ? Math.max(2, Math.round(1.0f * density))
-                    : 0;
-            int strokeColor = isDark ? 0x44FFFFFF : 0x24000000;
-            bg.setStroke(strokeW, strokeColor);
-
-            GlassStyleConfig.disableForceDark(target);
-            if (target.getBackground() != bg) {
-                target.setBackground(bg);
+            // Clear flat stock background; drawSearchPillFrosted renders live FrostedBackdropDrawable pill
+            if (target.getBackground() != null) {
+                target.setBackground(null);
             }
-            target.invalidate();
+            GlassStyleConfig.disableForceDark(target);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void drawSearchPillFrosted(View layout, Canvas canvas) {
+        if (layout == null || canvas == null) return;
+        try {
+            View target = null;
+            if (sSearchRelativeLayoutField != null) {
+                Object obj = sSearchRelativeLayoutField.get(layout);
+                if (obj instanceof View) target = (View) obj;
+            }
+            if (target == null || target.getVisibility() != View.VISIBLE) return;
+            int w = target.getWidth();
+            int h = target.getHeight();
+            if (w < 16 || h < 16) return;
+
+            Context ctx = layout.getContext();
+            if (ctx == null) return;
+
+            int uiMode = (ctx.getResources() != null)
+                    ? (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                    : Configuration.UI_MODE_NIGHT_YES;
+            Integer prevUi = sCardLastUiMode.get(target);
+            boolean themeChanged = (prevUi != null && prevUi != uiMode);
+            sCardLastUiMode.put(target, uiMode);
+
+            Drawable d = sSingleCardDrawables.get(target);
+            if (d == null) {
+                d = IconsBlurHook.createDrawerFrostedDrawable(ctx, layout.getClass().getClassLoader());
+                if (d == null) return;
+                sSingleCardDrawables.put(target, d);
+            }
+
+            // Compute target offset relative to layout and screen
+            int[] layoutLoc = new int[2];
+            layout.getLocationOnScreen(layoutLoc);
+            target.getLocationOnScreen(sCardScreenLoc);
+            float relX = sCardScreenLoc[0] - layoutLoc[0];
+            float relY = sCardScreenLoc[1] - layoutLoc[1];
+            float pillRadius = h / 2.0f;
+
+            IconsBlurHook.updateDrawerFrostedDrawable(d, sCardScreenLoc[0], sCardScreenLoc[1], pillRadius, themeChanged);
+            canvas.save();
+            canvas.translate(relX, relY);
+            d.setBounds(0, 0, w, h);
+            d.draw(canvas);
+            canvas.restore();
         } catch (Throwable ignored) {}
     }
 
@@ -1178,6 +1428,17 @@ public final class AppDrawerGlassHooks {
                     if (sc != null) {
                         applySmartFolderCardGlass(sc);
                         sc.invalidate();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        try {
+            synchronized (sSmartEntranceCards) {
+                for (View se : sSmartEntranceCards) {
+                    if (se != null) {
+                        applySmartEntranceCardGlass(se);
+                        se.invalidate();
                     }
                 }
             }
