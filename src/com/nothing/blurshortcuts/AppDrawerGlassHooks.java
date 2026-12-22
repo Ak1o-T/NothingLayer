@@ -1,5 +1,6 @@
 package com.nothing.blurshortcuts;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
@@ -9,11 +10,13 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
@@ -100,6 +103,18 @@ public final class AppDrawerGlassHooks {
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Set<View> sSmartEntranceCards =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    private static final Set<View> sSearchComposeViews =
+            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    private static final ThreadLocal<Boolean> sInDrawerSearchBarDraw = new ThreadLocal<>();
+    private static volatile View sCurrentSearchComposeView = null;
+    private static volatile int sDrawerSearchBarId = -1;
+    private static final android.graphics.Matrix sComposeCanvasMatrix = new android.graphics.Matrix();
+    private static final float[] sComposeMatrixValues = new float[9];
+    private static Method sComposeGetDrawContext;
+    private static Method sComposeGetCanvas;
+    private static Method sComposeGetInternalCanvas;
+    private static Field sComposeInternalCanvasField;
+    private static Method sComposeGetSize;
     private static final Map<View, List<Drawable>> sRvPanelDrawables =
             Collections.synchronizedMap(new WeakHashMap<View, List<Drawable>>());
     private static final Map<View, Drawable> sSingleCardDrawables =
@@ -110,6 +125,7 @@ public final class AppDrawerGlassHooks {
     private static final RectF sTmpPanelRect = new RectF();
     private static volatile boolean sLoggedUnknownPanelType = false;
     private static volatile boolean sLoggedSearchTree = false;
+    private static volatile boolean sScannedSearchTree = false;
 
     private static volatile int sOrigSheetColorFallback = 0;
     private static volatile int sOrigSheetColorOverBlur = 0;
@@ -154,50 +170,6 @@ public final class AppDrawerGlassHooks {
     private static java.lang.reflect.Constructor<?> sScrimColorsCtor;
     private static Method sScrimColorsGetBg;
     private static Method sScrimColorsGetFg;
-
-    private static final class FrostedPillBackgroundDrawable extends Drawable {
-        private final WeakReference<View> mTargetRef;
-        private Drawable mBackdrop;
-        private int mLastUiMode = -1;
-        private final int[] mLoc = new int[2];
-
-        FrostedPillBackgroundDrawable(View target) {
-            mTargetRef = new WeakReference<>(target);
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            View v = mTargetRef.get();
-            if (v == null || canvas == null) return;
-            Rect b = getBounds();
-            int w = b.width();
-            int h = b.height();
-            if (w < 8 || h < 8) return;
-            Context ctx = v.getContext();
-            if (ctx == null) return;
-            try {
-                int uiMode = (ctx.getResources() != null)
-                        ? (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                        : Configuration.UI_MODE_NIGHT_YES;
-                boolean themeChanged = (mLastUiMode != -1 && mLastUiMode != uiMode);
-                mLastUiMode = uiMode;
-
-                if (mBackdrop == null) {
-                    mBackdrop = IconsBlurHook.createDrawerFrostedDrawable(ctx, v.getClass().getClassLoader());
-                    if (mBackdrop == null) return;
-                }
-                v.getLocationOnScreen(mLoc);
-                float pillRadius = h / 2.0f;
-                IconsBlurHook.updateDrawerFrostedDrawable(mBackdrop, mLoc[0] + b.left, mLoc[1] + b.top, pillRadius, themeChanged);
-                mBackdrop.setBounds(b);
-                mBackdrop.draw(canvas);
-            } catch (Throwable ignored) {}
-        }
-
-        @Override public void setAlpha(int alpha) { if (mBackdrop != null) mBackdrop.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter cf) { if (mBackdrop != null) mBackdrop.setColorFilter(cf); }
-        @Override @SuppressWarnings("deprecation") public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-    }
 
     private AppDrawerGlassHooks() {}
 
@@ -295,8 +267,9 @@ public final class AppDrawerGlassHooks {
                 hookSmartEntranceIcon(smartEntranceCardCls);
             }
             if (searchLayoutCls != null) {
-                hookSearchContainer(searchLayoutCls);
+                hookSearchContainer(searchLayoutCls, cl);
             }
+            hookComposeSearchBar(cl);
 
             Log.i(TAG, "App Drawer frosted glass hooks installed");
         } catch (Throwable t) {
@@ -546,6 +519,13 @@ public final class AppDrawerGlassHooks {
         };
         XposedBridge.hookAllMethods(appsContainerCls, "applyHeaderProtection", scrimPaintHook);
         XposedBridge.hookAllMethods(appsContainerCls, "onFinishInflate", scrimPaintHook);
+        XposedBridge.hookAllMethods(appsContainerCls, "dispatchDraw", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
+                updateSearchPillBeforeDraw((View) param.thisObject);
+            }
+        });
         XposedBridge.hookAllMethods(appsContainerCls, "drawOnScrimWithScaleAndBottomOffset", new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
@@ -604,6 +584,7 @@ public final class AppDrawerGlassHooks {
                 applyRecyclerViewPanelGlass(rv);
                 if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
                     drawFolderStylePanels(rv, (Canvas) param.args[0]);
+                    updateSearchPillBeforeDraw(rv);
                 }
             }
         });
@@ -1263,10 +1244,196 @@ public final class AppDrawerGlassHooks {
                     }
                 }
             }
+
+            // 5. Disable outline clipping on NTLauncherAllAppsContainerView & force transparent nav bar on Launcher Window
+            if (sPrefEnabled) {
+                try { container.setClipToOutline(false); } catch (Throwable ignored) {}
+                clearLauncherNavBarScrim(container.getContext());
+            }
         } catch (Throwable ignored) {}
     }
 
-    private static void hookSearchContainer(Class<?> searchLayoutCls) {
+    @SuppressWarnings("deprecation")
+    private static void clearLauncherNavBarScrim(Context ctx) {
+        try {
+            Activity act = (ctx instanceof Activity) ? (Activity) ctx
+                    : (sLauncherRef.get() instanceof Activity ? (Activity) sLauncherRef.get() : null);
+            if (act == null) return;
+            Window w = act.getWindow();
+            if (w == null) return;
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= 29) {
+                w.setNavigationBarContrastEnforced(false);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    // =========================================================================
+    // Compose bottom search pill (app:id/drawer_search_bar -> AndroidComposeView + BackgroundNode)
+    // =========================================================================
+    private static void hookComposeSearchBar(final ClassLoader cl) {
+        try {
+            Class<?> acvCls = findClassSafe("androidx.compose.ui.platform.AndroidComposeView", cl);
+            Class<?> bgNodeCls = findClassSafe("androidx.compose.foundation.BackgroundNode", cl);
+            if (acvCls == null || bgNodeCls == null) return;
+
+            XposedBridge.hookAllMethods(acvCls, "dispatchDraw", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
+                    View acv = (View) param.thisObject;
+                    if (isDrawerSearchBarComposeView(acv)) {
+                        synchronized (sSearchComposeViews) {
+                            sSearchComposeViews.add(acv);
+                        }
+                        sCurrentSearchComposeView = acv;
+                        sInDrawerSearchBarDraw.set(Boolean.TRUE);
+                    }
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (Boolean.TRUE.equals(sInDrawerSearchBarDraw.get())) {
+                        sInDrawerSearchBarDraw.set(Boolean.FALSE);
+                        sCurrentSearchComposeView = null;
+                    }
+                }
+            });
+
+            XC_MethodHook bgDrawHook = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!sPrefEnabled || !Boolean.TRUE.equals(sInDrawerSearchBarDraw.get())) return;
+                    if (param.args == null || param.args.length == 0 || param.args[0] == null) return;
+                    View acv = sCurrentSearchComposeView;
+                    if (acv == null) return;
+
+                    try {
+                        Object scope = param.args[0];
+                        Canvas nativeCanvas = extractComposeNativeCanvas(scope);
+                        if (nativeCanvas == null) return;
+
+                        long sizeBits = extractComposeSize(scope);
+                        if (sizeBits == 0L) return;
+                        float w = Float.intBitsToFloat((int) (sizeBits >> 32));
+                        float h = Float.intBitsToFloat((int) (sizeBits & 0xFFFFFFFFL));
+                        if (w < 120f || h < 32f) return;
+
+                        boolean isRectMethod = "drawRect".equals(param.method.getName());
+                        if (isRectMethod && h > acv.getHeight() * 0.80f) {
+                            // Suppress any full-bleed rectangular background behind the search pill
+                            param.setResult(null);
+                            return;
+                        }
+
+                        Context ctx = acv.getContext();
+                        if (ctx == null) return;
+                        int uiMode = (ctx.getResources() != null)
+                                ? (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                                : Configuration.UI_MODE_NIGHT_YES;
+                        Integer prevUi = sCardLastUiMode.get(acv);
+                        boolean themeChanged = (prevUi != null && prevUi != uiMode);
+                        sCardLastUiMode.put(acv, uiMode);
+
+                        Drawable d = sSingleCardDrawables.get(acv);
+                        if (d == null) {
+                            d = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
+                            if (d == null) return;
+                            sSingleCardDrawables.put(acv, d);
+                        }
+
+                        acv.getLocationOnScreen(sCardScreenLoc);
+                        nativeCanvas.getMatrix(sComposeCanvasMatrix);
+                        sComposeCanvasMatrix.getValues(sComposeMatrixValues);
+                        float screenX = sCardScreenLoc[0] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_X];
+                        float screenY = sCardScreenLoc[1] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_Y];
+                        float pillRadius = h / 2.0f;
+
+                        IconsBlurHook.updateDrawerFrostedDrawable(d, screenX, screenY, pillRadius, themeChanged);
+                        d.setBounds(0, 0, Math.round(w), Math.round(h));
+                        d.draw(nativeCanvas);
+                        param.setResult(null);
+                    } catch (Throwable ignored) {}
+                }
+            };
+
+            XposedBridge.hookAllMethods(bgNodeCls, "drawOutline", bgDrawHook);
+            XposedBridge.hookAllMethods(bgNodeCls, "drawRect", bgDrawHook);
+            Log.i(TAG, "Hooked Compose drawer_search_bar BackgroundNode for frosted pill");
+        } catch (Throwable t) {
+            Log.w(TAG, "hookComposeSearchBar skipped: " + t.getMessage());
+        }
+    }
+
+    private static boolean isDrawerSearchBarComposeView(View acv) {
+        if (acv == null) return false;
+        if (!(acv.getParent() instanceof View)) return false;
+        View parent = (View) acv.getParent();
+        if (sDrawerSearchBarId == -1) {
+            try {
+                Context ctx = parent.getContext();
+                if (ctx != null && ctx.getResources() != null) {
+                    sDrawerSearchBarId = ctx.getResources().getIdentifier("drawer_search_bar", "id", ctx.getPackageName());
+                }
+            } catch (Throwable ignored) {
+                sDrawerSearchBarId = 0;
+            }
+        }
+        return sDrawerSearchBarId > 0 && parent.getId() == sDrawerSearchBarId;
+    }
+
+    private static Canvas extractComposeNativeCanvas(Object drawScope) {
+        try {
+            if (sComposeGetDrawContext == null) {
+                sComposeGetDrawContext = drawScope.getClass().getMethod("getDrawContext");
+                sComposeGetDrawContext.setAccessible(true);
+            }
+            Object dc = sComposeGetDrawContext.invoke(drawScope);
+            if (dc == null) return null;
+            if (sComposeGetCanvas == null) {
+                sComposeGetCanvas = dc.getClass().getMethod("getCanvas");
+                sComposeGetCanvas.setAccessible(true);
+            }
+            Object cCanvas = sComposeGetCanvas.invoke(dc);
+            if (cCanvas == null) return null;
+            if (sComposeGetInternalCanvas == null && sComposeInternalCanvasField == null) {
+                try {
+                    sComposeGetInternalCanvas = cCanvas.getClass().getMethod("getInternalCanvas");
+                    sComposeGetInternalCanvas.setAccessible(true);
+                } catch (Throwable ignored) {
+                    sComposeInternalCanvasField = findFieldSafe(cCanvas.getClass(), "internalCanvas");
+                }
+            }
+            Object res = (sComposeGetInternalCanvas != null)
+                    ? sComposeGetInternalCanvas.invoke(cCanvas)
+                    : (sComposeInternalCanvasField != null ? sComposeInternalCanvasField.get(cCanvas) : null);
+            return (res instanceof Canvas) ? (Canvas) res : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static long extractComposeSize(Object drawScope) {
+        try {
+            if (sComposeGetSize == null) {
+                for (Method m : drawScope.getClass().getMethods()) {
+                    if (m.getName().startsWith("getSize-") && m.getParameterTypes().length == 0
+                            && m.getReturnType() == long.class) {
+                        sComposeGetSize = m;
+                        sComposeGetSize.setAccessible(true);
+                        break;
+                    }
+                }
+            }
+            if (sComposeGetSize != null) {
+                Object res = sComposeGetSize.invoke(drawScope);
+                if (res instanceof Long) return (Long) res;
+            }
+        } catch (Throwable ignored) {}
+        return 0L;
+    }
+
+    private static void hookSearchContainer(Class<?> searchLayoutCls, ClassLoader cl) {
         sSearchRelativeLayoutField = findFieldSafe(searchLayoutCls, "searchRelativeLayout");
         sSearchRippleViewField = findFieldSafe(searchLayoutCls, "rippleView");
         sSearchEditTextField = findFieldSafe(searchLayoutCls, "searchEditText");
@@ -1289,78 +1456,278 @@ public final class AppDrawerGlassHooks {
         XposedBridge.hookAllMethods(searchLayoutCls, "onAttachedToWindow", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onEnterAllAppsFromNormalState", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "setBackgroundVisibility", styleHook);
-        XposedBridge.hookAllMethods(searchLayoutCls, "updateSearchBg", styleHook);
+        XposedBridge.hookAllMethods(searchLayoutCls, "setInsets", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onSkinChanged", styleHook);
         XposedBridge.hookAllMethods(searchLayoutCls, "onBauhausThemeChanged", styleHook);
+
+        // Short-circuit updateSearchBg when glass is ON so it never posts its delayed Runnable (g)
+        // that would overwrite our FrostedPillBackgroundDrawable with stock flat gray GradientDrawable.
+        XposedBridge.hookAllMethods(searchLayoutCls, "updateSearchBg", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
+                View layout = (View) param.thisObject;
+                synchronized (sSearchLayouts) {
+                    sSearchLayouts.add(layout);
+                }
+                applySearchBarGlass(layout);
+                param.setResult(null);
+            }
+        });
+
+        // Safety net: if a delayed updateSearchBg Runnable (g) was already queued, re-apply glass after it runs
+        try {
+            Class<?> delayedRunnableCls = findClassSafe("com.nothing.launcher.allapps.search.g", cl);
+            if (delayedRunnableCls != null) {
+                final Field layoutField = findFieldSafe(delayedRunnableCls, "a");
+                XposedBridge.hookAllMethods(delayedRunnableCls, "run", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (!sPrefEnabled || layoutField == null) return;
+                        try {
+                            Object obj = layoutField.get(param.thisObject);
+                            if (obj instanceof View) {
+                                applySearchBarGlass((View) obj);
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                });
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void findSearchLayoutsRecursive(View v, List<View> out) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return;
+        String cn = v.getClass().getName();
+        if (cn.endsWith("NTFrostedRelativeLayout")
+                || cn.endsWith("NTAppsSearchContainerLayout")
+                || cn.endsWith("AppsSearchContainerLayout")) {
+            if (v.getWidth() >= 16 && v.getHeight() >= 16) {
+                out.add(v);
+                return;
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                findSearchLayoutsRecursive(vg.getChildAt(i), out);
+            }
+        }
+    }
+
+    /**
+     * Geometry-based fallback: finds the visible floating bottom search pill ViewGroup
+     * (wide capsule at the bottom of the screen containing search icons/text) regardless of class name.
+     */
+    private static View findBottomSearchPill(View v, int screenW, int screenH, float density) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            int w = vg.getWidth();
+            int h = vg.getHeight();
+            if (w >= screenW * 0.65f && h >= Math.round(36f * density) && h <= Math.round(88f * density)) {
+                int[] loc = new int[2];
+                vg.getLocationOnScreen(loc);
+                if (loc[1] >= screenH * 0.82f && vg.getChildCount() >= 2) {
+                    boolean hasTextOrEdit = false;
+                    for (int i = 0; i < vg.getChildCount(); i++) {
+                        View c = vg.getChildAt(i);
+                        if (c instanceof android.widget.TextView) {
+                            hasTextOrEdit = true;
+                            break;
+                        }
+                    }
+                    if (hasTextOrEdit) {
+                        return vg;
+                    }
+                }
+            }
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findBottomSearchPill(vg.getChildAt(i), screenW, screenH, density);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static void updateSearchPillBeforeDraw(View anchorView) {
+        if (anchorView == null) return;
+        try {
+            Context ctx = anchorView.getContext();
+            if (ctx == null || ctx.getResources() == null) return;
+            ClassLoader cl = anchorView.getClass().getClassLoader();
+            int uiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+
+            List<View> candidates = new ArrayList<>();
+            synchronized (sSearchLayouts) {
+                for (View v : sSearchLayouts) {
+                    if (v != null && v.isAttachedToWindow() && v.getVisibility() == View.VISIBLE
+                            && v.getWidth() >= 16 && v.getHeight() >= 16) {
+                        candidates.add(v);
+                    }
+                }
+            }
+            if (candidates.isEmpty()) {
+                View root = anchorView.getRootView();
+                findSearchLayoutsRecursive(root, candidates);
+                if (candidates.isEmpty() && root != null) {
+                    android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+                    View pill = findBottomSearchPill(root, dm.widthPixels, dm.heightPixels, dm.density);
+                    if (pill != null) {
+                        candidates.add(pill);
+                        if (!sLoggedSearchTree) {
+                            sLoggedSearchTree = true;
+                            Log.i(TAG, "Found bottom search pill by geometry: " + pill.getClass().getName()
+                                    + " " + pill.getWidth() + "x" + pill.getHeight()
+                                    + " bg=" + pill.getBackground());
+                        }
+                    }
+                }
+                synchronized (sSearchLayouts) {
+                    for (View v : candidates) sSearchLayouts.add(v);
+                }
+            }
+
+            for (View layout : candidates) {
+                if (layout == null || !layout.isAttachedToWindow() || layout.getVisibility() != View.VISIBLE) {
+                    continue;
+                }
+
+                View target = layout;
+                String lcn = layout.getClass().getName();
+                if (lcn.endsWith("NTAppsSearchContainerLayout") && sSearchRelativeLayoutField != null) {
+                    Object obj = sSearchRelativeLayoutField.get(layout);
+                    if (obj instanceof View && ((View) obj).getWidth() >= 16 && ((View) obj).getHeight() >= 16) {
+                        target = (View) obj;
+                    }
+                }
+                if (target.getWidth() < 16 || target.getHeight() < 16) continue;
+
+                // Silence any plain View child (like rippleView) that draws a gray pill over our frosted glass
+                if (target instanceof ViewGroup) {
+                    ViewGroup tvg = (ViewGroup) target;
+                    for (int i = 0; i < tvg.getChildCount(); i++) {
+                        View ch = tvg.getChildAt(i);
+                        if (ch != null && ch.getClass() == View.class && ch.getBackground() != null) {
+                            if (ch.getTag(TAG_ORIG_CHILD_ALPHA) == null) ch.setTag(TAG_ORIG_CHILD_ALPHA, ch.getAlpha());
+                            if (ch.getAlpha() != 0f) ch.setAlpha(0f);
+                        }
+                    }
+                }
+
+                Integer prevUi = sCardLastUiMode.get(target);
+                boolean themeChanged = (prevUi != null && prevUi != uiMode);
+                sCardLastUiMode.put(target, uiMode);
+
+                Drawable d = sSingleCardDrawables.get(target);
+                if (d == null) {
+                    d = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
+                    if (d == null) continue;
+                    sSingleCardDrawables.put(target, d);
+                }
+
+                target.getLocationOnScreen(sCardScreenLoc);
+                float pillRadius = target.getHeight() / 2.0f;
+                IconsBlurHook.updateDrawerFrostedDrawable(d, sCardScreenLoc[0], sCardScreenLoc[1], pillRadius, themeChanged);
+
+                Drawable curBg = target.getBackground();
+                if (target.getClass().getName().endsWith("NTFrostedRelativeLayout")) {
+                    try {
+                        Method setEnabled = findMethodSafe(target.getClass(), "setFrostedBackdropEnabled", boolean.class);
+                        if (setEnabled != null) setEnabled.invoke(target, true);
+                    } catch (Throwable ignored) {}
+                    try {
+                        Method setBackdrop = null;
+                        for (Method m : target.getClass().getDeclaredMethods()) {
+                            if ("setFrostedBackdrop".equals(m.getName()) && m.getParameterTypes().length == 1) {
+                                setBackdrop = m;
+                                m.setAccessible(true);
+                                break;
+                            }
+                        }
+                        if (setBackdrop != null && curBg != d) {
+                            setBackdrop.invoke(target, d);
+                        }
+                    } catch (Throwable ignored) {}
+                    try {
+                        Method updOff = findMethodSafe(target.getClass(), "updateFrostedBackdropOffset");
+                        if (updOff != null) updOff.invoke(target);
+                    } catch (Throwable ignored) {}
+                    if (curBg != d) {
+                        if (curBg != null && target.getTag(TAG_ORIG_SEARCH_BG) == null) {
+                            target.setTag(TAG_ORIG_SEARCH_BG, curBg);
+                        }
+                        try {
+                            Method viewSetBg = View.class.getMethod("setBackgroundDrawable", Drawable.class);
+                            viewSetBg.invoke(target, d);
+                        } catch (Throwable ignored) {
+                            target.setBackground(d);
+                        }
+                    }
+                    if (!sLoggedSearchTree) {
+                        sLoggedSearchTree = true;
+                        Log.i(TAG, "Styled NTFrostedRelativeLayout search pill: " + target.getWidth() + "x" + target.getHeight()
+                                + " bgAfter=" + target.getBackground());
+                    }
+                } else if (curBg != d) {
+                    if (curBg != null && target.getTag(TAG_ORIG_SEARCH_BG) == null) {
+                        target.setTag(TAG_ORIG_SEARCH_BG, curBg);
+                    }
+                    target.setBackgroundTintList(null);
+                    target.setBackground(d);
+                }
+                GlassStyleConfig.disableForceDark(target);
+                target.invalidate();
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "updateSearchPillBeforeDraw err: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
     }
 
     private static void applySearchBarGlass(View layout) {
         if (layout == null) return;
         try {
-            if (!sLoggedSearchTree) {
-                sLoggedSearchTree = true;
-                StringBuilder sb = new StringBuilder("SearchTree: layout=");
-                sb.append(layout.getClass().getSimpleName()).append(" bg=").append(layout.getBackground());
-                if (layout.getParent() instanceof View) {
-                    View pv = (View) layout.getParent();
-                    sb.append(" parent=").append(pv.getClass().getSimpleName()).append(" pBg=").append(pv.getBackground());
-                }
-                if (layout instanceof ViewGroup) {
-                    ViewGroup vg = (ViewGroup) layout;
-                    for (int i = 0; i < vg.getChildCount(); i++) {
-                        View c = vg.getChildAt(i);
-                        if (c != null) {
-                            sb.append(" | c").append(i).append("=").append(c.getClass().getSimpleName())
-                              .append(" bg=").append(c.getBackground());
-                        }
-                    }
-                }
-                Log.i(TAG, sb.toString());
-            }
-
-            // Keep outer search container background completely transparent so apps & cards show right behind it
             clearOrRestoreBg(layout, sPrefEnabled);
 
             if (sSearchRippleViewField != null) {
                 Object rvObj = sSearchRippleViewField.get(layout);
                 if (rvObj instanceof View) {
-                    clearOrRestoreBg((View) rvObj, sPrefEnabled);
-                }
-            }
-            if (sSearchEditTextField != null) {
-                Object etObj = sSearchEditTextField.get(layout);
-                if (etObj instanceof View) {
-                    clearOrRestoreBg((View) etObj, sPrefEnabled);
+                    View rv = (View) rvObj;
+                    if (sPrefEnabled) {
+                        if (rv.getTag(TAG_ORIG_CHILD_ALPHA) == null) rv.setTag(TAG_ORIG_CHILD_ALPHA, rv.getAlpha());
+                        rv.setAlpha(0f);
+                    } else {
+                        Object origA = rv.getTag(TAG_ORIG_CHILD_ALPHA);
+                        if (origA instanceof Float) rv.setAlpha((Float) origA);
+                    }
                 }
             }
 
-            View target = null;
-            if (sSearchRelativeLayoutField != null) {
-                Object obj = sSearchRelativeLayoutField.get(layout);
-                if (obj instanceof View) target = (View) obj;
+            boolean isFrostedSearchBar = layout.getClass().getName().endsWith("NTFrostedRelativeLayout");
+            View target;
+            if (isFrostedSearchBar) {
+                target = layout;
+            } else {
+                target = null;
+                if (sSearchRelativeLayoutField != null && sSearchRelativeLayoutField.getDeclaringClass().isInstance(layout)) {
+                    Object obj = sSearchRelativeLayoutField.get(layout);
+                    if (obj instanceof View) target = (View) obj;
+                }
+                if (target == null && layout instanceof ViewGroup && ((ViewGroup) layout).getChildCount() > 0) {
+                    target = ((ViewGroup) layout).getChildAt(0);
+                }
             }
             if (target == null) return;
 
-            Drawable curBg = target.getBackground();
-            if (curBg != null && !(curBg instanceof FrostedPillBackgroundDrawable)) {
-                if (target.getTag(TAG_ORIG_SEARCH_BG) == null) {
-                    target.setTag(TAG_ORIG_SEARCH_BG, curBg);
-                }
-            }
-
             if (!sPrefEnabled) {
-                Object origObj = target.getTag(TAG_ORIG_SEARCH_BG);
-                if (origObj instanceof Drawable && target.getBackground() instanceof FrostedPillBackgroundDrawable) {
-                    target.setBackground((Drawable) origObj);
-                    target.invalidate();
+                Object origBg = target.getTag(TAG_ORIG_SEARCH_BG);
+                if (origBg instanceof Drawable) {
+                    target.setBackground((Drawable) origBg);
                 }
+                target.invalidate();
                 return;
             }
 
-            // Set live FrostedBackdropDrawable pill directly as searchRelativeLayout background
-            if (!(curBg instanceof FrostedPillBackgroundDrawable)) {
-                target.setBackground(new FrostedPillBackgroundDrawable(target));
-            }
             GlassStyleConfig.disableForceDark(target);
             target.invalidate();
         } catch (Throwable ignored) {}
@@ -1370,7 +1737,7 @@ public final class AppDrawerGlassHooks {
         if (v == null) return;
         if (clear) {
             Drawable bg = v.getBackground();
-            if (bg != null && !(bg instanceof FrostedPillBackgroundDrawable)) {
+            if (bg != null) {
                 if (v.getTag(TAG_ORIG_VIEW_BG) == null) v.setTag(TAG_ORIG_VIEW_BG, bg);
                 v.setBackground(null);
             }
@@ -1539,6 +1906,14 @@ public final class AppDrawerGlassHooks {
                         applySmartEntranceCardGlass(se);
                         se.invalidate();
                     }
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        try {
+            synchronized (sSearchComposeViews) {
+                for (View cv : sSearchComposeViews) {
+                    if (cv != null) cv.invalidate();
                 }
             }
         } catch (Throwable ignored) {}
