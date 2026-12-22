@@ -12,8 +12,9 @@
 # LSPosed entry point (assets/xposed_init)
 -keep class com.nothing.blurshortcuts.XposedInit { *; }
 
-# AndroidManifest activity
+# AndroidManifest components
 -keep class com.nothing.blurshortcuts.SettingsActivity { *; }
+-keep class com.nothing.blurshortcuts.PrefsProvider { *; }
 
 # Keep all Xposed hook callbacks (invoked reflectively by LSPosed)
 -keep class * extends de.robv.android.xposed.XC_MethodHook { *; }

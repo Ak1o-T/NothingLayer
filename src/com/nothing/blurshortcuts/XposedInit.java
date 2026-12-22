@@ -381,109 +381,249 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final Set<View> sVolumeStyledViews =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
 
-    private static boolean loadPrefsFromXSharedPreferences() {
-        boolean widgetBlurChanged = false;
+    private static final String LOCAL_PREFS_CACHE = "nothing_layer_prefs_cache";
+
+    private static boolean getBool(Map<String, ?> map, String key, boolean def) {
+        Object v = (map != null) ? map.get(key) : null;
+        return (v instanceof Boolean) ? (Boolean) v : def;
+    }
+
+    private static int getInt(Map<String, ?> map, String key, int def) {
+        Object v = (map != null) ? map.get(key) : null;
+        return (v instanceof Number) ? ((Number) v).intValue() : def;
+    }
+
+    private static String getStr(Map<String, ?> map, String key, String def) {
+        Object v = (map != null) ? map.get(key) : null;
+        return (v instanceof String) ? (String) v : def;
+    }
+
+    private static boolean applyPrefsMap(Map<String, ?> map) {
+        if (map == null || map.isEmpty()) return false;
+        sPrefLockscreenShortcuts = getBool(map, BlurPrefs.KEY_LOCKSCREEN_SHORTCUTS, true);
+        sPrefLockscreenNotifications = getBool(map, BlurPrefs.KEY_LOCKSCREEN_NOTIFICATIONS, true);
+        sPrefHunBlur = getBool(map, BlurPrefs.KEY_HUN_BLUR, true);
+        sPrefVolumeBlur = getBool(map, BlurPrefs.KEY_VOLUME_BLUR, true);
+        sPrefToastBlur = getBool(map, BlurPrefs.KEY_TOAST_BLUR, true);
+        sPrefOverlayBlur = getBool(map, BlurPrefs.KEY_OVERLAY_BLUR, true);
+        sPrefPowerMenuBlur = getBool(map, BlurPrefs.KEY_POWER_MENU_BLUR, true);
+        sPrefRecentsPill = getBool(map, BlurPrefs.KEY_RECENTS_PILL, true);
+        sPrefRecentsMenu = getBool(map, BlurPrefs.KEY_RECENTS_MENU, true);
+        sPrefRecentsClearAll = getBool(map, BlurPrefs.KEY_RECENTS_CLEAR_ALL, true);
+        sPrefRecentsNoMenuDim = getBool(map, BlurPrefs.KEY_RECENTS_NO_MENU_DIM, true);
+        sPrefIconsWorkspaceBlur = getBool(map, BlurPrefs.KEY_ICONS_WORKSPACE_BLUR, true);
+        sPrefIconsFolderBlur = getBool(map, BlurPrefs.KEY_ICONS_FOLDER_BLUR, true);
+        sPrefIconsDragBlur = getBool(map, BlurPrefs.KEY_ICONS_DRAG_BLUR, true);
+        sPrefIconsAllAppsMono = getBool(map, BlurPrefs.KEY_ICONS_ALL_APPS_MONO, true);
+        sPrefIconGenEnabled = getBool(map, BlurPrefs.KEY_ICON_GEN_ENABLED, true);
+        sPrefIconGenStyle = getStr(map, BlurPrefs.KEY_ICON_GEN_STYLE, BlurPrefs.ICON_STYLE_MONOCHROME);
+        sPrefIconGenScale = getInt(map, BlurPrefs.KEY_ICON_GEN_SCALE, BlurPrefs.DEFAULT_ICON_GEN_SCALE);
+        sPrefIconGenContrast = getInt(map, BlurPrefs.KEY_ICON_GEN_CONTRAST, BlurPrefs.DEFAULT_ICON_GEN_CONTRAST);
+        sPrefIconGenOverrides = getStr(map, BlurPrefs.KEY_ICON_GEN_OVERRIDES, "");
+        sPrefAppTransitionBlur = getBool(map, BlurPrefs.KEY_APP_TRANSITION_BLUR, true);
+        sPrefHunFly = getBool(map, BlurPrefs.KEY_HUN_FLY, true);
+        sPrefVolumeMotion = getBool(map, BlurPrefs.KEY_VOLUME_MOTION, true);
+        sPrefGlassCornerRadius = getBool(map, BlurPrefs.KEY_GLASS_CORNER_RADIUS, true);
+        sPrefNotifPopupExpo = getBool(map, BlurPrefs.KEY_NOTIF_POPUP_EXPO, true);
+        sPrefShadeQsExpo = getBool(map, BlurPrefs.KEY_SHADE_QS_EXPO, true);
+        sPrefDrawerBack = getBool(map, BlurPrefs.KEY_DRAWER_BACK, true);
+        sPrefThumbReach = getBool(map, BlurPrefs.KEY_THUMB_REACH, true);
+        sPrefLauncherGestureLean = getBool(map, BlurPrefs.KEY_LAUNCHER_GESTURE_LEAN, true);
+        sPrefLauncherAnimExpo = getBool(map, BlurPrefs.KEY_LAUNCHER_ANIM_EXPO, true);
+        sPrefNavHandleWidth = getBool(map, BlurPrefs.KEY_NAV_HANDLE_WIDTH, true);
+        sPrefNavHandleFollow = getBool(map, BlurPrefs.KEY_NAV_HANDLE_FOLLOW, true);
+        sPrefBackGestureAosp = getBool(map, BlurPrefs.KEY_BACK_GESTURE_AOSP, true);
+        sPrefImeHideButton = getBool(map, BlurPrefs.KEY_IME_HIDE_BUTTON, true);
+        sPrefLsShortcutSpacing = getBool(map, BlurPrefs.KEY_LS_SHORTCUT_SPACING, true);
+        sPrefLsHideNavHandle = getBool(map, BlurPrefs.KEY_LS_HIDE_NAV_HANDLE, true);
+        sPrefLsUnlockSoundOnce = getBool(map, BlurPrefs.KEY_LS_UNLOCK_SOUND_ONCE, true);
+        sPrefLsKeepWallpaper = getBool(map, BlurPrefs.KEY_LS_KEEP_WALLPAPER, true);
+        sPrefLsMediaSpacing = getBool(map, BlurPrefs.KEY_LS_MEDIA_SPACING, true);
+        sPrefLsWidgetAodCrossfade = getBool(map, BlurPrefs.KEY_LS_WIDGET_AOD_CROSSFADE, true);
+        sPrefLsUnlockZoom = getBool(map, BlurPrefs.KEY_LS_UNLOCK_ZOOM, true);
+        sPrefLsWakeAnim = getBool(map, BlurPrefs.KEY_LS_WAKE_ANIM, true);
+        sPrefBouncerMsgSize = getBool(map, BlurPrefs.KEY_BOUNCER_MSG_SIZE, true);
+        sPrefBouncerPinPad = getBool(map, BlurPrefs.KEY_BOUNCER_PIN_PAD, true);
+        sPrefBouncerPinDots = getBool(map, BlurPrefs.KEY_BOUNCER_PIN_DOTS, true);
+        sPrefBouncerEmergency = getBool(map, BlurPrefs.KEY_BOUNCER_EMERGENCY, true);
+        sPrefBouncerSwipe = getBool(map, BlurPrefs.KEY_BOUNCER_SWIPE, true);
+        sPrefAodWakeLean = getBool(map, BlurPrefs.KEY_AOD_WAKE_LEAN, true);
+        sPrefHapticNoThrottle = getBool(map, BlurPrefs.KEY_HAPTIC_NO_THROTTLE, true);
+
+        MotionHooks.updatePrefs(sPrefAppTransitionBlur, sPrefHunFly, sPrefVolumeMotion, sPrefGlassCornerRadius,
+                sPrefNotifPopupExpo, sPrefShadeQsExpo, sPrefHapticNoThrottle);
+        LauncherUxHooks.updatePrefs(sPrefDrawerBack, sPrefThumbReach);
+        LauncherPerfAndAnimHooks.updatePrefs(sPrefLauncherGestureLean, sPrefLauncherAnimExpo);
+        NavigationHooks.updatePrefs(sPrefNavHandleWidth, sPrefNavHandleFollow, sPrefBackGestureAosp, sPrefImeHideButton);
+        LockscreenHooks.updatePrefs(sPrefLsShortcutSpacing, sPrefLsHideNavHandle, sPrefLsUnlockSoundOnce,
+                sPrefLsKeepWallpaper, sPrefLsMediaSpacing);
+        LockscreenAnimHooks.updatePrefs(sPrefLsWidgetAodCrossfade, sPrefLsUnlockZoom, sPrefLsWakeAnim);
+        BouncerHooks.updatePrefs(sPrefBouncerMsgSize, sPrefBouncerPinPad, sPrefBouncerPinDots,
+                sPrefBouncerEmergency, sPrefBouncerSwipe, sPrefAodWakeLean);
+        SystemGlassHooks.updatePrefs(sPrefToastBlur, sPrefOverlayBlur, sPrefPowerMenuBlur);
+        try {
+            IconsBlurHook.updatePrefs(
+                    sPrefIconsWorkspaceBlur, sPrefIconsFolderBlur, sPrefIconsDragBlur, sPrefIconsAllAppsMono,
+                    sPrefIconGenEnabled, sPrefIconGenStyle, sPrefIconGenScale, sPrefIconGenContrast, sPrefIconGenOverrides
+            );
+        } catch (Throwable ignored) {}
+
+        String gTint = getStr(map, BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_NOTHING);
+        int gHunB = getInt(map, BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.DEFAULT_GLASS_HUN_BLUR);
+        int gHunO = getInt(map, BlurPrefs.KEY_GLASS_HUN_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        int gVolB = getInt(map, BlurPrefs.KEY_GLASS_VOL_BLUR, BlurPrefs.DEFAULT_GLASS_VOL_BLUR);
+        int gVolO = getInt(map, BlurPrefs.KEY_GLASS_VOL_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        int gRecB = getInt(map, BlurPrefs.KEY_GLASS_RECENTS_BLUR, BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR);
+        int gRecO = getInt(map, BlurPrefs.KEY_GLASS_RECENTS_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        int gWidB = getInt(map, BlurPrefs.KEY_GLASS_WIDGET_BLUR, BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR);
+        int gWidO = getInt(map, BlurPrefs.KEY_GLASS_WIDGET_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        boolean widgetBlurChanged = GlassStyleConfig.updateLive(gTint, gHunB, gHunO, gVolB, gVolO, gRecB, gRecO, gWidB, gWidO);
+        int gToastB = getInt(map, BlurPrefs.KEY_GLASS_TOAST_BLUR, BlurPrefs.DEFAULT_GLASS_TOAST_BLUR);
+        int gToastO = getInt(map, BlurPrefs.KEY_GLASS_TOAST_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        int gPowerB = getInt(map, BlurPrefs.KEY_GLASS_POWER_BLUR, BlurPrefs.DEFAULT_GLASS_POWER_BLUR);
+        int gPowerO = getInt(map, BlurPrefs.KEY_GLASS_POWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        int gOverB = getInt(map, BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR);
+        int gOverO = getInt(map, BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        GlassStyleConfig.updateSystemGlass(gToastB, gToastO, gPowerB, gPowerO, gOverB, gOverO);
+        return widgetBlurChanged;
+    }
+
+    private static void saveLocalPrefsCache(Context ctx, Map<String, ?> map) {
+        if (ctx == null || map == null || map.isEmpty()) return;
+        try {
+            android.content.SharedPreferences sp = ctx.createDeviceProtectedStorageContext()
+                    .getSharedPreferences(LOCAL_PREFS_CACHE, Context.MODE_PRIVATE);
+            android.content.SharedPreferences.Editor ed = sp.edit().clear();
+            for (Map.Entry<String, ?> e : map.entrySet()) {
+                String k = e.getKey();
+                Object v = e.getValue();
+                if (k == null || v == null || k.startsWith("_internal_")) continue;
+                if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
+                else if (v instanceof Integer) ed.putInt(k, (Integer) v);
+                else if (v instanceof Long) ed.putLong(k, (Long) v);
+                else if (v instanceof Float) ed.putFloat(k, (Float) v);
+                else if (v instanceof String) ed.putString(k, (String) v);
+            }
+            ed.apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private static Map<String, ?> readLocalPrefsCache(Context ctx) {
+        if (ctx == null) return null;
+        try {
+            android.content.SharedPreferences sp = ctx.createDeviceProtectedStorageContext()
+                    .getSharedPreferences(LOCAL_PREFS_CACHE, Context.MODE_PRIVATE);
+            Map<String, ?> all = sp.getAll();
+            return (all != null && !all.isEmpty()) ? all : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Map<String, ?> readPrefsFromProvider(Context ctx) {
+        if (ctx == null) return null;
+        try {
+            android.os.Bundle b = ctx.getContentResolver().call(
+                    PrefsProvider.CONTENT_URI, PrefsProvider.METHOD_GET_PREFS, null, null);
+            if (b == null || b.isEmpty()) return null;
+            Map<String, Object> out = new java.util.HashMap<>(b.size());
+            for (String k : b.keySet()) {
+                Object v = b.get(k);
+                if (k != null && v != null) out.put(k, v);
+            }
+            return out.isEmpty() ? null : out;
+        } catch (Throwable t) {
+            Log.w(TAG, "PrefsProvider call failed: " + t.getMessage());
+            return null;
+        }
+    }
+
+    private static volatile boolean sXspUnavailable = false;
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, ?> readPrefsFromXSharedPreferences() {
+        if (sXspUnavailable) return null;
         try {
             Class<?> xspCls = Class.forName("de.robv.android.xposed.XSharedPreferences");
             Object xsp = xspCls.getConstructor(String.class, String.class)
                     .newInstance(BlurPrefs.PACKAGE_NAME, BlurPrefs.PREFS_NAME);
             try { XposedHelpers.callMethod(xsp, "makeWorldReadable"); } catch (Throwable ignored) {}
             try { XposedHelpers.callMethod(xsp, "reload"); } catch (Throwable ignored) {}
-            sPrefLockscreenShortcuts = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LOCKSCREEN_SHORTCUTS, true);
-            sPrefLockscreenNotifications = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LOCKSCREEN_NOTIFICATIONS, true);
-            sPrefHunBlur = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_HUN_BLUR, true);
-            sPrefVolumeBlur = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_VOLUME_BLUR, true);
-            sPrefToastBlur = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_TOAST_BLUR, true);
-            sPrefOverlayBlur = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_OVERLAY_BLUR, true);
-            sPrefPowerMenuBlur = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_POWER_MENU_BLUR, true);
-            sPrefRecentsPill = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_RECENTS_PILL, true);
-            sPrefRecentsMenu = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_RECENTS_MENU, true);
-            sPrefRecentsClearAll = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_RECENTS_CLEAR_ALL, true);
-            sPrefRecentsNoMenuDim = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_RECENTS_NO_MENU_DIM, true);
-            sPrefIconsWorkspaceBlur = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_ICONS_WORKSPACE_BLUR, true);
-            sPrefIconsFolderBlur = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_ICONS_FOLDER_BLUR, true);
-            sPrefIconsDragBlur = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_ICONS_DRAG_BLUR, true);
-            sPrefIconsAllAppsMono = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_ICONS_ALL_APPS_MONO, true);
-            sPrefIconGenEnabled = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_ICON_GEN_ENABLED, true);
-            try {
-                Object st = XposedHelpers.callMethod(xsp, "getString", BlurPrefs.KEY_ICON_GEN_STYLE, BlurPrefs.ICON_STYLE_MONOCHROME);
-                if (st instanceof String) sPrefIconGenStyle = (String) st;
-            } catch (Throwable ignored) {}
-            try {
-                sPrefIconGenScale = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_ICON_GEN_SCALE, BlurPrefs.DEFAULT_ICON_GEN_SCALE);
-            } catch (Throwable ignored) {}
-            try {
-                sPrefIconGenContrast = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_ICON_GEN_CONTRAST, BlurPrefs.DEFAULT_ICON_GEN_CONTRAST);
-            } catch (Throwable ignored) {}
-            try {
-                Object ov = XposedHelpers.callMethod(xsp, "getString", BlurPrefs.KEY_ICON_GEN_OVERRIDES, "");
-                if (ov instanceof String) sPrefIconGenOverrides = (String) ov;
-            } catch (Throwable ignored) {}
-            sPrefAppTransitionBlur = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_APP_TRANSITION_BLUR, true);
-            sPrefHunFly = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_HUN_FLY, true);
-            sPrefVolumeMotion = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_VOLUME_MOTION, true);
-            sPrefGlassCornerRadius = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_GLASS_CORNER_RADIUS, true);
-            sPrefNotifPopupExpo = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_NOTIF_POPUP_EXPO, true);
-            sPrefShadeQsExpo = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_SHADE_QS_EXPO, true);
-            sPrefDrawerBack = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_DRAWER_BACK, true);
-            sPrefThumbReach = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_THUMB_REACH, true);
-            sPrefLauncherGestureLean = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LAUNCHER_GESTURE_LEAN, true);
-            sPrefLauncherAnimExpo = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LAUNCHER_ANIM_EXPO, true);
-            sPrefNavHandleWidth = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_NAV_HANDLE_WIDTH, true);
-            sPrefNavHandleFollow = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_NAV_HANDLE_FOLLOW, true);
-            sPrefBackGestureAosp = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_BACK_GESTURE_AOSP, true);
-            sPrefImeHideButton = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_IME_HIDE_BUTTON, true);
-            sPrefLsShortcutSpacing = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LS_SHORTCUT_SPACING, true);
-            sPrefLsHideNavHandle = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LS_HIDE_NAV_HANDLE, true);
-            sPrefLsUnlockSoundOnce = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LS_UNLOCK_SOUND_ONCE, true);
-            sPrefLsKeepWallpaper = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LS_KEEP_WALLPAPER, true);
-            sPrefLsMediaSpacing = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LS_MEDIA_SPACING, true);
-            sPrefLsWidgetAodCrossfade = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LS_WIDGET_AOD_CROSSFADE, true);
-            sPrefLsUnlockZoom = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LS_UNLOCK_ZOOM, true);
-            sPrefLsWakeAnim = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_LS_WAKE_ANIM, true);
-            sPrefBouncerMsgSize = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_BOUNCER_MSG_SIZE, true);
-            sPrefBouncerPinPad = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_BOUNCER_PIN_PAD, true);
-            sPrefBouncerPinDots = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_BOUNCER_PIN_DOTS, true);
-            sPrefBouncerEmergency = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_BOUNCER_EMERGENCY, true);
-            sPrefBouncerSwipe = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_BOUNCER_SWIPE, true);
-            sPrefAodWakeLean = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_AOD_WAKE_LEAN, true);
-            sPrefHapticNoThrottle = (Boolean) XposedHelpers.callMethod(xsp, "getBoolean", BlurPrefs.KEY_HAPTIC_NO_THROTTLE, true);
-            MotionHooks.updatePrefs(sPrefAppTransitionBlur, sPrefHunFly, sPrefVolumeMotion, sPrefGlassCornerRadius,
-                    sPrefNotifPopupExpo, sPrefShadeQsExpo, sPrefHapticNoThrottle);
-            LauncherUxHooks.updatePrefs(sPrefDrawerBack, sPrefThumbReach);
-            LauncherPerfAndAnimHooks.updatePrefs(sPrefLauncherGestureLean, sPrefLauncherAnimExpo);
-            NavigationHooks.updatePrefs(sPrefNavHandleWidth, sPrefNavHandleFollow, sPrefBackGestureAosp, sPrefImeHideButton);
-            LockscreenHooks.updatePrefs(sPrefLsShortcutSpacing, sPrefLsHideNavHandle, sPrefLsUnlockSoundOnce,
-                    sPrefLsKeepWallpaper, sPrefLsMediaSpacing);
-            LockscreenAnimHooks.updatePrefs(sPrefLsWidgetAodCrossfade, sPrefLsUnlockZoom, sPrefLsWakeAnim);
-            BouncerHooks.updatePrefs(sPrefBouncerMsgSize, sPrefBouncerPinPad, sPrefBouncerPinDots,
-                    sPrefBouncerEmergency, sPrefBouncerSwipe, sPrefAodWakeLean);
-            SystemGlassHooks.updatePrefs(sPrefToastBlur, sPrefOverlayBlur, sPrefPowerMenuBlur);
-            try {
-                IconsBlurHook.updatePrefs(
-                        sPrefIconsWorkspaceBlur, sPrefIconsFolderBlur, sPrefIconsDragBlur, sPrefIconsAllAppsMono,
-                        sPrefIconGenEnabled, sPrefIconGenStyle, sPrefIconGenScale, sPrefIconGenContrast, sPrefIconGenOverrides
-                );
-            } catch (Throwable ignored) {}
-            String gTint = (String) XposedHelpers.callMethod(xsp, "getString", BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_NOTHING);
-            int gHunB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.DEFAULT_GLASS_HUN_BLUR);
-            int gHunO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_HUN_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-            int gVolB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_VOL_BLUR, BlurPrefs.DEFAULT_GLASS_VOL_BLUR);
-            int gVolO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_VOL_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-            int gRecB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_RECENTS_BLUR, BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR);
-            int gRecO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_RECENTS_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-            int gWidB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_WIDGET_BLUR, BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR);
-            int gWidO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_WIDGET_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-            widgetBlurChanged = GlassStyleConfig.updateLive(gTint, gHunB, gHunO, gVolB, gVolO, gRecB, gRecO, gWidB, gWidO);
-            int gToastB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_TOAST_BLUR, BlurPrefs.DEFAULT_GLASS_TOAST_BLUR);
-            int gToastO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_TOAST_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-            int gPowerB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_POWER_BLUR, BlurPrefs.DEFAULT_GLASS_POWER_BLUR);
-            int gPowerO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_POWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-            int gOverB = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR);
-            int gOverO = (Integer) XposedHelpers.callMethod(xsp, "getInt", BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-            GlassStyleConfig.updateSystemGlass(gToastB, gToastO, gPowerB, gPowerO, gOverB, gOverO);
+            Object allObj = XposedHelpers.callMethod(xsp, "getAll");
+            if (allObj instanceof Map) {
+                Map<String, ?> map = (Map<String, ?>) allObj;
+                if (!map.isEmpty()) {
+                    Log.i(TAG, "Loaded " + map.size() + " prefs via XSharedPreferences (tint="
+                            + map.get(BlurPrefs.KEY_GLASS_TINT_MODE) + ", hunBlur="
+                            + map.get(BlurPrefs.KEY_GLASS_HUN_BLUR) + ")");
+                    return map;
+                }
+            }
+            Object fileObj = null;
+            try { fileObj = XposedHelpers.callMethod(xsp, "getFile"); } catch (Throwable ignored) {}
+            boolean canRead = (fileObj instanceof java.io.File) && ((java.io.File) fileObj).canRead();
+            Log.w(TAG, "XSharedPreferences empty (file=" + fileObj + ", canRead=" + canRead + ")");
+        } catch (ClassNotFoundException cnfe) {
+            sXspUnavailable = true;
+            Log.i(TAG, "XSharedPreferences class absent on this framework; using PrefsProvider + local cache");
+        } catch (Throwable t) {
+            Log.w(TAG, "XSharedPreferences read failed: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        return null;
+    }
+
+    private static boolean loadPrefsFromXSharedPreferences() {
+        return loadPrefsSmart(sAppContext);
+    }
+
+    private static boolean loadPrefsSmart(Context ctx) {
+        // 1. Primary: XSharedPreferences
+        Map<String, ?> map = readPrefsFromXSharedPreferences();
+        if (map != null && !map.isEmpty()) {
+            saveLocalPrefsCache(ctx, map);
+            return applyPrefsMap(map);
+        }
+        // 2. Fallback: Read-only PrefsProvider in com.nothing.blurshortcuts
+        if (ctx != null) {
+            map = readPrefsFromProvider(ctx);
+            if (map != null && !map.isEmpty()) {
+                Log.i(TAG, "Loaded " + map.size() + " prefs via PrefsProvider (tint="
+                        + map.get(BlurPrefs.KEY_GLASS_TINT_MODE) + ", hunBlur="
+                        + map.get(BlurPrefs.KEY_GLASS_HUN_BLUR) + ")");
+                saveLocalPrefsCache(ctx, map);
+                return applyPrefsMap(map);
+            }
+            // 3. Direct Boot / offline fallback: device-protected local cache
+            map = readLocalPrefsCache(ctx);
+            if (map != null && !map.isEmpty()) {
+                Log.i(TAG, "Loaded " + map.size() + " prefs via device-protected cache");
+                return applyPrefsMap(map);
+            }
+        }
+        return false;
+    }
+
+    private static void triggerVisualPrefsRefresh(boolean widgetBlurChanged) {
+        try { refreshWidgetFrostedBackdrops(widgetBlurChanged); } catch (Throwable ignored) {}
+        try { invalidateNotificationStack(); } catch (Throwable ignored) {}
+        try {
+            synchronized (sVolumeStyledViews) {
+                for (View v : sVolumeStyledViews) {
+                    if (v != null && v.isAttachedToWindow()) {
+                        v.invalidate();
+                    }
+                }
+            }
         } catch (Throwable ignored) {}
-        return widgetBlurChanged;
+        try {
+            synchronized (sRecentsStyledViews) {
+                for (View v : sRecentsStyledViews) {
+                    if (v != null && v.isAttachedToWindow()) {
+                        v.invalidate();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static void ensurePrefsReceiverRegistered(Context ctx) {
@@ -496,33 +636,19 @@ public class XposedInit implements IXposedHookLoadPackage {
                 BroadcastReceiver rx = new BroadcastReceiver() {
                     @Override
                     public void onReceive(Context context, Intent intent) {
-                        if (intent == null || !BlurPrefs.ACTION_PREFS_CHANGED.equals(intent.getAction())) return;
-                        // Reload directly from XSharedPreferences (never trust untrusted broadcast extras)
-                        boolean widgetBlurChanged = loadPrefsFromXSharedPreferences();
-                        try { refreshWidgetFrostedBackdrops(widgetBlurChanged); } catch (Throwable ignored) {}
-                        // Trigger immediate visual refresh in whichever process received the broadcast
-                        try { invalidateNotificationStack(); } catch (Throwable ignored) {}
-                        try {
-                            synchronized (sVolumeStyledViews) {
-                                for (View v : sVolumeStyledViews) {
-                                    if (v != null && v.isAttachedToWindow()) {
-                                        v.invalidate();
-                                    }
-                                }
-                            }
-                        } catch (Throwable ignored) {}
-                        try {
-                            synchronized (sRecentsStyledViews) {
-                                for (View v : sRecentsStyledViews) {
-                                    if (v != null && v.isAttachedToWindow()) {
-                                        v.invalidate();
-                                    }
-                                }
-                            }
-                        } catch (Throwable ignored) {}
+                        if (intent == null) return;
+                        String act = intent.getAction();
+                        if (!BlurPrefs.ACTION_PREFS_CHANGED.equals(act)
+                                && !Intent.ACTION_USER_UNLOCKED.equals(act)) {
+                            return;
+                        }
+                        // Reload directly from XSharedPreferences / PrefsProvider (never trust broadcast extras)
+                        boolean widgetBlurChanged = loadPrefsSmart(context);
+                        triggerVisualPrefsRefresh(widgetBlurChanged);
                     }
                 };
                 IntentFilter filter = new IntentFilter(BlurPrefs.ACTION_PREFS_CHANGED);
+                filter.addAction(Intent.ACTION_USER_UNLOCKED);
                 if (Build.VERSION.SDK_INT >= 33) {
                     appCtx.registerReceiver(rx, filter, Context.RECEIVER_EXPORTED);
                 } else {
@@ -551,6 +677,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                         try {
                             Object ctxObj = XposedHelpers.getObjectField(param.thisObject, "mContext");
                             if (ctxObj instanceof Context) {
+                                sAppContext = (Context) ctxObj;
+                                loadPrefsSmart((Context) ctxObj);
                                 ensurePrefsReceiverRegistered((Context) ctxObj);
                             }
                         } catch (Throwable ignored) {}
