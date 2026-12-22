@@ -165,6 +165,35 @@ public final class GlassStyleConfig {
         return Color.argb(newA, clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255));
     }
 
+    /**
+     * Returns a translucent Material You accent wash color to overlay onto native
+     * FrostedBackdropDrawable surfaces (widgets, icons, lockscreen) when Material You
+     * tint mode is active, or 0 when Neutral Nothing mode is selected.
+     */
+    public static int getMaterialYouOverlayColor(Context ctx, boolean isDark, int opacityPct) {
+        if (!BlurPrefs.GLASS_TINT_MATERIAL.equals(sTintMode) || ctx == null || Build.VERSION.SDK_INT < 31) {
+            return 0;
+        }
+        try {
+            long now = android.os.SystemClock.uptimeMillis();
+            int accent = isDark ? sCachedAccentDark : sCachedAccentLight;
+            if (accent == 0 || (now - sAccentCacheTs) > 2000L) {
+                sCachedAccentDark = ctx.getColor(android.R.color.system_accent1_500);
+                sCachedAccentLight = ctx.getColor(android.R.color.system_accent1_300);
+                sAccentCacheTs = now;
+                accent = isDark ? sCachedAccentDark : sCachedAccentLight;
+            }
+            int p = clamp(opacityPct, 0, 100);
+            float scale = (p <= 50) ? (p / 50.0f) : (1.0f + ((p - 50) / 50.0f) * 0.85f);
+            int baseA = isDark ? 0x4A : 0x3E;
+            int newA = clamp(Math.round(baseA * scale), 0, 175);
+            if (newA <= 0) return 0;
+            return (newA << 24) | (accent & 0x00FFFFFF);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
     /** Returns true if the user customized widget blur radius away from stock (15). */
     public static boolean isCustomWidgetBlur() {
         return sWidgetBlurRadius != BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR;

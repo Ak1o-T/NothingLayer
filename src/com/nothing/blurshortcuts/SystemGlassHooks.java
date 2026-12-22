@@ -331,7 +331,8 @@ public final class SystemGlassHooks {
                 == Configuration.UI_MODE_NIGHT_YES;
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(isDark ? 0x18FFFFFF : 0x0C000000);
+        circle.setColor(GlassStyleConfig.adjustTintColor(
+                ctx, isDark ? 0x18FFFFFF : 0x0C000000, isDark, GlassStyleConfig.sOverlayOpacity));
         if (GlassStyleConfig.sOverlayBorder) {
             circle.setStroke(Math.max(1, Math.round(1.0f * d)), isDark ? 0x2EFFFFFF : 0x22000000);
         }

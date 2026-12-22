@@ -24,6 +24,7 @@ Xposed/LSPosed-модуль визуальных и анимационных у�
 - Добавлена настраиваемая окантовка стекла (specular border) для всех 7 зон Glass Customizer:
   - Добавлена окантовка для `FrostedBackdropDrawable` (виджеты, иконки/папки рабочего стола, ярлыки экрана блокировки) и уведомлений экрана блокировки, включая динамический хук `CardClassLoader` системных виджетов (`NothingSoundRecorder`, `weather`, `hearthstone`, `SystemUI`, `smartcenter`) через `LauncherCardWidgetHostView`.
   - Добавлен отдельный переключатель «Окантовка стекла» в каждую из 7 карточек Glass Customizer с live-синхронизацией, сбросом, бэкапом и переводом на 10 языков.
+- Починен оттенок стекла Material You (`sTintMode`) для всех поверхностей: добавлен адаптивный Material You tint-слой прямо в `FrostedBackdropDrawable.draw` и `renderLockscreenCard` (работает даже при R8-обфускации `tintPaint`/`buildColorFilter`), переведены `RemoteInputView`, кнопки оверлея скриншота и fallback-ветки экрана блокировки на `adjustTintColor`, добавлено live-обновление `BlurredCapsuleDrawable` громкости.
 - Сборка `./build.sh` → `bin/NothingLayer.apk` (0.66 MiB, R8); `build_env/` в `.gitignore`.
 
 ## Следующие шаги

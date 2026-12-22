@@ -617,8 +617,29 @@ public class XposedInit implements IXposedHookLoadPackage {
         try {
             synchronized (sVolumeStyledViews) {
                 for (View v : sVolumeStyledViews) {
-                    if (v != null && v.isAttachedToWindow()) {
-                        v.invalidate();
+                    if (v != null) {
+                        Drawable bg = v.getBackground();
+                        if (bg instanceof BlurredCapsuleDrawable) {
+                            Context vctx = v.getContext();
+                            if (vctx != null && vctx.getResources() != null) {
+                                boolean isDark = (vctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                                        == Configuration.UI_MODE_NIGHT_YES;
+                                int tintColor = GlassStyleConfig.adjustTintColor(
+                                        vctx, getFrostedBackdropColor(vctx, isDark), isDark, GlassStyleConfig.sVolOpacity);
+                                int strokeColor = isDark
+                                        ? GlassStyleConfig.VOLUME_STROKE_COLOR_DARK
+                                        : GlassStyleConfig.VOLUME_STROKE_COLOR_LIGHT;
+                                int strokeWidth = GlassStyleConfig.sVolBorder
+                                        ? Math.max(2, Math.round(1.0f * vctx.getResources().getDisplayMetrics().density))
+                                        : 0;
+                                BlurredCapsuleDrawable bcd = (BlurredCapsuleDrawable) bg;
+                                bcd.setColor(tintColor);
+                                bcd.setStroke(strokeWidth, strokeColor);
+                            }
+                        }
+                        if (v.isAttachedToWindow()) {
+                            v.invalidate();
+                        }
                     }
                 }
             }
@@ -1073,7 +1094,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                                         frosted.draw(nativeCanvas);
                                     } else {
                                         // Fallback if FrostedBackdropDrawable is not available
-                                        int widgetColor = getFrostedBackdropColor(ctx, isDark);
+                                        int widgetColor = GlassStyleConfig.adjustTintColor(
+                                                ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sWidgetOpacity);
                                         glassTintPaint.setColor(widgetColor);
                                         nativeCanvas.drawCircle(cx, cy, radius, glassTintPaint);
                                         if (GlassStyleConfig.sWidgetBorder) {
@@ -2965,7 +2987,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                                     float density = ctx.getResources().getDisplayMetrics().density;
                                     int strokeWidth = Math.max(2, Math.round(1.0f * density));
 
-                                    int tintColor = isDark ? 0x40000000 : 0x30FFFFFF;
+                                    int tintColor = GlassStyleConfig.adjustTintColor(
+                                            ctx, isDark ? 0x40000000 : 0x30FFFFFF, isDark, GlassStyleConfig.sHunOpacity);
                                     int strokeColor = isDark ? 0x28FFFFFF : 0x45FFFFFF;
 
                                     gd.setColor(tintColor);
@@ -3680,9 +3703,20 @@ public class XposedInit implements IXposedHookLoadPackage {
             frosted.setBounds(drawLeft, drawTop, drawRight, drawBottom);
             frosted.setAlpha(alpha255);
             frosted.draw(canvas);
+            if (alpha255 > 0 && !sNativeTintedFrostedDrawables.contains(frosted)) {
+                int matOverlay = GlassStyleConfig.getMaterialYouOverlayColor(ctx, isDark, GlassStyleConfig.sWidgetOpacity);
+                if (matOverlay != 0) {
+                    int ovA = Math.round(Color.alpha(matOverlay) * (alpha255 / 255f));
+                    if (ovA > 0) {
+                        sFrostedMaterialTintPaint.setColor((matOverlay & 0x00FFFFFF) | (ovA << 24));
+                        canvas.drawPath(clipPath, sFrostedMaterialTintPaint);
+                    }
+                }
+            }
         } else {
             // Fallback to widget frosted plate if FrostedBackdropDrawable is not yet ready
-            int frostedColor = getFrostedBackdropColor(ctx, isDark);
+            int frostedColor = GlassStyleConfig.adjustTintColor(
+                    ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sWidgetOpacity);
             int baseTintAlpha = Color.alpha(frostedColor);
             int animTintAlpha = Math.round(baseTintAlpha * combinedAlpha * blurWeight);
             glassTintPaint.setColor((frostedColor & 0x00FFFFFF) | (animTintAlpha << 24));
@@ -5057,6 +5091,8 @@ public class XposedInit implements IXposedHookLoadPackage {
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Drawable, Boolean>()));
     private static final java.util.Set<Drawable> sCustomBorderFrostedDrawables =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Drawable, Boolean>()));
+    private static final java.util.Set<Drawable> sNativeTintedFrostedDrawables =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Drawable, Boolean>()));
     private static final java.util.Map<Drawable, Float> sFrostedClipRadii =
             Collections.synchronizedMap(new WeakHashMap<Drawable, Float>());
     private static final java.util.Map<Drawable, HunBorderCache> sFrostedBorderCaches =
@@ -5070,6 +5106,31 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final java.util.Map<Class<?>, Field> sFrostedClipRadiusFields =
             new java.util.concurrent.ConcurrentHashMap<Class<?>, Field>();
     private static final RectF sFrostedBorderRectF = new RectF();
+    private static final Paint sFrostedMaterialTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    static {
+        sFrostedMaterialTintPaint.setStyle(Paint.Style.FILL);
+    }
+
+    private static void drawFrostedMaterialOverlay(
+            Canvas canvas, int left, int top, int right, int bottom,
+            float cornerRadius, int alpha255, Context ctx
+    ) {
+        if (canvas == null || alpha255 <= 0) return;
+        int w = right - left;
+        int h = bottom - top;
+        if (w <= 4 || h <= 4) return;
+        boolean isDark = ctx != null
+                && (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        int matOverlay = GlassStyleConfig.getMaterialYouOverlayColor(ctx, isDark, GlassStyleConfig.sWidgetOpacity);
+        if (matOverlay == 0) return;
+        int ovA = Math.round(Color.alpha(matOverlay) * (alpha255 / 255f));
+        if (ovA <= 0) return;
+        float r = Math.min(cornerRadius, Math.min(w, h) * 0.5f);
+        sFrostedBorderRectF.set(left, top, right, bottom);
+        sFrostedMaterialTintPaint.setColor((matOverlay & 0x00FFFFFF) | (ovA << 24));
+        canvas.drawRoundRect(sFrostedBorderRectF, r, r, sFrostedMaterialTintPaint);
+    }
 
     private static void drawFrostedSpecularBorder(
             Canvas canvas, Drawable keyDrawable,
@@ -5252,6 +5313,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 == Configuration.UI_MODE_NIGHT_YES;
                         int origColor = (Integer) param.args[1];
                         param.args[1] = GlassStyleConfig.adjustTintColor(ctx, origColor, isDark, GlassStyleConfig.sWidgetOpacity);
+                        if (param.thisObject instanceof Drawable) {
+                            sNativeTintedFrostedDrawables.add((Drawable) param.thisObject);
+                        }
                     } catch (Throwable ignored) {}
                 }
             });
@@ -5274,6 +5338,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                             Paint tp = (Paint) tpObj;
                             int adjusted = GlassStyleConfig.adjustTintColor(ctx, tp.getColor(), isDark, GlassStyleConfig.sWidgetOpacity);
                             tp.setColor(adjusted);
+                            sNativeTintedFrostedDrawables.add(d);
                         }
                     } catch (Throwable ignored) {}
                 }
@@ -5293,14 +5358,17 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
             });
 
-            // Draw directional specular glass border on FrostedBackdropDrawable when enabled
+            // Draw Material You tint wash & directional specular glass border on FrostedBackdropDrawable
             XposedBridge.hookAllMethods(drwCls, "draw", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!(param.thisObject instanceof Drawable)) return;
                     Drawable d = (Drawable) param.thisObject;
                     sAllFrostedDrawables.add(d);
-                    if (!GlassStyleConfig.sWidgetBorder) return;
+                    boolean needTint = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)
+                            && !sNativeTintedFrostedDrawables.contains(d);
+                    boolean needBorder = GlassStyleConfig.sWidgetBorder;
+                    if (!needTint && !needBorder) return;
                     if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Canvas)) return;
                     if (sCustomBorderFrostedDrawables.contains(d)) return;
                     Canvas canvas = (Canvas) param.args[0];
@@ -5338,7 +5406,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 ? ctx.getResources().getDisplayMetrics().density : 2.5f;
                         cornerR = Math.min(24f * density, Math.min(b.width(), b.height()) * 0.5f);
                     }
-                    drawFrostedSpecularBorder(canvas, d, b.left, b.top, b.right, b.bottom, cornerR, alpha255, ctx);
+                    if (needTint) {
+                        drawFrostedMaterialOverlay(canvas, b.left, b.top, b.right, b.bottom, cornerR, alpha255, ctx);
+                    }
+                    if (needBorder) {
+                        drawFrostedSpecularBorder(canvas, d, b.left, b.top, b.right, b.bottom, cornerR, alpha255, ctx);
+                    }
                 }
             });
             Log.i(TAG, "Hooked FrostedBackdropDrawable in ClassLoader: " + cl);
