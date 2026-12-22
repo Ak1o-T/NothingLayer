@@ -129,6 +129,17 @@ public class IconsBlurHook {
         } catch (Throwable ignored) {}
     }
 
+    public static void invalidateAllAppsIcons() {
+        try {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    forceRefreshAllLauncherIcons(activeLauncherInstance);
+                }
+            });
+        } catch (Throwable ignored) {}
+    }
+
     private static void releaseFloatingOrigIcon(View clipView) {
         if (clipView == null) return;
         View orig = floatingOrigIconMap.remove(clipView);
@@ -1496,30 +1507,34 @@ public class IconsBlurHook {
                                 return;
                             }
 
-                            int uiMode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-                            if (lastSeenUiMode != -1 && uiMode != lastSeenUiMode) {
-                                handleThemeTransition(context, uiMode);
-                            } else if (lastSeenUiMode == -1) {
-                                lastSeenUiMode = uiMode;
-                            }
-                            boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
-                            int plateColor;
-                            try {
-                                plateColor = context.getColor(isDark ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_50);
-                            } catch (Throwable t) {
-                                plateColor = isDark ? 0xFF1B1B1B : 0xFFF1F1F1;
-                            }
-                            allAppsPlatePaint.setColor(plateColor);
+                            if (!AppDrawerGlassHooks.isEnabled()) {
+                                // App Drawer glass is OFF: keep stock opaque neutral circle plate
+                                int uiMode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                                if (lastSeenUiMode != -1 && uiMode != lastSeenUiMode) {
+                                    handleThemeTransition(context, uiMode);
+                                } else if (lastSeenUiMode == -1) {
+                                    lastSeenUiMode = uiMode;
+                                }
+                                boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
+                                int plateColor;
+                                try {
+                                    plateColor = context.getColor(isDark ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_50);
+                                } catch (Throwable t) {
+                                    plateColor = isDark ? 0xFF1B1B1B : 0xFFF1F1F1;
+                                }
+                                allAppsPlatePaint.setColor(plateColor);
 
-                            canvas.save();
-                            canvas.translate(blurBounds.left, blurBounds.top);
-                            canvas.drawRoundRect(0, 0, blurBounds.width(), blurBounds.height(), cornerRadius, cornerRadius, allAppsPlatePaint);
-                            canvas.restore();
-                            return;
+                                canvas.save();
+                                canvas.translate(blurBounds.left, blurBounds.top);
+                                canvas.drawRoundRect(0, 0, blurBounds.width(), blurBounds.height(), cornerRadius, cornerRadius, allAppsPlatePaint);
+                                canvas.restore();
+                                return;
+                            }
+                            // App Drawer glass is ON: fall through to draw live FrostedBackdropDrawable!
                         }
 
-                        // If not Workspace or Folder (e.g. inside a widget sheet or popup), DO NOT DRAW BACKDROP!
-                        if (viewType != VIEW_TYPE_WORKSPACE && viewType != VIEW_TYPE_FOLDER) {
+                        // If not Workspace, Folder, or AllApps (e.g. inside a widget sheet or popup), DO NOT DRAW BACKDROP!
+                        if (viewType != VIEW_TYPE_WORKSPACE && viewType != VIEW_TYPE_FOLDER && viewType != VIEW_TYPE_ALL_APPS) {
                             return;
                         }
 
@@ -1554,12 +1569,13 @@ public class IconsBlurHook {
                         }
 
                         boolean inFolder = (viewType == VIEW_TYPE_FOLDER);
+                        boolean inAllApps = (viewType == VIEW_TYPE_ALL_APPS);
                         float targetX;
                         float targetY;
 
-                        if (inFolder) {
-                            // --- FOLDER ICONS ---
-                            // Always use live screen location so that backdrop is 100% anchored to the wallpaper behind the folder.
+                        if (inFolder || inAllApps) {
+                            // --- FOLDER & ALL-APPS ICONS ---
+                            // Always use live screen location so that backdrop is 100% anchored to the wallpaper behind the container.
                             view.getLocationOnScreen(screenLocation);
                             targetX = screenLocation[0] + blurBounds.left;
                             targetY = screenLocation[1] + blurBounds.top;

@@ -38,6 +38,9 @@ public final class AppDrawerGlassHooks {
 
     private static final String TAG = "NothingLayerDrawer";
     private static final int TAG_ORIG_SEARCH_BG = 0x7e0b9201;
+    private static final int TAG_ORIG_VIEW_BG = 0x7e0b9202;
+    private static final int TAG_ORIG_RV_PAINT_COLOR = 0x7e0b9203;
+    private static final int TAG_ORIG_FG_PAINT_COLOR = 0x7e0b9204;
     private static final float TARGET_ALL_APPS_DEPTH = 0.5f;
 
     private static volatile boolean sPrefEnabled = true;
@@ -59,6 +62,12 @@ public final class AppDrawerGlassHooks {
     private static volatile WeakReference<View> sAppsViewRef = new WeakReference<>(null);
     private static final Set<View> sSearchLayouts =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    private static final Set<View> sRecyclerViews =
+            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+
+    private static volatile int sOrigSheetColorFallback = 0;
+    private static volatile int sOrigSheetColorOverBlur = 0;
+    private static volatile boolean sOrigSheetColorsCaptured = false;
 
     // Cached reflection handles
     private static Object sStateAllApps;
@@ -75,6 +84,11 @@ public final class AppDrawerGlassHooks {
     private static Field sSearchRelativeLayoutField;
     private static Field sHeaderPaintField;
     private static Field sNavBarScrimPaintField;
+    private static Field sBottomSheetBgField;
+    private static Field sBottomSheetColorFallbackField;
+    private static Field sBottomSheetColorOverBlurField;
+    private static Field sNtForegroundPaintField;
+    private static Field sNtRvBgPaintField;
     private static Method sScrimSetBgColorMethod;
     private static Method sScrimSetColorsMethod;
     private static Class<?> sScrimColorsCls;
@@ -124,6 +138,8 @@ public final class AppDrawerGlassHooks {
             Class<?> transCtrlCls = findClassSafe("com.android.launcher3.allapps.AllAppsTransitionController", cl);
             Class<?> scrimCls = findClassSafe("com.android.launcher3.views.ScrimView", cl);
             Class<?> appsContainerCls = findClassSafe("com.android.launcher3.allapps.ActivityAllAppsContainerView", cl);
+            Class<?> ntAppsContainerCls = findClassSafe("com.nothing.launcher.allapps.search.NTLauncherAllAppsContainerView", cl);
+            Class<?> ntAllAppsRvCls = findClassSafe("com.nothing.launcher.allapps.search.NTAllAppsRecyclerView", cl);
             Class<?> searchLayoutCls = findClassSafe("com.nothing.launcher.allapps.search.NTAppsSearchContainerLayout", cl);
 
             if (launcherStateCls != null) {
@@ -162,7 +178,10 @@ public final class AppDrawerGlassHooks {
                 hookTransitionController(transCtrlCls);
             }
             if (appsContainerCls != null) {
-                hookAppsContainer(appsContainerCls);
+                hookAppsContainer(appsContainerCls, ntAppsContainerCls);
+            }
+            if (ntAllAppsRvCls != null) {
+                hookAllAppsRecyclerView(ntAllAppsRvCls);
             }
             if (searchLayoutCls != null) {
                 hookSearchContainer(searchLayoutCls);
@@ -355,19 +374,49 @@ public final class AppDrawerGlassHooks {
         });
     }
 
-    private static void hookAppsContainer(Class<?> appsContainerCls) {
+    private static void hookAppsContainer(Class<?> appsContainerCls, Class<?> ntAppsContainerCls) {
         sHeaderPaintField = findFieldSafe(appsContainerCls, "mHeaderPaint");
         sNavBarScrimPaintField = findFieldSafe(appsContainerCls, "mNavBarScrimPaint");
+        sBottomSheetBgField = findFieldSafe(appsContainerCls, "mBottomSheetBackground");
+        sBottomSheetColorFallbackField = findFieldSafe(appsContainerCls, "mBottomSheetBackgroundColorBlurFallback");
+        sBottomSheetColorOverBlurField = findFieldSafe(appsContainerCls, "mBottomSheetBackgroundColorOverBlur");
+        if (ntAppsContainerCls != null) {
+            sNtForegroundPaintField = findFieldSafe(ntAppsContainerCls, "foregroundPaint");
+        }
 
         XC_MethodHook scrimPaintHook = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
-                if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
-                softenContainerPaints((View) param.thisObject);
+                if (param.thisObject instanceof View) {
+                    View container = (View) param.thisObject;
+                    sAppsViewRef = new WeakReference<>(container);
+                    applyContainerGlass(container);
+                }
             }
         };
         XposedBridge.hookAllMethods(appsContainerCls, "applyHeaderProtection", scrimPaintHook);
         XposedBridge.hookAllMethods(appsContainerCls, "onFinishInflate", scrimPaintHook);
+        XposedBridge.hookAllMethods(appsContainerCls, "drawOnScrimWithScaleAndBottomOffset", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (param.thisObject instanceof View) {
+                    applyContainerGlass((View) param.thisObject);
+                }
+            }
+        });
+        if (ntAppsContainerCls != null) {
+            XposedBridge.hookAllMethods(ntAppsContainerCls, "onFinishInflate", scrimPaintHook);
+            XposedBridge.hookAllMethods(ntAppsContainerCls, "onSkinChanged", scrimPaintHook);
+            XposedBridge.hookAllMethods(ntAppsContainerCls, "onBauhausThemeChanged", scrimPaintHook);
+            XposedBridge.hookAllMethods(ntAppsContainerCls, "drawOnScrimWithScale", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof View) {
+                        applyContainerGlass((View) param.thisObject);
+                    }
+                }
+            });
+        }
         XposedBridge.hookAllMethods(appsContainerCls, "computeNavBarScrimHeight", new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
@@ -377,24 +426,165 @@ public final class AppDrawerGlassHooks {
         });
     }
 
-    private static void softenContainerPaints(View container) {
+    private static void hookAllAppsRecyclerView(final Class<?> ntAllAppsRvCls) {
+        sNtRvBgPaintField = findFieldSafe(ntAllAppsRvCls, "backgroundPaint");
+        if (sNtRvBgPaintField == null) return;
+
+        XposedBridge.hookAllMethods(ntAllAppsRvCls, "dispatchDraw", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (!(param.thisObject instanceof View)) return;
+                View rv = (View) param.thisObject;
+                synchronized (sRecyclerViews) {
+                    sRecyclerViews.add(rv);
+                }
+                applyRecyclerViewPanelGlass(rv);
+            }
+        });
+
+        // Keep per-icon FrostedBackdropDrawable wallpaper offsets anchored at 120 FPS during scroll
+        try {
+            Class<?> rvSuper = ntAllAppsRvCls.getSuperclass();
+            while (rvSuper != null && !rvSuper.getName().endsWith("RecyclerView")) {
+                rvSuper = rvSuper.getSuperclass();
+            }
+            if (rvSuper != null) {
+                XposedBridge.hookAllMethods(rvSuper, "onScrolled", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (!sPrefEnabled || !(param.thisObject instanceof android.view.ViewGroup)) return;
+                        if (!ntAllAppsRvCls.isInstance(param.thisObject)) return;
+                        android.view.ViewGroup vg = (android.view.ViewGroup) param.thisObject;
+                        int count = vg.getChildCount();
+                        for (int i = 0; i < count; i++) {
+                            View c = vg.getChildAt(i);
+                            if (c != null && c.getVisibility() == View.VISIBLE) {
+                                c.invalidate();
+                            }
+                        }
+                    }
+                });
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void applyRecyclerViewPanelGlass(View rv) {
+        if (rv == null || sNtRvBgPaintField == null) return;
+        try {
+            Object paintObj = sNtRvBgPaintField.get(rv);
+            if (!(paintObj instanceof Paint)) return;
+            Paint p = (Paint) paintObj;
+
+            Object savedTag = rv.getTag(TAG_ORIG_RV_PAINT_COLOR);
+            int curColor = p.getColor();
+            if (savedTag == null && Color.alpha(curColor) > 0) {
+                rv.setTag(TAG_ORIG_RV_PAINT_COLOR, curColor);
+                savedTag = curColor;
+            }
+
+            if (!sPrefEnabled) {
+                if (savedTag instanceof Integer) {
+                    p.setColor((Integer) savedTag);
+                }
+                Object origBg = rv.getTag(TAG_ORIG_VIEW_BG);
+                if (origBg instanceof Drawable && rv.getBackground() == null) {
+                    rv.setBackground((Drawable) origBg);
+                }
+                return;
+            }
+
+            // Replace opaque card/panel fill behind icons with subtle frosted glass panel
+            Context ctx = rv.getContext();
+            boolean isDark = isDarkMode(ctx);
+            p.setColor(computePanelGlassColor(ctx, isDark));
+
+            Drawable rvBg = rv.getBackground();
+            if (rvBg != null) {
+                if (rv.getTag(TAG_ORIG_VIEW_BG) == null) {
+                    rv.setTag(TAG_ORIG_VIEW_BG, rvBg);
+                }
+                rv.setBackground(null);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void applyContainerGlass(View container) {
         if (container == null) return;
         try {
-            if (sNavBarScrimPaintField != null) {
-                Object p = sNavBarScrimPaintField.get(container);
-                if (p instanceof Paint) {
-                    ((Paint) p).setAlpha(0);
+            // 1. Bottom sheet background color ints (used by drawOnScrimWithScale)
+            if (sBottomSheetColorFallbackField != null && sBottomSheetColorOverBlurField != null) {
+                if (!sOrigSheetColorsCaptured) {
+                    sOrigSheetColorFallback = sBottomSheetColorFallbackField.getInt(container);
+                    sOrigSheetColorOverBlur = sBottomSheetColorOverBlurField.getInt(container);
+                    sOrigSheetColorsCaptured = true;
+                }
+                if (sPrefEnabled) {
+                    sBottomSheetColorFallbackField.setInt(container, Color.TRANSPARENT);
+                    sBottomSheetColorOverBlurField.setInt(container, Color.TRANSPARENT);
+                } else if (sOrigSheetColorsCaptured) {
+                    sBottomSheetColorFallbackField.setInt(container, sOrigSheetColorFallback);
+                    sBottomSheetColorOverBlurField.setInt(container, sOrigSheetColorOverBlur);
                 }
             }
-            if (sHeaderPaintField != null) {
-                Object p = sHeaderPaintField.get(container);
-                if (p instanceof Paint) {
-                    Paint hp = (Paint) p;
-                    int a = hp.getAlpha();
-                    boolean isDark = isDarkMode(container.getContext());
-                    int maxA = isDark ? 0x38 : 0x48;
-                    if (a > maxA) {
-                        hp.setAlpha(maxA);
+
+            // 2. mBottomSheetBackground View
+            if (sBottomSheetBgField != null) {
+                Object bsObj = sBottomSheetBgField.get(container);
+                if (bsObj instanceof View) {
+                    View bsView = (View) bsObj;
+                    if (sPrefEnabled) {
+                        Drawable bg = bsView.getBackground();
+                        if (bg != null) {
+                            if (bsView.getTag(TAG_ORIG_VIEW_BG) == null) {
+                                bsView.setTag(TAG_ORIG_VIEW_BG, bg);
+                            }
+                            bsView.setBackground(null);
+                        }
+                    } else {
+                        Object origBg = bsView.getTag(TAG_ORIG_VIEW_BG);
+                        if (origBg instanceof Drawable && bsView.getBackground() == null) {
+                            bsView.setBackground((Drawable) origBg);
+                        }
+                    }
+                }
+            }
+
+            // 3. NTLauncherAllAppsContainerView foregroundPaint (top/bottom mask)
+            if (sNtForegroundPaintField != null && sNtForegroundPaintField.getDeclaringClass().isInstance(container)) {
+                Object fgObj = sNtForegroundPaintField.get(container);
+                if (fgObj instanceof Paint) {
+                    Paint fg = (Paint) fgObj;
+                    Object savedFg = container.getTag(TAG_ORIG_FG_PAINT_COLOR);
+                    if (savedFg == null && Color.alpha(fg.getColor()) > 0) {
+                        container.setTag(TAG_ORIG_FG_PAINT_COLOR, fg.getColor());
+                        savedFg = fg.getColor();
+                    }
+                    if (sPrefEnabled) {
+                        fg.setAlpha(0);
+                    } else if (savedFg instanceof Integer) {
+                        fg.setColor((Integer) savedFg);
+                    }
+                }
+            }
+
+            // 4. NavBar & Header protection paints
+            if (sPrefEnabled) {
+                if (sNavBarScrimPaintField != null) {
+                    Object p = sNavBarScrimPaintField.get(container);
+                    if (p instanceof Paint) {
+                        ((Paint) p).setAlpha(0);
+                    }
+                }
+                if (sHeaderPaintField != null) {
+                    Object p = sHeaderPaintField.get(container);
+                    if (p instanceof Paint) {
+                        Paint hp = (Paint) p;
+                        int a = hp.getAlpha();
+                        boolean isDark = isDarkMode(container.getContext());
+                        int maxA = isDark ? 0x28 : 0x38;
+                        if (a > maxA) {
+                            hp.setAlpha(maxA);
+                        }
                     }
                 }
             }
@@ -481,6 +671,19 @@ public final class AppDrawerGlassHooks {
         // 50% opacity slider -> stock-balanced translucent frosted glass; 0% -> clear; 100% -> dense
         int baseTint = isDark ? 0x8A121216 : 0x96F2F3F7;
         return GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sDrawerOpacity);
+    }
+
+    private static int computePanelGlassColor(Context ctx, boolean isDark) {
+        // Subtle frosted card fill behind icon groups so blurred wallpaper shines through cleanly
+        if (BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)) {
+            int base = isDark ? 0x342A2E38 : 0x52FFFFFF;
+            return GlassStyleConfig.adjustTintColor(ctx, base, isDark, GlassStyleConfig.sDrawerOpacity);
+        }
+        int base = isDark ? 0x1EFFFFFF : 0x44FFFFFF;
+        int p = Math.max(0, Math.min(100, GlassStyleConfig.sDrawerOpacity));
+        float scale = 0.50f + (p / 100.0f) * 1.00f;
+        int a = Math.max(0x0E, Math.min(0x78, Math.round(Color.alpha(base) * scale)));
+        return Color.argb(a, Color.red(base), Color.green(base), Color.blue(base));
     }
 
     private static int computeSearchPillColor(Context ctx, boolean isDark) {
@@ -585,18 +788,32 @@ public final class AppDrawerGlassHooks {
             }
         } catch (Throwable ignored) {}
 
-        // 3. Refresh AppsContainer paints
+        // 3. Refresh AppsContainer & RecyclerView panel paints
         try {
             View appsView = sAppsViewRef.get();
             if (appsView != null) {
-                if (sPrefEnabled) {
-                    softenContainerPaints(appsView);
-                }
+                applyContainerGlass(appsView);
                 appsView.invalidate();
             }
         } catch (Throwable ignored) {}
 
-        // 4. Re-apply SurfaceFlinger backdrop blur immediately
+        try {
+            synchronized (sRecyclerViews) {
+                for (View rv : sRecyclerViews) {
+                    if (rv != null) {
+                        applyRecyclerViewPanelGlass(rv);
+                        rv.invalidate();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        // 4. Refresh App Drawer icon backdrops (frosted glass vs stock opaque circle)
+        try {
+            IconsBlurHook.invalidateAllAppsIcons();
+        } catch (Throwable ignored) {}
+
+        // 5. Re-apply SurfaceFlinger backdrop blur immediately
         try {
             Object dc = sDepthControllerRef.get();
             if (dc != null && sDepthApplyMethod != null) {
