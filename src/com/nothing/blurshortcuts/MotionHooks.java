@@ -135,7 +135,7 @@ public final class MotionHooks {
             final Object stateOverview = getStaticFieldSafe(launcherStateClass, "OVERVIEW");
             final Set<Object> skipStates = new HashSet<>();
             for (String name : new String[]{
-                    "ALL_APPS", "SPRING_LOADED", "EDIT_MODE",
+                    "SPRING_LOADED", "EDIT_MODE",
                     "FOLDER_STATE", "FOLDER_SPRING_LOADED",
                     "DESKTOP_DRAG_MODE", "HINT_STATE", "HINT_STATE_TWO_BUTTON"
             }) {
@@ -161,8 +161,13 @@ public final class MotionHooks {
                     boolean orig = (res instanceof Boolean) && (Boolean) res;
                     if (!orig) return;
 
-                    // Do not blur while in ALL_APPS or arranging / open folders
-                    if (isControllerInAnyState(param.thisObject, containerField, getStateManager,
+                    // Do not blur while in arranging / open folders, or in ALL_APPS when App Drawer glass is OFF
+                    boolean inAllApps = (stateAllApps != null) && isControllerInState(param.thisObject, containerField,
+                            getStateManager, getState, getTargetState, getStableState, stateAllApps);
+                    if (inAllApps && AppDrawerGlassHooks.isEnabled()) {
+                        return;
+                    }
+                    if (inAllApps || isControllerInAnyState(param.thisObject, containerField, getStateManager,
                             getState, getTargetState, getStableState, skipStates)) {
                         param.setResult(false);
                     }
@@ -184,9 +189,14 @@ public final class MotionHooks {
                     protected void beforeHookedMethod(MethodHookParam param) {
                         if (!sPrefAppTransitionBlur) return;
                         float depth = (Float) param.args[0];
-                        if (isControllerInAnyState(param.thisObject, containerField, getStateManager,
+                        boolean inAllApps = (stateAllApps != null) && isControllerInState(param.thisObject, containerField,
+                                getStateManager, getState, getTargetState, getStableState, stateAllApps);
+                        if (inAllApps && AppDrawerGlassHooks.isEnabled()) {
+                            return;
+                        }
+                        if (inAllApps || isControllerInAnyState(param.thisObject, containerField, getStateManager,
                                 getState, getTargetState, getStableState, skipStates)) {
-                            // Keep wallpaper sharp in drawer / folder / edit mode
+                            // Keep wallpaper sharp in drawer (when off) / folder / edit mode
                             if (depth <= 0.55f) {
                                 param.setResult(0f);
                                 return;
@@ -218,6 +228,25 @@ public final class MotionHooks {
         } catch (Throwable t) {
             Log.e(TAG, "initLauncherTransitionBlur failed: " + t.getMessage());
         }
+    }
+
+    private static boolean isControllerInState(Object controller, Field containerField,
+                                               Method getStateManager, Method getState,
+                                               Method getTarget, Method getStable,
+                                               Object targetState) {
+        if (controller == null || containerField == null || getStateManager == null || targetState == null) {
+            return false;
+        }
+        try {
+            Object container = containerField.get(controller);
+            if (container == null) return false;
+            Object sm = getStateManager.invoke(container);
+            if (sm == null) return false;
+            if (getState != null && getState.invoke(sm) == targetState) return true;
+            if (getTarget != null && getTarget.invoke(sm) == targetState) return true;
+            if (getStable != null && getStable.invoke(sm) == targetState) return true;
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     private static boolean isControllerInAnyState(Object controller, Field containerField,

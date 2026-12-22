@@ -738,8 +738,9 @@ public class SettingsActivity extends Activity {
         addCategoryFolderRow(catsCard, s("sec_icons_short"), iconItems);
         addDivider(catsCard);
 
-        // 5. Launcher & Recents (9 items)
+        // 5. Launcher & Recents (10 items)
         final ToggleItem[] launcherRecItems = new ToggleItem[]{
+                new ToggleItem(BlurPrefs.KEY_APP_DRAWER_BLUR, s("drawer_blur_t"), s("drawer_blur_s")),
                 new ToggleItem(BlurPrefs.KEY_RECENTS_PILL, s("rec_pill_t"), s("rec_pill_s")),
                 new ToggleItem(BlurPrefs.KEY_RECENTS_MENU, s("rec_menu_t"), s("rec_menu_s")),
                 new ToggleItem(BlurPrefs.KEY_RECENTS_CLEAR_ALL, s("rec_clear_t"), s("rec_clear_s")),
@@ -3244,6 +3245,11 @@ public class SettingsActivity extends Activity {
                 BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_OVERLAY_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { runRootKeyevent("120"); } });
+        addGlassZoneCard(body, s("glass_zone_drawer"),
+                BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR, 64, "dp",
+                BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
+                BlurPrefs.KEY_GLASS_DRAWER_BORDER, uiRefreshers,
+                new Runnable() { @Override public void run() { previewAppDrawer(); } });
 
         sv.addView(body, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -3279,6 +3285,8 @@ public class SettingsActivity extends Activity {
                         .putInt(BlurPrefs.KEY_GLASS_POWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY)
                         .putInt(BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR)
                         .putInt(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY)
+                        .putInt(BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR)
+                        .putInt(BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY)
                         .putBoolean(BlurPrefs.KEY_GLASS_HUN_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_VOL_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_RECENTS_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
@@ -3286,6 +3294,7 @@ public class SettingsActivity extends Activity {
                         .putBoolean(BlurPrefs.KEY_GLASS_TOAST_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_POWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_OVERLAY_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
+                        .putBoolean(BlurPrefs.KEY_GLASS_DRAWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .commit();
                 for (Runnable r : uiRefreshers) r.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
@@ -3487,6 +3496,16 @@ public class SettingsActivity extends Activity {
             home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(home);
         } catch (Throwable ignored) {}
+    }
+
+    private void previewAppDrawer() {
+        previewHomeScreen();
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                runRootKeyevent("KEYCODE_ALL_APPS");
+            }
+        }, 280L);
     }
 
     private void previewToast() {

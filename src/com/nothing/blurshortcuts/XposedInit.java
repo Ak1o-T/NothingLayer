@@ -340,6 +340,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static volatile boolean sPrefRecentsMenu = true;
     private static volatile boolean sPrefRecentsClearAll = true;
     private static volatile boolean sPrefRecentsNoMenuDim = true;
+    private static volatile boolean sPrefAppDrawerBlur = true;
     private static volatile boolean sPrefIconsWorkspaceBlur = true;
     private static volatile boolean sPrefIconsFolderBlur = true;
     private static volatile boolean sPrefIconsDragBlur = true;
@@ -414,6 +415,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         sPrefRecentsMenu = getBool(map, BlurPrefs.KEY_RECENTS_MENU, true);
         sPrefRecentsClearAll = getBool(map, BlurPrefs.KEY_RECENTS_CLEAR_ALL, true);
         sPrefRecentsNoMenuDim = getBool(map, BlurPrefs.KEY_RECENTS_NO_MENU_DIM, true);
+        sPrefAppDrawerBlur = getBool(map, BlurPrefs.KEY_APP_DRAWER_BLUR, true);
         sPrefIconsWorkspaceBlur = getBool(map, BlurPrefs.KEY_ICONS_WORKSPACE_BLUR, true);
         sPrefIconsFolderBlur = getBool(map, BlurPrefs.KEY_ICONS_FOLDER_BLUR, true);
         sPrefIconsDragBlur = getBool(map, BlurPrefs.KEY_ICONS_DRAG_BLUR, true);
@@ -464,6 +466,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         BouncerHooks.updatePrefs(sPrefBouncerMsgSize, sPrefBouncerPinPad, sPrefBouncerPinDots,
                 sPrefBouncerEmergency, sPrefBouncerSwipe, sPrefAodWakeLean);
         SystemGlassHooks.updatePrefs(sPrefToastBlur, sPrefOverlayBlur, sPrefPowerMenuBlur);
+        AppDrawerGlassHooks.updatePrefs(sPrefAppDrawerBlur);
         try {
             IconsBlurHook.updatePrefs(
                     sPrefIconsWorkspaceBlur, sPrefIconsFolderBlur, sPrefIconsDragBlur, sPrefIconsAllAppsMono,
@@ -496,6 +499,10 @@ public class XposedInit implements IXposedHookLoadPackage {
         boolean gPowerBorder = getBool(map, BlurPrefs.KEY_GLASS_POWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
         boolean gOverBorder = getBool(map, BlurPrefs.KEY_GLASS_OVERLAY_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
         GlassStyleConfig.updateBorders(gHunBorder, gVolBorder, gRecBorder, gWidBorder, gToastBorder, gPowerBorder, gOverBorder);
+        int gDrawerB = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR);
+        int gDrawerO = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        boolean gDrawerBorder = getBool(map, BlurPrefs.KEY_GLASS_DRAWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        GlassStyleConfig.updateDrawerGlass(gDrawerB, gDrawerO, gDrawerBorder);
         return widgetBlurChanged;
     }
 
@@ -665,6 +672,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
             }
         } catch (Throwable ignored) {}
+        try { AppDrawerGlassHooks.onVisualPrefsChanged(); } catch (Throwable ignored) {}
     }
 
     private static void ensurePrefsReceiverRegistered(Context ctx) {
@@ -751,6 +759,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                             initLauncher(app.getClassLoader());
                             IconsBlurHook.initLauncher(app.getClassLoader());
                             MotionHooks.initLauncherTransitionBlur(app.getClassLoader());
+                            AppDrawerGlassHooks.initLauncher(app.getClassLoader());
                             MotionHooks.initGlassCornerRadius(app.getClassLoader());
                             LockscreenHooks.initLauncher(app.getClassLoader());
                             LauncherUxHooks.initLauncher(app.getClassLoader());
@@ -763,6 +772,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             initLauncher(lpparam.classLoader);
             IconsBlurHook.initLauncher(lpparam.classLoader);
             MotionHooks.initLauncherTransitionBlur(lpparam.classLoader);
+            AppDrawerGlassHooks.initLauncher(lpparam.classLoader);
             MotionHooks.initGlassCornerRadius(lpparam.classLoader);
             LockscreenHooks.initLauncher(lpparam.classLoader);
             LauncherUxHooks.initLauncher(lpparam.classLoader);

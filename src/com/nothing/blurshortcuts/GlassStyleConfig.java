@@ -48,6 +48,8 @@ public final class GlassStyleConfig {
     public static volatile int sPowerOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
     public static volatile int sOverlayBlurDp = BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR;
     public static volatile int sOverlayOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
+    public static volatile int sDrawerBlurDp = BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR;
+    public static volatile int sDrawerOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
 
     public static volatile boolean sHunBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
     public static volatile boolean sVolBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
@@ -56,6 +58,7 @@ public final class GlassStyleConfig {
     public static volatile boolean sToastBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
     public static volatile boolean sPowerBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
     public static volatile boolean sOverlayBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
+    public static volatile boolean sDrawerBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
 
     private static ColorMatrixColorFilter sRecentsSaturationFilter;
     private static volatile int sCachedAccentDark = 0;
@@ -121,6 +124,12 @@ public final class GlassStyleConfig {
         sPowerBorder = powerBorder;
         sOverlayBorder = overlayBorder;
         return sWidgetBorder != prevWidgetBorder;
+    }
+
+    public static void updateDrawerGlass(int drawerBlurDp, int drawerOpacity, boolean drawerBorder) {
+        sDrawerBlurDp = clamp(drawerBlurDp, 0, 64);
+        sDrawerOpacity = clamp(drawerOpacity, 0, 100);
+        sDrawerBorder = drawerBorder;
     }
 
     private static int clamp(int v, int min, int max) {

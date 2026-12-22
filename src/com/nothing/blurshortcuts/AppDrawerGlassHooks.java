@@ -1,0 +1,607 @@
+package com.nothing.blurshortcuts;
+
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.View;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+
+import static com.nothing.blurshortcuts.HookUtils.findClassSafe;
+import static com.nothing.blurshortcuts.HookUtils.findFieldSafe;
+import static com.nothing.blurshortcuts.HookUtils.findMethodSafe;
+import static com.nothing.blurshortcuts.HookUtils.getStaticFieldSafe;
+
+/**
+ * Frosted glass App Drawer (AllApps) for Nothing Launcher:
+ *  - Live 120Hz SurfaceFlinger backdrop blur synced to swipe gesture via BaseDepthControllerImpl
+ *  - Translucent frosted scrim (Nothing Neutral or Material You + Density slider 0..100%)
+ *  - Frosted glass pill search bar with optional specular border (NTAppsSearchContainerLayout)
+ *  - Softened header protection & transparent nav bar scrim over glass
+ *  - Dedicated toggle: when disabled, restores 100% stock Nothing Launcher appearance live
+ */
+public final class AppDrawerGlassHooks {
+
+    private static final String TAG = "NothingLayerDrawer";
+    private static final int TAG_ORIG_SEARCH_BG = 0x7e0b9201;
+    private static final float TARGET_ALL_APPS_DEPTH = 0.5f;
+
+    private static volatile boolean sPrefEnabled = true;
+    private static boolean sInstalled = false;
+
+    private static volatile float sAllAppsTargetDepth = TARGET_ALL_APPS_DEPTH;
+    private static volatile int sOrigMaxBlurRadius = -1;
+    private static volatile int sStockScrimColorDark = 0xFF141416;
+    private static volatile int sStockScrimColorLight = 0xFFF4F4F6;
+    private static volatile int sStockScrimFgDark = Color.TRANSPARENT;
+    private static volatile int sStockScrimFgLight = Color.TRANSPARENT;
+    private static volatile boolean sStockDarkCaptured = false;
+    private static volatile boolean sStockLightCaptured = false;
+
+    // Weak references for instant live refresh without launcher restart
+    private static volatile WeakReference<Object> sDepthControllerRef = new WeakReference<>(null);
+    private static volatile WeakReference<Object> sLauncherRef = new WeakReference<>(null);
+    private static volatile WeakReference<View> sScrimViewRef = new WeakReference<>(null);
+    private static volatile WeakReference<View> sAppsViewRef = new WeakReference<>(null);
+    private static final Set<View> sSearchLayouts =
+            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+
+    // Cached reflection handles
+    private static Object sStateAllApps;
+    private static Object sStateOverview;
+    private static Field sDepthContainerField;
+    private static Field sDepthMaxBlurField;
+    private static Field sDepthPauseBlursField;
+    private static Field sDepthCrossWindowField;
+    private static Method sDepthApplyMethod;
+    private static Method sGetStateManager;
+    private static Method sGetState;
+    private static Method sGetTargetState;
+    private static Method sGetStableState;
+    private static Field sSearchRelativeLayoutField;
+    private static Field sHeaderPaintField;
+    private static Field sNavBarScrimPaintField;
+    private static Method sScrimSetBgColorMethod;
+    private static Method sScrimSetColorsMethod;
+    private static Class<?> sScrimColorsCls;
+    private static java.lang.reflect.Constructor<?> sScrimColorsCtor;
+    private static Method sScrimColorsGetBg;
+    private static Method sScrimColorsGetFg;
+
+    private static final class DrawerSearchGlassDrawable extends GradientDrawable {
+        DrawerSearchGlassDrawable() {
+            super();
+            setShape(GradientDrawable.RECTANGLE);
+        }
+    }
+
+    private AppDrawerGlassHooks() {}
+
+    public static boolean isEnabled() {
+        return sPrefEnabled;
+    }
+
+    public static void updatePrefs(boolean enabled) {
+        sPrefEnabled = enabled;
+    }
+
+    public static void onVisualPrefsChanged() {
+        try {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    refreshLive();
+                }
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    public static synchronized void initLauncher(ClassLoader cl) {
+        if (sInstalled || cl == null) return;
+        sInstalled = true;
+
+        try {
+            Class<?> launcherStateCls = findClassSafe("com.android.launcher3.LauncherState", cl);
+            Class<?> allAppsStateCls = findClassSafe("com.android.launcher3.uioverrides.states.AllAppsState", cl);
+            Class<?> depthCtrlCls = findClassSafe("com.android.quickstep.util.BaseDepthControllerImpl", cl);
+            Class<?> launcherDepthCls = findClassSafe("com.android.launcher3.statehandlers.LauncherDepthController", cl);
+            Class<?> statefulCls = findClassSafe("com.android.launcher3.statemanager.StatefulContainer", cl);
+            Class<?> smCls = findClassSafe("com.android.launcher3.statemanager.StateManager", cl);
+            Class<?> transCtrlCls = findClassSafe("com.android.launcher3.allapps.AllAppsTransitionController", cl);
+            Class<?> scrimCls = findClassSafe("com.android.launcher3.views.ScrimView", cl);
+            Class<?> appsContainerCls = findClassSafe("com.android.launcher3.allapps.ActivityAllAppsContainerView", cl);
+            Class<?> searchLayoutCls = findClassSafe("com.nothing.launcher.allapps.search.NTAppsSearchContainerLayout", cl);
+
+            if (launcherStateCls != null) {
+                sStateAllApps = getStaticFieldSafe(launcherStateCls, "ALL_APPS");
+                sStateOverview = getStaticFieldSafe(launcherStateCls, "OVERVIEW");
+            }
+            if (statefulCls != null) {
+                sGetStateManager = findMethodSafe(statefulCls, "getStateManager");
+            }
+            if (smCls != null) {
+                sGetState = findMethodSafe(smCls, "getState");
+                sGetTargetState = findMethodSafe(smCls, "getTargetState");
+                sGetStableState = findMethodSafe(smCls, "getCurrentStableState");
+            }
+            if (scrimCls != null) {
+                sScrimSetBgColorMethod = findMethodSafe(scrimCls, "setBackgroundColor", int.class);
+                sScrimColorsCls = findClassSafe("com.android.launcher3.views.ScrimColors", cl);
+                if (sScrimColorsCls != null) {
+                    try {
+                        sScrimColorsCtor = sScrimColorsCls.getConstructor(int.class, int.class);
+                        sScrimColorsCtor.setAccessible(true);
+                    } catch (Throwable ignored) {}
+                    sScrimColorsGetBg = findMethodSafe(sScrimColorsCls, "getBackgroundColor");
+                    sScrimColorsGetFg = findMethodSafe(sScrimColorsCls, "getForegroundColor");
+                    sScrimSetColorsMethod = findMethodSafe(scrimCls, "setScrimColors", sScrimColorsCls);
+                }
+            }
+
+            if (allAppsStateCls != null) {
+                hookAllAppsState(allAppsStateCls);
+            }
+            if (depthCtrlCls != null) {
+                hookDepthController(depthCtrlCls, launcherDepthCls);
+            }
+            if (transCtrlCls != null) {
+                hookTransitionController(transCtrlCls);
+            }
+            if (appsContainerCls != null) {
+                hookAppsContainer(appsContainerCls);
+            }
+            if (searchLayoutCls != null) {
+                hookSearchContainer(searchLayoutCls);
+            }
+
+            Log.i(TAG, "App Drawer frosted glass hooks installed");
+        } catch (Throwable t) {
+            Log.e(TAG, "initLauncher failed: " + t.getMessage());
+        }
+    }
+
+    private static void hookAllAppsState(Class<?> allAppsStateCls) {
+        // 1. Ensure ALL_APPS drives wallpaper/backdrop depth when enabled
+        XposedBridge.hookAllMethods(allAppsStateCls, "getDepthUnchecked", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled) return;
+                float orig = (param.getResult() instanceof Float) ? (Float) param.getResult() : 0f;
+                float target = Math.max(orig, TARGET_ALL_APPS_DEPTH);
+                sAllAppsTargetDepth = target;
+                param.setResult(target);
+            }
+        });
+
+        // 2. Allow smooth workspace blur during open/close transition when enabled
+        XposedBridge.hookAllMethods(allAppsStateCls, "shouldBlurWorkspace", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled) return;
+                if (GlassStyleConfig.sDrawerBlurDp > 0) {
+                    param.setResult(true);
+                }
+            }
+        });
+
+        // 3. Replace opaque stock AllApps scrim with translucent frosted glass tint
+        XposedBridge.hookAllMethods(allAppsStateCls, "getWorkspaceScrimColor", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                Context ctx = (param.args != null && param.args.length > 0 && param.args[0] instanceof Context)
+                        ? (Context) param.args[0]
+                        : null;
+                boolean isDark = isDarkMode(ctx);
+                Object res = param.getResult();
+                if (res instanceof Integer) {
+                    int stock = (Integer) res;
+                    if (isDark) {
+                        sStockScrimColorDark = stock;
+                        sStockDarkCaptured = true;
+                    } else {
+                        sStockScrimColorLight = stock;
+                        sStockLightCaptured = true;
+                    }
+                    if (!sPrefEnabled) return;
+                    param.setResult(computeDrawerScrimColor(ctx, isDark));
+                } else if (res != null && sScrimColorsCls != null && sScrimColorsCls.isInstance(res)) {
+                    try {
+                        int origBg = (sScrimColorsGetBg != null) ? (Integer) sScrimColorsGetBg.invoke(res) : 0;
+                        int origFg = (sScrimColorsGetFg != null) ? (Integer) sScrimColorsGetFg.invoke(res) : 0;
+                        if (isDark) {
+                            sStockScrimColorDark = origBg;
+                            sStockScrimFgDark = origFg;
+                            sStockDarkCaptured = true;
+                        } else {
+                            sStockScrimColorLight = origBg;
+                            sStockScrimFgLight = origFg;
+                            sStockLightCaptured = true;
+                        }
+                        if (!sPrefEnabled || sScrimColorsCtor == null) return;
+                        int glassBg = computeDrawerScrimColor(ctx, isDark);
+                        param.setResult(sScrimColorsCtor.newInstance(glassBg, origFg));
+                    } catch (Throwable ignored) {}
+                }
+            }
+        });
+    }
+
+    private static void hookDepthController(Class<?> depthCtrlCls, Class<?> launcherDepthCls) {
+        sDepthContainerField = findFieldSafe(depthCtrlCls, "mContainer");
+        sDepthMaxBlurField = findFieldSafe(depthCtrlCls, "mMaxBlurRadius");
+        sDepthPauseBlursField = findFieldSafe(depthCtrlCls, "mPauseBlurs");
+        sDepthCrossWindowField = findFieldSafe(depthCtrlCls, "mCrossWindowBlursEnabled");
+        sDepthApplyMethod = findMethodSafe(depthCtrlCls, "applyDepthAndBlur");
+
+        // Enable SurfaceFlinger blur in ALL_APPS when App Drawer glass is enabled
+        XC_MethodHook shouldBlurHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled || GlassStyleConfig.sDrawerBlurDp <= 0) return;
+                if (!isAllAppsBlurActive(param.thisObject)) return;
+                try {
+                    if (sDepthPauseBlursField != null && sDepthPauseBlursField.getBoolean(param.thisObject)) {
+                        return;
+                    }
+                    if (sDepthCrossWindowField != null && !sDepthCrossWindowField.getBoolean(param.thisObject)) {
+                        return;
+                    }
+                    param.setResult(true);
+                } catch (Throwable ignored) {}
+            }
+        };
+        XposedBridge.hookAllMethods(depthCtrlCls, "shouldBlur", shouldBlurHook);
+        if (launcherDepthCls != null && launcherDepthCls != depthCtrlCls) {
+            try {
+                Method ldShouldBlur = launcherDepthCls.getDeclaredMethod("shouldBlur");
+                XposedBridge.hookMethod(ldShouldBlur, shouldBlurHook);
+            } catch (Throwable ignored) {}
+        }
+
+        // Map depth [0..sAllAppsTargetDepth] -> [0..1] smoothly for gesture-synced drawer blur
+        Method mapDepthMethod = findMethodSafe(depthCtrlCls, "mapDepthToBlur", float.class);
+        if (mapDepthMethod != null) {
+            XposedBridge.hookMethod(mapDepthMethod, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!sPrefEnabled) return;
+                    if (!isAllAppsBlurActive(param.thisObject)) return;
+                    float depth = (Float) param.args[0];
+                    float denom = Math.max(0.1f, sAllAppsTargetDepth);
+                    float mapped = Math.max(0f, Math.min(1f, depth / denom));
+                    param.setResult(mapped);
+                }
+            });
+        }
+
+        // Apply exact Glass Customizer blur radius (0..64 dp) during ALL_APPS without affecting Recents
+        if (sDepthApplyMethod != null && sDepthMaxBlurField != null) {
+            XposedBridge.hookMethod(sDepthApplyMethod, new XC_MethodHook() {
+                private int savedMaxBlur = -1;
+                private boolean overridden = false;
+
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    sDepthControllerRef = new WeakReference<>(param.thisObject);
+                    overridden = false;
+                    try {
+                        int curMax = sDepthMaxBlurField.getInt(param.thisObject);
+                        if (sOrigMaxBlurRadius < 0 && curMax > 0) {
+                            sOrigMaxBlurRadius = curMax;
+                        }
+                        if (!sPrefEnabled || !isAllAppsBlurActive(param.thisObject)) return;
+
+                        Context ctx = getControllerContext(param.thisObject);
+                        float density = (ctx != null && ctx.getResources() != null)
+                                ? ctx.getResources().getDisplayMetrics().density
+                                : 3.0f;
+                        int desiredPx = Math.max(0, Math.round(GlassStyleConfig.sDrawerBlurDp * density));
+                        savedMaxBlur = (sOrigMaxBlurRadius > 0) ? sOrigMaxBlurRadius : curMax;
+                        sDepthMaxBlurField.setInt(param.thisObject, desiredPx);
+                        overridden = true;
+                    } catch (Throwable ignored) {}
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (overridden && savedMaxBlur >= 0) {
+                        try {
+                            sDepthMaxBlurField.setInt(param.thisObject, savedMaxBlur);
+                        } catch (Throwable ignored) {}
+                        overridden = false;
+                    }
+                }
+            });
+        }
+    }
+
+    private static void hookTransitionController(Class<?> transCtrlCls) {
+        final Field scrimF = findFieldSafe(transCtrlCls, "mScrimView");
+        final Field appsF = findFieldSafe(transCtrlCls, "mAppsView");
+        final Field launcherF = findFieldSafe(transCtrlCls, "mLauncher");
+
+        XposedBridge.hookAllMethods(transCtrlCls, "setupViews", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    if (scrimF != null) {
+                        Object sv = scrimF.get(param.thisObject);
+                        if (sv instanceof View) sScrimViewRef = new WeakReference<>((View) sv);
+                    }
+                    if (appsF != null) {
+                        Object av = appsF.get(param.thisObject);
+                        if (av instanceof View) sAppsViewRef = new WeakReference<>((View) av);
+                    }
+                    if (launcherF != null) {
+                        Object l = launcherF.get(param.thisObject);
+                        if (l != null) sLauncherRef = new WeakReference<>(l);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    private static void hookAppsContainer(Class<?> appsContainerCls) {
+        sHeaderPaintField = findFieldSafe(appsContainerCls, "mHeaderPaint");
+        sNavBarScrimPaintField = findFieldSafe(appsContainerCls, "mNavBarScrimPaint");
+
+        XC_MethodHook scrimPaintHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
+                softenContainerPaints((View) param.thisObject);
+            }
+        };
+        XposedBridge.hookAllMethods(appsContainerCls, "applyHeaderProtection", scrimPaintHook);
+        XposedBridge.hookAllMethods(appsContainerCls, "onFinishInflate", scrimPaintHook);
+        XposedBridge.hookAllMethods(appsContainerCls, "computeNavBarScrimHeight", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled) return;
+                param.setResult(0);
+            }
+        });
+    }
+
+    private static void softenContainerPaints(View container) {
+        if (container == null) return;
+        try {
+            if (sNavBarScrimPaintField != null) {
+                Object p = sNavBarScrimPaintField.get(container);
+                if (p instanceof Paint) {
+                    ((Paint) p).setAlpha(0);
+                }
+            }
+            if (sHeaderPaintField != null) {
+                Object p = sHeaderPaintField.get(container);
+                if (p instanceof Paint) {
+                    Paint hp = (Paint) p;
+                    int a = hp.getAlpha();
+                    boolean isDark = isDarkMode(container.getContext());
+                    int maxA = isDark ? 0x38 : 0x48;
+                    if (a > maxA) {
+                        hp.setAlpha(maxA);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void hookSearchContainer(Class<?> searchLayoutCls) {
+        sSearchRelativeLayoutField = findFieldSafe(searchLayoutCls, "searchRelativeLayout");
+
+        XC_MethodHook styleHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (param.thisObject instanceof View) {
+                    View layout = (View) param.thisObject;
+                    synchronized (sSearchLayouts) {
+                        sSearchLayouts.add(layout);
+                    }
+                    applySearchBarGlass(layout);
+                }
+            }
+        };
+
+        XposedBridge.hookAllMethods(searchLayoutCls, "onFinishInflate", styleHook);
+        XposedBridge.hookAllMethods(searchLayoutCls, "onAttachedToWindow", styleHook);
+        XposedBridge.hookAllMethods(searchLayoutCls, "updateSearchBg", styleHook);
+        XposedBridge.hookAllMethods(searchLayoutCls, "onSkinChanged", styleHook);
+        XposedBridge.hookAllMethods(searchLayoutCls, "onBauhausThemeChanged", styleHook);
+    }
+
+    private static void applySearchBarGlass(View layout) {
+        if (layout == null) return;
+        try {
+            View target = null;
+            if (sSearchRelativeLayoutField != null) {
+                Object obj = sSearchRelativeLayoutField.get(layout);
+                if (obj instanceof View) target = (View) obj;
+            }
+            if (target == null) return;
+
+            Drawable curBg = target.getBackground();
+            if (!(curBg instanceof DrawerSearchGlassDrawable)) {
+                if (curBg != null) {
+                    target.setTag(TAG_ORIG_SEARCH_BG, curBg);
+                }
+            }
+
+            if (!sPrefEnabled) {
+                Object origObj = target.getTag(TAG_ORIG_SEARCH_BG);
+                if (origObj instanceof Drawable && target.getBackground() instanceof DrawerSearchGlassDrawable) {
+                    target.setBackground((Drawable) origObj);
+                    target.invalidate();
+                }
+                return;
+            }
+
+            Context ctx = target.getContext();
+            boolean isDark = isDarkMode(ctx);
+            float density = (ctx != null && ctx.getResources() != null)
+                    ? ctx.getResources().getDisplayMetrics().density
+                    : 3.0f;
+
+            DrawerSearchGlassDrawable bg = (curBg instanceof DrawerSearchGlassDrawable)
+                    ? (DrawerSearchGlassDrawable) curBg
+                    : new DrawerSearchGlassDrawable();
+
+            bg.setCornerRadius(999f);
+            bg.setColor(computeSearchPillColor(ctx, isDark));
+
+            int strokeW = GlassStyleConfig.sDrawerBorder
+                    ? Math.max(2, Math.round(1.0f * density))
+                    : 0;
+            int strokeColor = isDark ? 0x44FFFFFF : 0x24000000;
+            bg.setStroke(strokeW, strokeColor);
+
+            GlassStyleConfig.disableForceDark(target);
+            if (target.getBackground() != bg) {
+                target.setBackground(bg);
+            }
+            target.invalidate();
+        } catch (Throwable ignored) {}
+    }
+
+    private static int computeDrawerScrimColor(Context ctx, boolean isDark) {
+        // 50% opacity slider -> stock-balanced translucent frosted glass; 0% -> clear; 100% -> dense
+        int baseTint = isDark ? 0x8A121216 : 0x96F2F3F7;
+        return GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sDrawerOpacity);
+    }
+
+    private static int computeSearchPillColor(Context ctx, boolean isDark) {
+        // Elevated glass pill slightly brighter than the drawer scrim for crisp separation
+        if (BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)) {
+            int base = isDark ? 0x48323640 : 0x72FFFFFF;
+            return GlassStyleConfig.adjustTintColor(ctx, base, isDark, GlassStyleConfig.sDrawerOpacity);
+        }
+        int base = isDark ? 0x28FFFFFF : 0x6EFFFFFF;
+        int p = Math.max(0, Math.min(100, GlassStyleConfig.sDrawerOpacity));
+        float scale = 0.65f + (p / 100.0f) * 0.70f;
+        int a = Math.max(0x18, Math.min(0xCC, Math.round(Color.alpha(base) * scale)));
+        return Color.argb(a, Color.red(base), Color.green(base), Color.blue(base));
+    }
+
+    private static boolean isDarkMode(Context ctx) {
+        if (ctx == null || ctx.getResources() == null) return true;
+        return (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private static Context getControllerContext(Object controller) {
+        if (controller == null || sDepthContainerField == null) return null;
+        try {
+            Object obj = sDepthContainerField.get(controller);
+            return (obj instanceof Context) ? (Context) obj : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Returns true when Launcher is currently in, transitioning to, or settled in ALL_APPS
+     * (and NOT in OVERVIEW / Recents).
+     */
+    private static boolean isAllAppsBlurActive(Object controller) {
+        if (controller == null || sStateAllApps == null || sDepthContainerField == null || sGetStateManager == null) {
+            return false;
+        }
+        try {
+            Object container = sDepthContainerField.get(controller);
+            if (container == null) return false;
+            Object sm = sGetStateManager.invoke(container);
+            if (sm == null) return false;
+            Object cur = (sGetState != null) ? sGetState.invoke(sm) : null;
+            Object target = (sGetTargetState != null) ? sGetTargetState.invoke(sm) : null;
+            Object stable = (sGetStableState != null) ? sGetStableState.invoke(sm) : null;
+            if (sStateOverview != null && (cur == sStateOverview || target == sStateOverview)) {
+                return false;
+            }
+            return cur == sStateAllApps || target == sStateAllApps || stable == sStateAllApps;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isLauncherCurrentlyInAllApps() {
+        Object launcher = sLauncherRef.get();
+        if (launcher == null || sStateAllApps == null || sGetStateManager == null || sGetState == null) {
+            return false;
+        }
+        try {
+            Object sm = sGetStateManager.invoke(launcher);
+            if (sm == null) return false;
+            return sGetState.invoke(sm) == sStateAllApps;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void refreshLive() {
+        // 1. Refresh all search bar pills (applies new glass style or restores stock drawable)
+        try {
+            synchronized (sSearchLayouts) {
+                for (View v : sSearchLayouts) {
+                    if (v != null) applySearchBarGlass(v);
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        // 2. Refresh ScrimView immediately if currently in AllApps
+        try {
+            View scrim = sScrimViewRef.get();
+            if (scrim != null && isLauncherCurrentlyInAllApps()) {
+                Context ctx = scrim.getContext();
+                boolean isDark = isDarkMode(ctx);
+                int color;
+                if (sPrefEnabled) {
+                    color = computeDrawerScrimColor(ctx, isDark);
+                } else {
+                    color = isDark
+                            ? (sStockDarkCaptured ? sStockScrimColorDark : 0xFF141416)
+                            : (sStockLightCaptured ? sStockScrimColorLight : 0xFFF4F4F6);
+                }
+                if (sScrimSetColorsMethod != null && sScrimColorsCtor != null) {
+                    int fg = isDark ? sStockScrimFgDark : sStockScrimFgLight;
+                    sScrimSetColorsMethod.invoke(scrim, sScrimColorsCtor.newInstance(color, fg));
+                } else if (sScrimSetBgColorMethod != null) {
+                    sScrimSetBgColorMethod.invoke(scrim, color);
+                }
+                scrim.invalidate();
+            }
+        } catch (Throwable ignored) {}
+
+        // 3. Refresh AppsContainer paints
+        try {
+            View appsView = sAppsViewRef.get();
+            if (appsView != null) {
+                if (sPrefEnabled) {
+                    softenContainerPaints(appsView);
+                }
+                appsView.invalidate();
+            }
+        } catch (Throwable ignored) {}
+
+        // 4. Re-apply SurfaceFlinger backdrop blur immediately
+        try {
+            Object dc = sDepthControllerRef.get();
+            if (dc != null && sDepthApplyMethod != null) {
+                sDepthApplyMethod.invoke(dc);
+            }
+        } catch (Throwable ignored) {}
+    }
+}

@@ -9,12 +9,12 @@ Xposed/LSPosed-модуль визуальных/анимационных улу
 - Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (0.67 MiB, R8).
 - Завершены и проверены на устройстве (`00019156O000893`) 4 этапа аудита: безопасность/live-синк, 18/18 SystemUI-хуков, R8, `HookUtils.java`.
 - Нет сброса настроек под `VectorLegacyBridge`: `XSharedPreferences` → `PrefsProvider` (`directBootAware`) → DE-кэш.
-- **Glass Customizer (7 зон):** блюр, плотность, оттенок (Nothing / Material You) и окантовка стекла (тумблер на каждую зону, 10 языков, сброс, бэкап).
+- **Glass Customizer (8 зон):** блюр, плотность, оттенок (Nothing / Material You) и окантовка стекла (тумблер на каждую зону, 10 языков, сброс, бэкап), включая **меню приложений (App Drawer)** — живой SurfaceFlinger-блюр (`BaseDepthControllerImpl` + `AllAppsState` `ScrimColors`), полупрозрачный scrim и стеклянная строка поиска (`NTAppsSearchContainerLayout`) с отдельным тумблером (`app_drawer_blur`), при выключении возвращающим 100% сток.
 - Окантовка и Material You работают везде: виджеты (`CardClassLoader` + `WeakHashMap`), иконки/папки, экран блокировки, `RemoteInputView`, кнопки скриншота, live-громкость.
 - **Оптимизирована анимация wake/sleep на локскрине:** для `notification_stack_scroller` анимируется только `translationY` (без борьбы с `NotificationWakeUpCoordinator` за `alpha`), `handleWakingUp` делает мягкий refresh блюра без сноса `FrostedBackdropDrawable`, убран `LAYER_TYPE_HARDWARE`, закэшированы `doze_always_on` (`ContentObserver`) и view ID, старт wake с дедупликацией по `dispatchScreenTurningOn`/`dispatchStartedWakingUp`, сброс по `ScreenLifecycle.dispatchScreenTurnedOff`, защита от wake-and-unlock (30 мс задержка, 340 мс wake / 180 мс sleep).
 
 ## Следующие шаги
-- Установить обновлённый `bin/NothingLayer.apk` на устройство и проверить плавность wake/sleep на экране блокировки.
+- Проверить визуально на устройстве (`00019156O000893`) меню приложений (блюр, плотность, оттенок, окантовка строки поиска, возврат к стоку при выключении тумблера) и плавность wake/sleep на экране блокировки.
 - При желании — подготовить релиз (поднять `versionCode`/`versionName`, обновить README/changelog).
 
 ## Грабли

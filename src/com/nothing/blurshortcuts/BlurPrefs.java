@@ -49,6 +49,7 @@ public final class BlurPrefs {
     public static final String KEY_RECENTS_MENU = "recents_menu";
     public static final String KEY_RECENTS_CLEAR_ALL = "recents_clear_all";
     public static final String KEY_RECENTS_NO_MENU_DIM = "recents_no_menu_dim";
+    public static final String KEY_APP_DRAWER_BLUR = "app_drawer_blur";
 
     // Home Screen & Folder Icons Blur (Nothing Launcher)
     public static final String KEY_ICONS_WORKSPACE_BLUR = "icons_workspace_blur";
@@ -109,6 +110,8 @@ public final class BlurPrefs {
     public static final String KEY_GLASS_POWER_OPACITY = "glass_power_opacity";
     public static final String KEY_GLASS_OVERLAY_BLUR = "glass_overlay_blur";
     public static final String KEY_GLASS_OVERLAY_OPACITY = "glass_overlay_opacity";
+    public static final String KEY_GLASS_DRAWER_BLUR = "glass_drawer_blur";
+    public static final String KEY_GLASS_DRAWER_OPACITY = "glass_drawer_opacity";
 
     public static final String KEY_GLASS_HUN_BORDER = "glass_hun_border";
     public static final String KEY_GLASS_VOL_BORDER = "glass_vol_border";
@@ -117,6 +120,7 @@ public final class BlurPrefs {
     public static final String KEY_GLASS_TOAST_BORDER = "glass_toast_border";
     public static final String KEY_GLASS_POWER_BORDER = "glass_power_border";
     public static final String KEY_GLASS_OVERLAY_BORDER = "glass_overlay_border";
+    public static final String KEY_GLASS_DRAWER_BORDER = "glass_drawer_border";
 
     public static final int DEFAULT_GLASS_HUN_BLUR = 32;      // 0..64 dp
     public static final int DEFAULT_GLASS_VOL_BLUR = 28;      // 0..64 dp
@@ -125,6 +129,7 @@ public final class BlurPrefs {
     public static final int DEFAULT_GLASS_TOAST_BLUR = 28;    // 0..64 dp
     public static final int DEFAULT_GLASS_POWER_BLUR = 28;    // 0..64 dp
     public static final int DEFAULT_GLASS_OVERLAY_BLUR = 28;  // 0..64 dp
+    public static final int DEFAULT_GLASS_DRAWER_BLUR = 32;   // 0..64 dp
     public static final int DEFAULT_GLASS_OPACITY = 50;       // 0..100% (50 = stock)
     public static final boolean DEFAULT_GLASS_BORDER = true;
 
@@ -165,6 +170,7 @@ public final class BlurPrefs {
             KEY_RECENTS_MENU,
             KEY_RECENTS_CLEAR_ALL,
             KEY_RECENTS_NO_MENU_DIM,
+            KEY_APP_DRAWER_BLUR,
             KEY_ICONS_WORKSPACE_BLUR,
             KEY_ICONS_FOLDER_BLUR,
             KEY_ICONS_DRAG_BLUR,
