@@ -2638,7 +2638,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 ((Drawable) bdObj).setAlpha(0);
                                 ((Drawable) bdObj).setVisible(false, false);
                             }
-                        } else if (Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) {
+                        } else if (!LockscreenAnimHooks.isWakeSleepAnimActive()
+                                && Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) {
                             cleanupBlur(bgView);
                         }
                         param.setResult(null);
