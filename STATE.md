@@ -22,7 +22,7 @@ Xposed/LSPosed-модуль визуальных и анимационных у�
   - Добавлен read-only `PrefsProvider` (`directBootAware="true"`, `content://com.nothing.blurshortcuts.prefs`).
   - В `XposedInit.java` внедрена 3-уровневая загрузка `loadPrefsSmart()`: `XSharedPreferences` → `PrefsProvider` → device-protected локальный кэш (`nothing_layer_prefs_cache`) + подписка на `ACTION_USER_UNLOCKED`. Проверено по ADB: все 66 пользовательских настроек (`tint=material, hunBlur=20`) загружаются мгновенно при старте.
 - Добавлена настраиваемая окантовка стекла (specular border) для всех 7 зон Glass Customizer:
-  - Добавлена окантовка для `FrostedBackdropDrawable` (виджеты, иконки/папки рабочего стола, ярлыки экрана блокировки) и уведомлений экрана блокировки.
+  - Добавлена окантовка для `FrostedBackdropDrawable` (виджеты, иконки/папки рабочего стола, ярлыки экрана блокировки) и уведомлений экрана блокировки, включая динамический хук `CardClassLoader` системных виджетов (`NothingSoundRecorder`, `weather`, `hearthstone`, `SystemUI`, `smartcenter`) через `LauncherCardWidgetHostView`.
   - Добавлен отдельный переключатель «Окантовка стекла» в каждую из 7 карточек Glass Customizer с live-синхронизацией, сбросом, бэкапом и переводом на 10 языков.
 - Сборка `./build.sh` → `bin/NothingLayer.apk` (0.66 MiB, R8); `build_env/` в `.gitignore`.
 

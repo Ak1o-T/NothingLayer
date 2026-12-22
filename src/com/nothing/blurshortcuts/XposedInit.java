@@ -5061,9 +5061,15 @@ public class XposedInit implements IXposedHookLoadPackage {
             Collections.synchronizedMap(new WeakHashMap<Drawable, Float>());
     private static final java.util.Map<Drawable, HunBorderCache> sFrostedBorderCaches =
             Collections.synchronizedMap(new WeakHashMap<Drawable, HunBorderCache>());
+    private static final java.util.Set<Class<?>> sHookedFrostedDrawableClasses =
+            Collections.synchronizedSet(new java.util.HashSet<Class<?>>());
+    private static final java.util.Set<Class<?>> sHookedFrostedConfigClasses =
+            Collections.synchronizedSet(new java.util.HashSet<Class<?>>());
+    private static final java.util.Set<ClassLoader> sInspectedWidgetClassLoaders =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<ClassLoader, Boolean>()));
+    private static final java.util.Map<Class<?>, Field> sFrostedClipRadiusFields =
+            new java.util.concurrent.ConcurrentHashMap<Class<?>, Field>();
     private static final RectF sFrostedBorderRectF = new RectF();
-    private static volatile Field sFrostedClipRadiusField;
-    private static volatile boolean sFrostedClipRadiusFieldChecked = false;
 
     private static void drawFrostedSpecularBorder(
             Canvas canvas, Drawable keyDrawable,
@@ -5132,17 +5138,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static synchronized void hookFrostedWidgets(ClassLoader cl) {
         if (sFrostedWidgetsHooked || cl == null) return;
         sFrostedWidgetsHooked = true;
-        try {
-            Class<?> cfgCls = cl.loadClass("com.nothing.commBase.frosted.contract.FrostedBackdropConfig");
-            XposedBridge.hookAllMethods(cfgCls, "getBlurRadius", new XC_MethodHook() {
-                @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    if (GlassStyleConfig.isCustomWidgetBlur()) {
-                        param.setResult((float) GlassStyleConfig.sWidgetBlurRadius);
-                    }
-                }
-            });
-        } catch (Throwable ignored) {}
 
         try {
             Class<?> provCls = cl.loadClass("com.nothing.cardhost.frosted.FrostedBackdropProvider");
@@ -5166,8 +5161,80 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
         } catch (Throwable ignored) {}
 
+        hookFrostedBackdropDrawableClass(cl);
+
+        // Hook LauncherCardWidgetHostView / FrostedCardWidgetHostView so each system widget's
+        // own ClassLoader (com.nothing.weather, com.nothing.hearthstone, etc.) gets hooked too
+        String[] hostClasses = new String[]{
+                "com.nothing.launcher.card.LauncherCardWidgetHostView",
+                "com.nothing.cardhost.FrostedCardWidgetHostView"
+        };
+        XC_MethodHook widgetChildHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (param.args != null && param.args.length > 0 && param.args[0] instanceof View) {
+                    inspectFrostedWidgetTree((View) param.args[0], 0);
+                } else if (param.thisObject instanceof View) {
+                    inspectFrostedWidgetTree((View) param.thisObject, 0);
+                }
+            }
+        };
+        for (String hostName : hostClasses) {
+            try {
+                Class<?> hostCls = cl.loadClass(hostName);
+                XposedBridge.hookAllMethods(hostCls, "onViewAdded", widgetChildHook);
+                XposedBridge.hookAllMethods(hostCls, "onAttachedToWindow", widgetChildHook);
+                XposedBridge.hookAllMethods(hostCls, "updateAppWidget", widgetChildHook);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void inspectFrostedWidgetTree(View v, int depth) {
+        if (v == null || depth > 4) return;
+        ClassLoader vcl = v.getClass().getClassLoader();
+        if (vcl != null && vcl != View.class.getClassLoader()) {
+            if (sInspectedWidgetClassLoaders.add(vcl)) {
+                hookFrostedBackdropDrawableClass(vcl);
+            }
+        }
+        Drawable bg = v.getBackground();
+        if (bg != null) {
+            ClassLoader bcl = bg.getClass().getClassLoader();
+            if (bcl != null && bcl != Drawable.class.getClassLoader()) {
+                if (sInspectedWidgetClassLoaders.add(bcl)) {
+                    hookFrostedBackdropDrawableClass(bcl);
+                }
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            int n = Math.min(vg.getChildCount(), 12);
+            for (int i = 0; i < n; i++) {
+                inspectFrostedWidgetTree(vg.getChildAt(i), depth + 1);
+            }
+        }
+    }
+
+    private static void hookFrostedBackdropDrawableClass(ClassLoader cl) {
+        if (cl == null) return;
+        try {
+            Class<?> cfgCls = cl.loadClass("com.nothing.commBase.frosted.contract.FrostedBackdropConfig");
+            if (sHookedFrostedConfigClasses.add(cfgCls)) {
+                XposedBridge.hookAllMethods(cfgCls, "getBlurRadius", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (GlassStyleConfig.isCustomWidgetBlur()) {
+                            param.setResult((float) GlassStyleConfig.sWidgetBlurRadius);
+                        }
+                    }
+                });
+            }
+        } catch (Throwable ignored) {}
+
         try {
             Class<?> drwCls = cl.loadClass("com.nothing.commBase.frosted.stdview.FrostedBackdropDrawable");
+            if (!sHookedFrostedDrawableClasses.add(drwCls)) return;
+
             // Hook buildColorFilter(FrostedBackdropConfig, int tintColor) — controls actual blurred glass tint & density!
             XposedBridge.hookAllMethods(drwCls, "buildColorFilter", new XC_MethodHook() {
                 @Override
@@ -5230,10 +5297,11 @@ public class XposedInit implements IXposedHookLoadPackage {
             XposedBridge.hookAllMethods(drwCls, "draw", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    if (!GlassStyleConfig.sWidgetBorder) return;
                     if (!(param.thisObject instanceof Drawable)) return;
-                    if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Canvas)) return;
                     Drawable d = (Drawable) param.thisObject;
+                    sAllFrostedDrawables.add(d);
+                    if (!GlassStyleConfig.sWidgetBorder) return;
+                    if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Canvas)) return;
                     if (sCustomBorderFrostedDrawables.contains(d)) return;
                     Canvas canvas = (Canvas) param.args[0];
                     Rect b = d.getBounds();
@@ -5252,13 +5320,15 @@ public class XposedInit implements IXposedHookLoadPackage {
                     if (tracked != null && tracked >= 0f) {
                         cornerR = tracked;
                     } else {
-                        if (!sFrostedClipRadiusFieldChecked) {
-                            sFrostedClipRadiusFieldChecked = true;
-                            sFrostedClipRadiusField = HookUtils.findFieldSafe(d.getClass(), "clipRadius");
+                        Class<?> cls = d.getClass();
+                        Field f = sFrostedClipRadiusFields.get(cls);
+                        if (f == null && !sFrostedClipRadiusFields.containsKey(cls)) {
+                            f = HookUtils.findFieldSafe(cls, "clipRadius");
+                            if (f != null) sFrostedClipRadiusFields.put(cls, f);
                         }
-                        if (sFrostedClipRadiusField != null) {
+                        if (f != null) {
                             try {
-                                Object val = sFrostedClipRadiusField.get(d);
+                                Object val = f.get(d);
                                 if (val instanceof Number) cornerR = ((Number) val).floatValue();
                             } catch (Throwable ignored) {}
                         }
@@ -5271,6 +5341,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     drawFrostedSpecularBorder(canvas, d, b.left, b.top, b.right, b.bottom, cornerR, alpha255, ctx);
                 }
             });
+            Log.i(TAG, "Hooked FrostedBackdropDrawable in ClassLoader: " + cl);
         } catch (Throwable ignored) {}
     }
 
