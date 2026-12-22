@@ -113,9 +113,11 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static void syncNotificationAlpha(float alpha) {
         if (sStatusBarState == 1 && sNsslView != null) {
-            float current = sNsslView.getAlpha();
-            if (Math.abs(current - alpha) > 0.005f) {
-                sNsslView.setAlpha(alpha);
+            if (!LockscreenAnimHooks.isWakeSleepAnimActive()) {
+                float current = sNsslView.getAlpha();
+                if (Math.abs(current - alpha) > 0.005f) {
+                    sNsslView.setAlpha(alpha);
+                }
             }
             if (alpha < 0.03f) {
                 if (!sNotificationBlursCleared) {
@@ -4852,7 +4854,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
             if (sScreenAwake && !sBouncerShowing && sStatusBarState == 1) {
                 sKeyguardAlpha = 1.0f;
-                if (sNsslView != null) {
+                if (sNsslView != null && !LockscreenAnimHooks.isWakeSleepAnimActive()) {
                     sNsslView.setAlpha(1.0f);
                 }
                 refreshLockscreenFrostedDrawables(false);
@@ -4865,10 +4867,10 @@ public class XposedInit implements IXposedHookLoadPackage {
         public void run() {
             if (sScreenAwake && !sBouncerShowing && !sBouncerFullyShown && sStatusBarState == 1) {
                 sKeyguardAlpha = 1.0f;
-                if (sNsslView != null) {
+                if (sNsslView != null && !LockscreenAnimHooks.isWakeSleepAnimActive()) {
                     sNsslView.setAlpha(1.0f);
                 }
-                refreshLockscreenFrostedDrawables(true);
+                refreshLockscreenFrostedDrawables(false);
             }
         }
     };
@@ -4903,7 +4905,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         sBouncerFullyShown = false;
         sKeyguardAlpha = 1.0f;
-        if (sNsslView != null) {
+        if (sNsslView != null && !LockscreenAnimHooks.isWakeSleepAnimActive()) {
             sNsslView.setAlpha(1.0f);
         }
 
@@ -4930,7 +4932,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             h.removeCallbacks(sWakeInvalidateRunnable);
             h.removeCallbacks(sWakeInvalidateLateRunnable);
             h.postDelayed(sWakeInvalidateRunnable, 120);
-            h.postDelayed(sWakeInvalidateLateRunnable, 320);
+            h.postDelayed(sWakeInvalidateLateRunnable, 420);
         }
     }
 

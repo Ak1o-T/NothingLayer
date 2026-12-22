@@ -6,13 +6,15 @@
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (0.66 MiB, R8).
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (0.67 MiB, R8).
 - Завершены и проверены на устройстве (`00019156O000893`) 4 этапа аудита: безопасность/live-синк, 18/18 SystemUI-хуков, R8, `HookUtils.java`.
 - Нет сброса настроек под `VectorLegacyBridge`: `XSharedPreferences` → `PrefsProvider` (`directBootAware`) → DE-кэш.
 - **Glass Customizer (7 зон):** блюр, плотность, оттенок (Nothing / Material You) и окантовка стекла (тумблер на каждую зону, 10 языков, сброс, бэкап).
 - Окантовка и Material You работают везде: виджеты (`CardClassLoader` + `WeakHashMap`), иконки/папки, экран блокировки, `RemoteInputView`, кнопки скриншота, live-громкость.
+- **Оптимизирована анимация wake/sleep на локскрине:** убран конфликт `sNsslView.setAlpha` и пересоздания `FrostedBackdropDrawable` во время анимации, убран тяжёлый `LAYER_TYPE_HARDWARE` с полноэкранных контейнеров с блюром, закэшированы `doze_always_on` (`ContentObserver`) и view ID, сброс привязан к `ScreenLifecycle.dispatchScreenTurnedOff`, добавлена защита от wake-and-unlock и подтюнены 120 Гц тайминги (30 мс задержка, 340 мс wake / 180 мс sleep).
 
 ## Следующие шаги
+- Установить обновлённый `bin/NothingLayer.apk` на устройство и проверить плавность wake/sleep на экране блокировки.
 - При желании — подготовить релиз (поднять `versionCode`/`versionName`, обновить README/changelog).
 
 ## Грабли

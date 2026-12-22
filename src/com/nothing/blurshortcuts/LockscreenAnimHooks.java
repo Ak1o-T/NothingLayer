@@ -4,7 +4,9 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.database.ContentObserver;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Matrix;
@@ -343,7 +345,15 @@ public final class LockscreenAnimHooks {
                         XposedBridge.hookMethod(m, new XC_MethodHook() {
                             @Override
                             protected void beforeHookedMethod(MethodHookParam param) {
-                                if (sPrefUnlockZoom) sUnlockAt = SystemClock.uptimeMillis();
+                                sUnlockAt = SystemClock.uptimeMillis();
+                                if (sWakeSleepAnimActive) {
+                                    postToMain(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            resetWakeSleepAnim();
+                                        }
+                                    });
+                                }
                             }
                         });
                     } else if ("handleShow".equals(m.getName()) && m.getParameterTypes().length == 1) {
@@ -594,29 +604,94 @@ public final class LockscreenAnimHooks {
     // =========================================================================
     // 3. Better Wake / Sleep Animations (smooth lockscreen-content rise & fade, never moving StatusBar/Scrim)
     // =========================================================================
-    private static final long WAKE_DURATION_MS = 420L;
-    private static final long WAKE_OLED_DELAY_MS = 55L;
-    private static final long SLEEP_DURATION_MS = 220L;
+    private static final long WAKE_DURATION_MS = 340L;
+    private static final long WAKE_OLED_DELAY_MS = 30L;
+    private static final long SLEEP_DURATION_MS = 180L;
+    private static final long WAKE_UNLOCK_GUARD_MS = 800L;
     private static volatile Object sShadeWindowController = null;
     private static ValueAnimator sWakeSleepAnim = null;
+    private static volatile boolean sWakeSleepAnimActive = false;
     private static final List<View> sAnimatedTargets = new java.util.ArrayList<>();
+    private static final Handler sMainHandler = new Handler(Looper.getMainLooper());
+
+    private static volatile boolean sAodEnabled = false;
+    private static volatile boolean sAodObserverRegistered = false;
+    private static boolean sIdsResolved = false;
+    private static int sIdKeyguardRoot = 0;
+    private static int sIdNotificationStack = 0;
+    private static final int[] sFallbackIds = new int[5];
+
+    public static boolean isWakeSleepAnimActive() {
+        return sWakeSleepAnimActive;
+    }
+
+    private static void postToMain(Runnable r) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            r.run();
+        } else {
+            sMainHandler.post(r);
+        }
+    }
+
+    private static void ensureAodObserver(Context ctx) {
+        if (sAodObserverRegistered || ctx == null) return;
+        synchronized (LockscreenAnimHooks.class) {
+            if (sAodObserverRegistered) return;
+            try {
+                final ContentResolver cr = ctx.getApplicationContext() != null
+                        ? ctx.getApplicationContext().getContentResolver()
+                        : ctx.getContentResolver();
+                if (cr == null) return;
+                sAodEnabled = Settings.Secure.getInt(cr, "doze_always_on", 0) == 1;
+                cr.registerContentObserver(
+                        Settings.Secure.getUriFor("doze_always_on"),
+                        false,
+                        new ContentObserver(sMainHandler) {
+                            @Override
+                            public void onChange(boolean selfChange) {
+                                try {
+                                    sAodEnabled = Settings.Secure.getInt(cr, "doze_always_on", 0) == 1;
+                                } catch (Throwable ignored) {}
+                            }
+                        });
+                sAodObserverRegistered = true;
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void resolveLockscreenIds(Context ctx) {
+        if (sIdsResolved || ctx == null) return;
+        String pkg = ctx.getPackageName();
+        android.content.res.Resources res = ctx.getResources();
+        sIdKeyguardRoot = res.getIdentifier("keyguard_root_view", "id", pkg);
+        sIdNotificationStack = res.getIdentifier("notification_stack_scroller", "id", pkg);
+        String[] fallbackNames = {
+                "keyguard_status_view",
+                "notification_stack_scroller",
+                "keyguard_indication_area",
+                "start_button",
+                "end_button"
+        };
+        for (int i = 0; i < fallbackNames.length; i++) {
+            sFallbackIds[i] = res.getIdentifier(fallbackNames[i], "id", pkg);
+        }
+        sIdsResolved = true;
+    }
 
     private static List<View> collectLockscreenContentViews(ViewGroup root) {
         List<View> out = new java.util.ArrayList<>(4);
         if (root == null) return out;
         Context ctx = root.getContext();
         if (ctx == null) return out;
-        String pkg = ctx.getPackageName();
+        resolveLockscreenIds(ctx);
 
         // Android 15-17 modern lockscreen container (excludes LightRevealScrim and StatusBar)
-        int kgRootId = ctx.getResources().getIdentifier("keyguard_root_view", "id", pkg);
-        if (kgRootId != 0) {
-            View kgRoot = root.findViewById(kgRootId);
+        if (sIdKeyguardRoot != 0) {
+            View kgRoot = root.findViewById(sIdKeyguardRoot);
             if (kgRoot != null && kgRoot.isShown()) {
                 out.add(kgRoot);
-                int stackId = ctx.getResources().getIdentifier("notification_stack_scroller", "id", pkg);
-                if (stackId != 0) {
-                    View stack = root.findViewById(stackId);
+                if (sIdNotificationStack != 0) {
+                    View stack = root.findViewById(sIdNotificationStack);
                     if (stack != null && stack.isShown() && !isDescendantOf(stack, kgRoot)) {
                         out.add(stack);
                     }
@@ -626,15 +701,7 @@ public final class LockscreenAnimHooks {
         }
 
         // Fallback: individual lockscreen content containers
-        String[] fallbackIds = {
-                "keyguard_status_view",
-                "notification_stack_scroller",
-                "keyguard_indication_area",
-                "start_button",
-                "end_button"
-        };
-        for (String name : fallbackIds) {
-            int id = ctx.getResources().getIdentifier(name, "id", pkg);
+        for (int id : sFallbackIds) {
             if (id != 0) {
                 View v = root.findViewById(id);
                 if (v != null && v.isShown()) out.add(v);
@@ -653,6 +720,7 @@ public final class LockscreenAnimHooks {
     }
 
     private static void resetWakeSleepAnim() {
+        sWakeSleepAnimActive = false;
         if (sWakeSleepAnim != null) {
             ValueAnimator a = sWakeSleepAnim;
             sWakeSleepAnim = null;
@@ -663,7 +731,6 @@ public final class LockscreenAnimHooks {
             try {
                 v.setTranslationY(0f);
                 v.setAlpha(1f);
-                v.setLayerType(View.LAYER_TYPE_NONE, null);
             } catch (Throwable ignored) {}
         }
         sAnimatedTargets.clear();
@@ -674,6 +741,8 @@ public final class LockscreenAnimHooks {
             Class<?> shadeCls = findClassSafe("com.android.systemui.shade.NotificationShadeWindowControllerImpl", cl);
             Class<?> wakeCls = findClassSafe("com.android.systemui.keyguard.WakefulnessLifecycle", cl);
             if (shadeCls == null || wakeCls == null) return;
+
+            ensureAodObserver(XposedInit.sAppContext);
 
             final Field rootViewField = findFieldSafe(shadeCls, "mWindowRootView");
             for (Method m : shadeCls.getDeclaredMethods()) {
@@ -687,8 +756,8 @@ public final class LockscreenAnimHooks {
                 }
             }
 
-            final TimeInterpolator wakeInterp = new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
-            final TimeInterpolator sleepInterp = new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f);
+            final TimeInterpolator wakeInterp = new android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f);
+            final TimeInterpolator sleepInterp = new android.view.animation.PathInterpolator(0.3f, 0f, 1f, 1f);
 
             Method goingToSleep = findMethodSafe(wakeCls, "dispatchStartedGoingToSleep", int.class);
             if (goingToSleep != null) {
@@ -696,74 +765,99 @@ public final class LockscreenAnimHooks {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
                         if (!sPrefWakeAnim || rootViewField == null) return;
-                        try {
-                            Context ctx = XposedInit.sAppContext;
-                            if (ctx != null && Settings.Secure.getInt(ctx.getContentResolver(), "doze_always_on", 0) == 1) {
-                                return; // Keep AOD transition untouched when AOD is active
-                            }
-                            Object ctrl = sShadeWindowController;
-                            if (ctrl == null) return;
-                            Object rootObj = rootViewField.get(ctrl);
-                            if (!(rootObj instanceof ViewGroup)) return;
-                            ViewGroup root = (ViewGroup) rootObj;
-                            if (!root.isShown()) return;
+                        postToMain(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    Object ctrl = sShadeWindowController;
+                                    if (ctrl == null) return;
+                                    Object rootObj = rootViewField.get(ctrl);
+                                    if (!(rootObj instanceof ViewGroup)) return;
+                                    ViewGroup root = (ViewGroup) rootObj;
+                                    ensureAodObserver(root.getContext());
+                                    if (sAodEnabled || !root.isShown()) return;
 
-                            resetWakeSleepAnim();
-                            final List<View> targets = collectLockscreenContentViews(root);
-                            if (targets.isEmpty()) return;
-                            sAnimatedTargets.addAll(targets);
+                                    resetWakeSleepAnim();
+                                    final List<View> targets = collectLockscreenContentViews(root);
+                                    if (targets.isEmpty()) return;
+                                    sAnimatedTargets.addAll(targets);
+                                    sWakeSleepAnimActive = true;
 
-                            final float driftPx = 6f * root.getResources().getDisplayMetrics().density;
-                            for (int i = 0; i < targets.size(); i++) {
-                                targets.get(i).setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                            }
-
-                            ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f).setDuration(SLEEP_DURATION_MS);
-                            anim.setInterpolator(sleepInterp);
-                            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                                @Override
-                                public void onAnimationUpdate(ValueAnimator a) {
-                                    float f = (Float) a.getAnimatedValue();
-                                    float alpha = 1f - f;
-                                    float ty = driftPx * f;
-                                    for (int i = 0; i < targets.size(); i++) {
-                                        View v = targets.get(i);
-                                        v.setAlpha(alpha);
-                                        v.setTranslationY(ty);
-                                    }
-                                }
-                            });
-                            anim.addListener(new AnimatorListenerAdapter() {
-                                @Override
-                                public void onAnimationEnd(Animator animation) {
-                                    if (sWakeSleepAnim == animation) {
-                                        sWakeSleepAnim = null;
-                                        // Keep alpha=0f until display finishes turning off (dispatchFinishedGoingToSleep / wakingUp)
-                                        for (int i = 0; i < targets.size(); i++) {
-                                            try {
+                                    final float driftPx = 6f * root.getResources().getDisplayMetrics().density;
+                                    ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f).setDuration(SLEEP_DURATION_MS);
+                                    anim.setInterpolator(sleepInterp);
+                                    anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                                        @Override
+                                        public void onAnimationUpdate(ValueAnimator a) {
+                                            float f = (Float) a.getAnimatedValue();
+                                            float alpha = 1f - f;
+                                            float ty = driftPx * f;
+                                            for (int i = 0; i < targets.size(); i++) {
                                                 View v = targets.get(i);
-                                                v.setAlpha(0f);
-                                                v.setLayerType(View.LAYER_TYPE_NONE, null);
-                                            } catch (Throwable ignored) {}
+                                                v.setAlpha(alpha);
+                                                v.setTranslationY(ty);
+                                            }
                                         }
-                                    }
-                                }
-                            });
-                            sWakeSleepAnim = anim;
-                            anim.start();
-                        } catch (Throwable ignored) {}
+                                    });
+                                    anim.addListener(new AnimatorListenerAdapter() {
+                                        @Override
+                                        public void onAnimationEnd(Animator animation) {
+                                            if (sWakeSleepAnim == animation) {
+                                                sWakeSleepAnim = null;
+                                                sWakeSleepAnimActive = false;
+                                                // Keep alpha=0f until display is physically off (ScreenLifecycle.dispatchScreenTurnedOff)
+                                                for (int i = 0; i < targets.size(); i++) {
+                                                    try {
+                                                        targets.get(i).setAlpha(0f);
+                                                    } catch (Throwable ignored) {}
+                                                }
+                                            }
+                                        }
+                                    });
+                                    sWakeSleepAnim = anim;
+                                    anim.start();
+                                } catch (Throwable ignored) {}
+                            }
+                        });
                     }
                 });
             }
 
-            Method finishedGoingToSleep = findMethodSafe(wakeCls, "dispatchFinishedGoingToSleep");
-            if (finishedGoingToSleep != null) {
-                XposedBridge.hookMethod(finishedGoingToSleep, new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        resetWakeSleepAnim();
-                    }
-                });
+            // Reset alpha/translation only after the display is physically off to prevent 1-frame flash-back
+            boolean hookedScreenOff = false;
+            Class<?> screenCls = findClassSafe("com.android.systemui.keyguard.ScreenLifecycle", cl);
+            if (screenCls != null) {
+                Method turnedOff = findMethodSafe(screenCls, "dispatchScreenTurnedOff");
+                if (turnedOff != null) {
+                    XposedBridge.hookMethod(turnedOff, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            postToMain(new Runnable() {
+                                @Override
+                                public void run() {
+                                    resetWakeSleepAnim();
+                                }
+                            });
+                        }
+                    });
+                    hookedScreenOff = true;
+                }
+            }
+            if (!hookedScreenOff) {
+                Method finishedGoingToSleep = findMethodSafe(wakeCls, "dispatchFinishedGoingToSleep");
+                if (finishedGoingToSleep != null) {
+                    XposedBridge.hookMethod(finishedGoingToSleep, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            postToMain(new Runnable() {
+                                @Override
+                                public void run() {
+                                    resetWakeSleepAnim();
+                                }
+                            });
+                        }
+                    });
+                }
             }
 
             Method wakingUp = findMethodSafe(wakeCls, "dispatchStartedWakingUp", int.class);
@@ -771,59 +865,66 @@ public final class LockscreenAnimHooks {
                 XposedBridge.hookMethod(wakingUp, new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
-                        resetWakeSleepAnim();
-                        if (!sPrefWakeAnim || rootViewField == null) return;
-                        try {
-                            Context ctx = XposedInit.sAppContext;
-                            if (ctx != null && Settings.Secure.getInt(ctx.getContentResolver(), "doze_always_on", 0) == 1) {
-                                return;
-                            }
-                            Object ctrl = sShadeWindowController;
-                            if (ctrl == null) return;
-                            Object rootObj = rootViewField.get(ctrl);
-                            if (!(rootObj instanceof ViewGroup)) return;
-                            ViewGroup root = (ViewGroup) rootObj;
-                            if (!root.isShown()) return;
+                        postToMain(new Runnable() {
+                            @Override
+                            public void run() {
+                                resetWakeSleepAnim();
+                                if (!sPrefWakeAnim || rootViewField == null) return;
+                                // Skip lockscreen wake animation if wake-and-unlock is already in progress
+                                long unlockAt = sUnlockAt;
+                                if (unlockAt != 0L && (SystemClock.uptimeMillis() - unlockAt) < WAKE_UNLOCK_GUARD_MS) {
+                                    return;
+                                }
+                                try {
+                                    Object ctrl = sShadeWindowController;
+                                    if (ctrl == null) return;
+                                    Object rootObj = rootViewField.get(ctrl);
+                                    if (!(rootObj instanceof ViewGroup)) return;
+                                    ViewGroup root = (ViewGroup) rootObj;
+                                    ensureAodObserver(root.getContext());
+                                    if (sAodEnabled || !root.isShown()) return;
 
-                            final List<View> targets = collectLockscreenContentViews(root);
-                            if (targets.isEmpty()) return;
-                            sAnimatedTargets.addAll(targets);
+                                    final List<View> targets = collectLockscreenContentViews(root);
+                                    if (targets.isEmpty()) return;
+                                    sAnimatedTargets.addAll(targets);
+                                    sWakeSleepAnimActive = true;
 
-                            final float risePx = 12f * root.getResources().getDisplayMetrics().density;
-                            for (int i = 0; i < targets.size(); i++) {
-                                View v = targets.get(i);
-                                v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                                v.setTranslationY(risePx);
-                                v.setAlpha(0f);
-                            }
-
-                            ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f).setDuration(WAKE_DURATION_MS);
-                            anim.setStartDelay(WAKE_OLED_DELAY_MS);
-                            anim.setInterpolator(wakeInterp);
-                            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                                @Override
-                                public void onAnimationUpdate(ValueAnimator a) {
-                                    float f = (Float) a.getAnimatedValue();
-                                    float ty = risePx * (1f - f);
+                                    final float risePx = 10f * root.getResources().getDisplayMetrics().density;
                                     for (int i = 0; i < targets.size(); i++) {
                                         View v = targets.get(i);
-                                        v.setTranslationY(ty);
-                                        v.setAlpha(f);
+                                        v.setTranslationY(risePx);
+                                        v.setAlpha(0f);
                                     }
-                                }
-                            });
-                            anim.addListener(new AnimatorListenerAdapter() {
-                                @Override
-                                public void onAnimationEnd(Animator animation) {
-                                    if (sWakeSleepAnim == animation) {
-                                        sWakeSleepAnim = null;
-                                        resetWakeSleepAnim();
-                                    }
-                                }
-                            });
-                            sWakeSleepAnim = anim;
-                            anim.start();
-                        } catch (Throwable ignored) {}
+
+                                    ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f).setDuration(WAKE_DURATION_MS);
+                                    anim.setStartDelay(WAKE_OLED_DELAY_MS);
+                                    anim.setInterpolator(wakeInterp);
+                                    anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                                        @Override
+                                        public void onAnimationUpdate(ValueAnimator a) {
+                                            float f = (Float) a.getAnimatedValue();
+                                            float ty = risePx * (1f - f);
+                                            for (int i = 0; i < targets.size(); i++) {
+                                                View v = targets.get(i);
+                                                v.setTranslationY(ty);
+                                                v.setAlpha(f);
+                                            }
+                                        }
+                                    });
+                                    anim.addListener(new AnimatorListenerAdapter() {
+                                        @Override
+                                        public void onAnimationEnd(Animator animation) {
+                                            if (sWakeSleepAnim == animation) {
+                                                sWakeSleepAnim = null;
+                                                resetWakeSleepAnim();
+                                            }
+                                        }
+                                    });
+                                    sWakeSleepAnim = anim;
+                                    anim.start();
+                                } catch (Throwable ignored) {}
+                            }
+                        });
                     }
                 });
             }
