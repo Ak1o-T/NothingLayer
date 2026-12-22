@@ -39,17 +39,24 @@ if [ -f "libs/dexkit.jar" ]; then
 fi
 "$JAVAC_BIN" -cp "$LIB_CP" -d bin/classes $(find src -name "*.java")
 
-echo "[3/5] Desugaring & compiling to DEX (D8)..."
-D8_INPUTS=($(find bin/classes/com -name "*.class"))
-if [ -f "libs/dexkit.jar" ]; then
-    D8_INPUTS+=("libs/dexkit.jar" "libs/flatbuffers-java.jar" "libs/kotlin-stdlib.jar")
+echo "[3/5] Shrinking & compiling to DEX (R8)..."
+rm -rf bin/xposed_lib
+mkdir -p bin/xposed_lib
+if [ -d "bin/classes/de" ]; then
+    mv bin/classes/de bin/xposed_lib/de
 fi
-"$JAVA_BIN" -cp "$R8_JAR" com.android.tools.r8.D8 \
+R8_INPUTS=($(find bin/classes/com -name "*.class"))
+if [ -f "libs/dexkit.jar" ]; then
+    R8_INPUTS+=("libs/dexkit.jar" "libs/flatbuffers-java.jar" "libs/kotlin-stdlib.jar")
+fi
+"$JAVA_BIN" -cp "$R8_JAR" com.android.tools.r8.R8 \
+    --release \
     --min-api 26 \
-    --classpath bin/classes \
     --lib "$ANDROID_JAR" \
+    --lib bin/xposed_lib \
+    --pg-conf proguard-rules.pro \
     --output bin/dex \
-    "${D8_INPUTS[@]}"
+    "${R8_INPUTS[@]}"
 
 echo "[4/5] Packaging APK..."
 cp bin/app-base.apk bin/unaligned.apk

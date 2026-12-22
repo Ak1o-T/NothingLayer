@@ -12,11 +12,13 @@ Xposed/LSPosed-модуль визуальных и анимационных у�
   - `MotionHooks`: исправлены пакеты `HeadsUpAnimator` (`headsup.HeadsUpAnimator`) и `HeadsUpTouchHelperEx` (`phone.HeadsUpTouchHelperEx`) с fallback — заработали ранее пропущенные `HUN fly` и `Notification -> pop-up window`.
   - `BouncerHooks`, `LockscreenHooks`, `LockscreenAnimHooks`: структурный поиск Compose-методов/лямбд по префиксам и сигнатурам вместо жёстких хэшей.
   - `DexScanner`: добавлена fallback-загрузка `libdexkit.so` из `nativeLibraryDir` модуля.
+- Завершён и проверен на устройстве этап 3 аудита:
+  - `build.sh` переведён с `D8` на `R8` (`--release`, `-dontobfuscate`) с [proguard-rules.pro](proguard-rules.pro).
+  - Размер `bin/NothingLayer.apk` уменьшен с **1.41 MiB → 0.66 MiB (-53%)**, DEX ужался ~в 3 раза за счёт удаления неиспользуемого `kotlin-stdlib`; подпись совместима с установленным APK.
 - Сборка `./build.sh` → `bin/NothingLayer.apk`; `build_env/` в `.gitignore`.
 
 ## Следующие шаги
-- Этап 3 аудита: R8-шринкинг и релизная подпись в `build.sh`.
-- Этап 4 аудита: вынос общих `HookUtils`/`AnimUtils` и декомпозиция `XposedInit.java`.
+- Этап 4 аудита: вынос общих `HookUtils`/`AnimUtils`, очистка шумных `Log.e` в `XposedInit.java` и декомпозиция монолита.
 
 ## Грабли
 - `build_env` — локальный симлинк на тулчейн, не коммитить.
