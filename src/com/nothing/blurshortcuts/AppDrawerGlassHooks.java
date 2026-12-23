@@ -130,6 +130,9 @@ public final class AppDrawerGlassHooks {
     private static final float[] sDrawnCardRects = new float[64]; // up to 16 cards * 4 (l,t,r,b)
     private static int sDrawnCardRectCount = 0;
     private static volatile int sLastSearchListCardCount = 0;
+    private static volatile long sLastSearchListDrawUptime = 0L;
+    private static volatile long sLastDrawerRvDrawUptime = 0L;
+    private static volatile boolean sWasInSearchMode = false;
     private static final Paint sSearchHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint sSearchHighlightBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     static {
@@ -666,6 +669,18 @@ public final class AppDrawerGlassHooks {
                         sRecyclerViews.add(rv);
                     }
                     applyRecyclerViewPanelGlass(rv);
+                    if (!isInsideSmartFullSheet(rv) && rv.isShown() && rv.getAlpha() > 0.05f) {
+                        sLastDrawerRvDrawUptime = android.os.SystemClock.uptimeMillis();
+                        if (sWasInSearchMode) {
+                            sWasInSearchMode = false;
+                            sLastSearchListCardCount = 0;
+                            synchronized (sSearchComposeViews) {
+                                for (View cv : sSearchComposeViews) {
+                                    if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                                }
+                            }
+                        }
+                    }
                 }
                 if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
                     drawFolderStylePanels(rv, (Canvas) param.args[0]);
@@ -1460,6 +1475,9 @@ public final class AppDrawerGlassHooks {
                     if (Boolean.TRUE.equals(sInDrawerSearchListDraw.get())) {
                         if (!sRecordingSearchBlur) {
                             sLastSearchListCardCount = sDrawnCardRectCount;
+                            if (sDrawnCardRectCount > 0) {
+                                sLastSearchListDrawUptime = android.os.SystemClock.uptimeMillis();
+                            }
                         }
                         sInDrawerSearchListDraw.set(Boolean.FALSE);
                         sCurrentSearchListComposeView = null;
@@ -1518,11 +1536,9 @@ public final class AppDrawerGlassHooks {
                         boolean themeChanged = (prevUi != null && prevUi != uiMode);
                         sCardLastUiMode.put(acv, uiMode);
 
-                        acv.getLocationOnScreen(sCardScreenLoc);
-                        nativeCanvas.getMatrix(sComposeCanvasMatrix);
-                        sComposeCanvasMatrix.getValues(sComposeMatrixValues);
-                        float screenX = sCardScreenLoc[0] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_X];
-                        float screenY = sCardScreenLoc[1] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_Y];
+                        extractNodeScreenPos(param.thisObject, acv, nativeCanvas, sTmpScreenXY, false);
+                        float screenX = sTmpScreenXY[0];
+                        float screenY = sTmpScreenXY[1];
                         float pillRadius = h / 2.0f;
                         int iw = Math.round(w);
                         int ih = Math.round(h);
@@ -1556,20 +1572,27 @@ public final class AppDrawerGlassHooks {
                                     }
                                     // Foreground content behind pill:
                                     // - In Search mode (SuggestItemView visible, search cards drawn, or drawer list hidden):
-                                    //   blur ONLY the live search results list (never the hidden App Drawer icons!).
+                                    //   apply the same drawer scrim tint over baseD (prevents brightness jump!) + blur ONLY
+                                    //   the live search results list (never the hidden App Drawer icons!).
                                     // - In normal App Drawer mode (both Smart Drawer and Default List):
                                     //   blur appsView respecting its real visibility & alpha.
-                                    View activeSearchList = isSearchModeActive() ? findVisibleSearchListHost() : null;
-                                    if (activeSearchList != null) {
-                                        activeSearchList.getLocationOnScreen(sAppsViewScreenLoc);
-                                        float listAlpha = activeSearchList.getAlpha();
-                                        if (listAlpha > 0.05f) {
-                                            int layerSave = (listAlpha < 0.99f)
-                                                    ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(listAlpha * 255f))
-                                                    : rc.save();
-                                            rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
-                                            activeSearchList.draw(rc);
-                                            rc.restoreToCount(layerSave);
+                                    boolean inSearch = isSearchModeActive();
+                                    sWasInSearchMode = inSearch;
+                                    if (inSearch) {
+                                        sSearchPillTintPaint.setColor(computeDrawerScrimColor(ctx, isDark));
+                                        rc.drawRect(0f, 0f, iw, ih, sSearchPillTintPaint);
+                                        View activeSearchList = findVisibleSearchListHost();
+                                        if (activeSearchList != null) {
+                                            activeSearchList.getLocationOnScreen(sAppsViewScreenLoc);
+                                            float listAlpha = activeSearchList.getAlpha();
+                                            if (listAlpha > 0.05f) {
+                                                int layerSave = (listAlpha < 0.99f)
+                                                        ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(listAlpha * 255f))
+                                                        : rc.save();
+                                                rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
+                                                activeSearchList.draw(rc);
+                                                rc.restoreToCount(layerSave);
+                                            }
                                         }
                                     } else if (appsView.getVisibility() == View.VISIBLE && appsView.getAlpha() > 0.05f) {
                                         appsView.getLocationOnScreen(sAppsViewScreenLoc);
@@ -1708,6 +1731,16 @@ public final class AppDrawerGlassHooks {
         return sDrawerSearchListId > 0 && parent.getId() == sDrawerSearchListId;
     }
 
+    private static boolean isInsideSmartFullSheet(View v) {
+        if (v == null || sSmartFullSheetCls == null) return false;
+        android.view.ViewParent p = v.getParent();
+        while (p != null) {
+            if (sSmartFullSheetCls.isInstance(p)) return true;
+            p = p.getParent();
+        }
+        return false;
+    }
+
     private static boolean isSearchModeActive() {
         // 1. Empty-search 2x4 SuggestItemView is visible
         synchronized (sSuggestItemViews) {
@@ -1718,8 +1751,8 @@ public final class AppDrawerGlassHooks {
                 }
             }
         }
-        // 2. Active search query drew at least one section card in drawer_search_list
-        if (sLastSearchListCardCount > 0) {
+        // 2. Active search query drew section cards more recently than the App Drawer RecyclerView
+        if (sLastSearchListCardCount > 0 && sLastSearchListDrawUptime >= sLastDrawerRvDrawUptime) {
             return true;
         }
         // 3. Fallback: main App Drawer RecyclerView is hidden/faded out
@@ -1727,19 +1760,7 @@ public final class AppDrawerGlassHooks {
         boolean anyDrawerRvVisible = false;
         synchronized (sRecyclerViews) {
             for (View rv : sRecyclerViews) {
-                if (rv == null || !rv.isAttachedToWindow()) continue;
-                boolean inSmartSheet = false;
-                if (sSmartFullSheetCls != null) {
-                    android.view.ViewParent p = rv.getParent();
-                    while (p != null) {
-                        if (sSmartFullSheetCls.isInstance(p)) {
-                            inSmartSheet = true;
-                            break;
-                        }
-                        p = p.getParent();
-                    }
-                }
-                if (inSmartSheet) continue;
+                if (rv == null || !rv.isAttachedToWindow() || isInsideSmartFullSheet(rv)) continue;
                 sawDrawerRv = true;
                 if (rv.isShown() && rv.getAlpha() > 0.05f) {
                     anyDrawerRvVisible = true;
@@ -1817,7 +1838,8 @@ public final class AppDrawerGlassHooks {
         return anyMoved;
     }
 
-    private static boolean extractNodeScreenPos(Object bgNode, View acv, Canvas nativeCanvas, float[] outXY) {
+    private static boolean extractNodeScreenPos(
+            Object bgNode, View acv, Canvas nativeCanvas, float[] outXY, boolean trackForScroll) {
         if (bgNode != null && sModNodeCoordinatorField != null && sCoordLocalToScreenMethod != null) {
             try {
                 Object coord = sModNodeCoordinatorField.get(bgNode);
@@ -1831,7 +1853,9 @@ public final class AppDrawerGlassHooks {
                         if (!Float.isNaN(sx) && !Float.isNaN(sy)) {
                             outXY[0] = sx;
                             outXY[1] = sy;
-                            sSearchCardCoordPos.put(coord, bits);
+                            if (trackForScroll) {
+                                sSearchCardCoordPos.put(coord, bits);
+                            }
                             return true;
                         }
                     }
@@ -1914,7 +1938,7 @@ public final class AppDrawerGlassHooks {
             // Only replace OPAQUE card backgrounds (effectiveAlpha >= 180); leave translucent touch/pressed/focus
             // row highlights untouched so tapping rows never spawns a second frosted box or border.
             if (effectiveAlpha >= 180 && w >= acv.getWidth() * 0.89f && h >= 44f * density) {
-                extractNodeScreenPos(param.thisObject, acv, nativeCanvas, sTmpScreenXY);
+                extractNodeScreenPos(param.thisObject, acv, nativeCanvas, sTmpScreenXY, true);
                 float screenX = sTmpScreenXY[0];
                 float screenY = sTmpScreenXY[1];
                 float right = screenX + w;
