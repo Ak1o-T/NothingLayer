@@ -111,6 +111,8 @@ public final class AppDrawerGlassHooks {
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Set<View> sSmartEntranceCards =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    private static final Set<View> sSmartFullSheets =
+            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Set<View> sSearchComposeViews =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final ThreadLocal<Boolean> sInDrawerSearchBarDraw = new ThreadLocal<>();
@@ -182,6 +184,9 @@ public final class AppDrawerGlassHooks {
     private static Field sEntranceContainerField;
     private static Class<?> sSmartFolderCardCls;
     private static Class<?> sSmartEntranceCardCls;
+    private static Class<?> sSmartFullSheetCls;
+    private static Field sSmartSheetMaskViewField;
+    private static Field sSmartSheetColorScrimField;
     private static Method sComputeVertScrollOffset;
     private static volatile float sRestDefaultCardTop = -1f;
     private static Method sScrimSetBgColorMethod;
@@ -232,9 +237,11 @@ public final class AppDrawerGlassHooks {
             Class<?> predRowCls = findClassSafe("com.android.launcher3.appprediction.PredictionRowView", cl);
             Class<?> smartFolderCardCls = findClassSafe("com.nothing.launcher.allapps.smart.SmartFolderIcon", cl);
             Class<?> smartEntranceCardCls = findClassSafe("com.nothing.launcher.hiddenapps.view.SmartEntranceIcon", cl);
+            Class<?> smartFullSheetCls = findClassSafe("com.nothing.launcher.allapps.smart.SmartFullSheet", cl);
             Class<?> searchLayoutCls = findClassSafe("com.nothing.launcher.allapps.search.NTAppsSearchContainerLayout", cl);
             sSmartFolderCardCls = smartFolderCardCls;
             sSmartEntranceCardCls = smartEntranceCardCls;
+            sSmartFullSheetCls = smartFullSheetCls;
 
             if (launcherStateCls != null) {
                 sStateAllApps = getStaticFieldSafe(launcherStateCls, "ALL_APPS");
@@ -285,6 +292,9 @@ public final class AppDrawerGlassHooks {
             }
             if (smartEntranceCardCls != null) {
                 hookSmartEntranceIcon(smartEntranceCardCls);
+            }
+            if (smartFullSheetCls != null) {
+                hookSmartFullSheet(smartFullSheetCls);
             }
             if (searchLayoutCls != null) {
                 hookSearchContainer(searchLayoutCls, cl);
@@ -755,6 +765,14 @@ public final class AppDrawerGlassHooks {
     }
 
     private static boolean isDefaultListMode(View rv) {
+        // 0. Never draw a card frame inside an opened SmartFullSheet (full-screen frameless blur)
+        if (sSmartFullSheetCls != null) {
+            android.view.ViewParent p = rv.getParent();
+            while (p != null) {
+                if (sSmartFullSheetCls.isInstance(p)) return false;
+                p = p.getParent();
+            }
+        }
         // 1. If RecyclerView currently holds SmartFolderIcon or SmartEntranceIcon children, it's Smart Drawer
         if (rv instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) rv;
@@ -1916,6 +1934,159 @@ public final class AppDrawerGlassHooks {
         }
     }
 
+    // =========================================================================
+    // Opened Smart Folder / Hidden Apps sheet (SmartFullSheet -> full-screen frosted blur)
+    // =========================================================================
+    private static void hookSmartFullSheet(Class<?> smartFullSheetCls) {
+        sSmartSheetMaskViewField = findFieldSafe(smartFullSheetCls, "maskView");
+        sSmartSheetColorScrimField = findFieldSafe(smartFullSheetCls, "mColorScrim");
+
+        XposedBridge.hookAllMethods(smartFullSheetCls, "getScrimColor", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled) return;
+                Context ctx = (param.args != null && param.args.length > 0 && param.args[0] instanceof Context)
+                        ? (Context) param.args[0]
+                        : (param.thisObject instanceof View ? ((View) param.thisObject).getContext() : null);
+                boolean isDark = isDarkMode(ctx);
+                param.setResult(computeSmartSheetScrimColor(ctx, isDark));
+            }
+        });
+
+        XC_MethodHook styleSheetHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (param.thisObject instanceof View) {
+                    View sheet = (View) param.thisObject;
+                    synchronized (sSmartFullSheets) {
+                        sSmartFullSheets.add(sheet);
+                    }
+                    applySmartFullSheetGlass(sheet, true);
+                }
+            }
+        };
+        XposedBridge.hookAllMethods(smartFullSheetCls, "onFinishInflate", styleSheetHook);
+        XposedBridge.hookAllMethods(smartFullSheetCls, "onAttachedToWindow", styleSheetHook);
+        XposedBridge.hookAllMethods(smartFullSheetCls, "open", styleSheetHook);
+        XposedBridge.hookAllMethods(smartFullSheetCls, "setupSheet", styleSheetHook);
+
+        XC_MethodHook closeSheetHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (param.thisObject instanceof View) {
+                    synchronized (sSmartFullSheets) {
+                        sSmartFullSheets.remove((View) param.thisObject);
+                    }
+                }
+                setAppsViewBackdropBlur(false);
+            }
+        };
+        XposedBridge.hookAllMethods(smartFullSheetCls, "handleClose", closeSheetHook);
+        XposedBridge.hookAllMethods(smartFullSheetCls, "onCloseComplete", closeSheetHook);
+        XposedBridge.hookAllMethods(smartFullSheetCls, "onDetachedFromWindow", closeSheetHook);
+        Log.i(TAG, "Hooked SmartFullSheet for full-screen frosted glass blur");
+    }
+
+    private static void applySmartFullSheetGlass(View sheet, boolean applyBackdropBlur) {
+        if (sheet == null) return;
+        try {
+            clearOrRestoreBg(sheet, sPrefEnabled);
+
+            if (sSmartSheetMaskViewField != null) {
+                Object mvObj = sSmartSheetMaskViewField.get(sheet);
+                if (mvObj instanceof View) {
+                    View mv = (View) mvObj;
+                    if (sPrefEnabled) {
+                        if (mv.getTag(TAG_ORIG_CHILD_ALPHA) == null) {
+                            mv.setTag(TAG_ORIG_CHILD_ALPHA, mv.getAlpha());
+                        }
+                        if (mv.getAlpha() != 0f) mv.setAlpha(0f);
+                    } else {
+                        Object origA = mv.getTag(TAG_ORIG_CHILD_ALPHA);
+                        if (origA instanceof Float) mv.setAlpha((Float) origA);
+                    }
+                }
+            }
+
+            if (sSmartSheetColorScrimField != null && sPrefEnabled) {
+                Object scrimObj = sSmartSheetColorScrimField.get(sheet);
+                if (scrimObj != null) {
+                    Context ctx = sheet.getContext();
+                    int glassColor = computeSmartSheetScrimColor(ctx, isDarkMode(ctx));
+                    try {
+                        Field colorF = findFieldSafe(scrimObj.getClass(), "mColor");
+                        if (colorF != null) colorF.setInt(scrimObj, glassColor);
+                    } catch (Throwable ignored) {}
+                    try {
+                        Field paintF = findFieldSafe(scrimObj.getClass(), "mPaint");
+                        if (paintF != null) {
+                            Object pObj = paintF.get(scrimObj);
+                            if (pObj instanceof Paint) ((Paint) pObj).setColor(glassColor);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+
+            if (applyBackdropBlur) {
+                setAppsViewBackdropBlur(sPrefEnabled);
+            }
+            sheet.invalidate();
+        } catch (Throwable ignored) {}
+    }
+
+    private static void setAppsViewBackdropBlur(boolean enable) {
+        View appsView = sAppsViewRef.get();
+        if (appsView == null) return;
+        try {
+            if (!enable) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    appsView.setRenderEffect(null);
+                }
+                appsView.animate().cancel();
+                appsView.setAlpha(1.0f);
+                synchronized (sSearchComposeViews) {
+                    for (View cv : sSearchComposeViews) {
+                        if (cv != null && cv.getParent() instanceof View) {
+                            View p = (View) cv.getParent();
+                            if (Build.VERSION.SDK_INT >= 31) p.setRenderEffect(null);
+                            p.animate().cancel();
+                            p.setAlpha(1.0f);
+                        }
+                    }
+                }
+                return;
+            }
+            Context ctx = appsView.getContext();
+            float density = (ctx != null && ctx.getResources() != null)
+                    ? ctx.getResources().getDisplayMetrics().density : 3.0f;
+            float blurPx = Math.max(42f, Math.min(90f, GlassStyleConfig.sDrawerBlurDp * density * 1.25f));
+            RenderEffect eff = (Build.VERSION.SDK_INT >= 31 && GlassStyleConfig.sDrawerBlurDp > 0)
+                    ? RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                    : null;
+            if (Build.VERSION.SDK_INT >= 31) {
+                appsView.setRenderEffect(eff);
+            }
+            appsView.animate().cancel();
+            appsView.animate().alpha(0.18f).setDuration(180).start();
+            synchronized (sSearchComposeViews) {
+                for (View cv : sSearchComposeViews) {
+                    if (cv != null && cv.getParent() instanceof View) {
+                        View p = (View) cv.getParent();
+                        if (Build.VERSION.SDK_INT >= 31) p.setRenderEffect(eff);
+                        p.animate().cancel();
+                        p.animate().alpha(0.12f).setDuration(180).start();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static int computeSmartSheetScrimColor(Context ctx, boolean isDark) {
+        // Slightly deeper translucent tint than the App Drawer scrim for clear focus on the opened folder
+        int baseTint = isDark ? 0x5E101016 : 0x64F2F3F7;
+        return GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sDrawerOpacity);
+    }
+
     private static int computeDrawerScrimColor(Context ctx, boolean isDark) {
         // Airy Recents-style backdrop scrim over full-depth blurred wallpaper (50% = light Recents tint)
         int baseTint = isDark ? 0x46101014 : 0x4CF2F3F7;
@@ -2075,6 +2246,19 @@ public final class AppDrawerGlassHooks {
                     }
                 }
             }
+        } catch (Throwable ignored) {}
+
+        try {
+            boolean anySheetOpen = false;
+            synchronized (sSmartFullSheets) {
+                for (View sh : sSmartFullSheets) {
+                    if (sh != null && sh.isAttachedToWindow()) {
+                        anySheetOpen = true;
+                        applySmartFullSheetGlass(sh, false);
+                    }
+                }
+            }
+            setAppsViewBackdropBlur(sPrefEnabled && anySheetOpen);
         } catch (Throwable ignored) {}
 
         try {
