@@ -129,8 +129,10 @@ public final class AppDrawerGlassHooks {
     private static final float[] sDrawnCardRects = new float[64]; // up to 16 cards * 4 (l,t,r,b)
     private static int sDrawnCardRectCount = 0;
     private static final Paint sSearchHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint sSearchHighlightBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     static {
         sSearchHighlightPaint.setStyle(Paint.Style.FILL);
+        sSearchHighlightBorderPaint.setStyle(Paint.Style.STROKE);
     }
     private static final android.graphics.Matrix sComposeCanvasMatrix = new android.graphics.Matrix();
     private static final float[] sComposeMatrixValues = new float[9];
@@ -1655,10 +1657,8 @@ public final class AppDrawerGlassHooks {
         View acv = sCurrentSearchListComposeView;
         if (acv == null) return;
         try {
-            // Only replace OPAQUE card backgrounds; leave transparent & translucent touch/pressed/focus
-            // row highlights untouched so tapping rows never spawns a second frosted box or border.
             int effectiveAlpha = extractBgNodeEffectiveAlpha(param.thisObject);
-            if (effectiveAlpha < 180) {
+            if (effectiveAlpha < 64) {
                 return;
             }
 
@@ -1678,7 +1678,7 @@ public final class AppDrawerGlassHooks {
             boolean isRectMethod = "drawRect".equals(param.method.getName());
 
             // 1. Suppress any full-bleed opaque scrim behind the search list
-            if (isRectMethod && w >= acv.getWidth() * 0.92f && h >= acv.getHeight() * 0.80f) {
+            if (isRectMethod && effectiveAlpha >= 180 && w >= acv.getWidth() * 0.92f && h >= acv.getHeight() * 0.80f) {
                 param.setResult(null);
                 return;
             }
@@ -1686,8 +1686,9 @@ public final class AppDrawerGlassHooks {
             boolean isDark = isDarkMode(ctx);
 
             // 2. Main Universal Search section cards (Matched Apps, Messages, Settings, Search With...)
-            // Outer section cards span ~92% of acv width (16dp side margins); inner row containers span ~85%.
-            if (w >= acv.getWidth() * 0.89f && h >= 44f * density) {
+            // Only replace OPAQUE card backgrounds (effectiveAlpha >= 180); leave translucent touch/pressed/focus
+            // row highlights untouched so tapping rows never spawns a second frosted box or border.
+            if (effectiveAlpha >= 180 && w >= acv.getWidth() * 0.89f && h >= 44f * density) {
                 acv.getLocationOnScreen(sCardScreenLoc);
                 nativeCanvas.getMatrix(sComposeCanvasMatrix);
                 sComposeCanvasMatrix.getValues(sComposeMatrixValues);
@@ -1746,17 +1747,30 @@ public final class AppDrawerGlassHooks {
             }
 
             // 2b. Suppress opaque nested row containers (72%..89% width) inside section cards so no double border appears
-            if (w >= acv.getWidth() * 0.72f && h >= 40f * density) {
+            if (effectiveAlpha >= 180 && w >= acv.getWidth() * 0.72f && h >= 40f * density) {
                 param.setResult(null);
                 return;
             }
 
-            // 3. Soft translucent highlight for the first-match app tile (e.g. "hh работа") inside the Apps card
-            if (!isRectMethod && w >= 60f * density && w < acv.getWidth() * 0.48f && h >= 72f * density) {
-                sSearchHighlightPaint.setColor(isDark ? 0x1CFFFFFF : 0x1A000000);
-                sSearchPillRect.set(0f, 0f, w, h);
+            // 3. Elevated frosted glass highlight for the first-match app tile (e.g. "JBL Port...", "hh работа")
+            // inside the Apps card (works for both drawOutline and clipped drawRect).
+            if (w >= 60f * density && w < acv.getWidth() * 0.48f && h >= 72f * density) {
+                int fillBase = isDark ? 0x24FFFFFF : 0x1E000000;
+                int fillColor = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)
+                        ? GlassStyleConfig.adjustTintColor(ctx, isDark ? 0x36FFFFFF : 0x2CFFFFFF, isDark, GlassStyleConfig.sDrawerOpacity)
+                        : fillBase;
+                sSearchHighlightPaint.setColor(fillColor);
                 float r = Math.min(18f * density, Math.min(w, h) * 0.5f);
+                sSearchPillRect.set(0f, 0f, w, h);
                 nativeCanvas.drawRoundRect(sSearchPillRect, r, r, sSearchHighlightPaint);
+                if (GlassStyleConfig.sDrawerBorder) {
+                    float sw = Math.max(1.5f, 0.85f * density);
+                    sSearchHighlightBorderPaint.setStrokeWidth(sw);
+                    sSearchHighlightBorderPaint.setColor(isDark ? 0x32FFFFFF : 0x24000000);
+                    float half = sw * 0.5f;
+                    sSearchPillRect.set(half, half, w - half, h - half);
+                    nativeCanvas.drawRoundRect(sSearchPillRect, Math.max(0f, r - half), Math.max(0f, r - half), sSearchHighlightBorderPaint);
+                }
                 param.setResult(null);
             }
         } catch (Throwable ignored) {}
