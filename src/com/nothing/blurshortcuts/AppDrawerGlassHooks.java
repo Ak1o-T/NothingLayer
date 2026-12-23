@@ -113,11 +113,25 @@ public final class AppDrawerGlassHooks {
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Set<View> sSmartFullSheets =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    private static final Set<View> sSuggestItemViews =
+            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Set<View> sSearchComposeViews =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+    private static final Set<View> sSearchListComposeViews =
+            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final ThreadLocal<Boolean> sInDrawerSearchBarDraw = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> sInDrawerSearchListDraw = new ThreadLocal<>();
     private static volatile View sCurrentSearchComposeView = null;
+    private static volatile View sCurrentSearchListComposeView = null;
     private static volatile int sDrawerSearchBarId = -1;
+    private static volatile int sDrawerSearchListId = -1;
+    private static int sSearchListCardIdx = 0;
+    private static final float[] sDrawnCardRects = new float[64]; // up to 16 cards * 4 (l,t,r,b)
+    private static int sDrawnCardRectCount = 0;
+    private static final Paint sSearchHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    static {
+        sSearchHighlightPaint.setStyle(Paint.Style.FILL);
+    }
     private static final android.graphics.Matrix sComposeCanvasMatrix = new android.graphics.Matrix();
     private static final float[] sComposeMatrixValues = new float[9];
     private static Method sComposeGetDrawContext;
@@ -187,6 +201,7 @@ public final class AppDrawerGlassHooks {
     private static Class<?> sSmartFullSheetCls;
     private static Field sSmartSheetMaskViewField;
     private static Field sSmartSheetColorScrimField;
+    private static Field sSuggestBgRadiusField;
     private static Method sComputeVertScrollOffset;
     private static volatile float sRestDefaultCardTop = -1f;
     private static Method sScrimSetBgColorMethod;
@@ -238,6 +253,7 @@ public final class AppDrawerGlassHooks {
             Class<?> smartFolderCardCls = findClassSafe("com.nothing.launcher.allapps.smart.SmartFolderIcon", cl);
             Class<?> smartEntranceCardCls = findClassSafe("com.nothing.launcher.hiddenapps.view.SmartEntranceIcon", cl);
             Class<?> smartFullSheetCls = findClassSafe("com.nothing.launcher.allapps.smart.SmartFullSheet", cl);
+            Class<?> suggestItemCls = findClassSafe("com.nothing.launcher.search.ui.components.app.SuggestItemView", cl);
             Class<?> searchLayoutCls = findClassSafe("com.nothing.launcher.allapps.search.NTAppsSearchContainerLayout", cl);
             sSmartFolderCardCls = smartFolderCardCls;
             sSmartEntranceCardCls = smartEntranceCardCls;
@@ -295,6 +311,9 @@ public final class AppDrawerGlassHooks {
             }
             if (smartFullSheetCls != null) {
                 hookSmartFullSheet(smartFullSheetCls);
+            }
+            if (suggestItemCls != null) {
+                hookSuggestItemView(suggestItemCls);
             }
             if (searchLayoutCls != null) {
                 hookSearchContainer(searchLayoutCls, cl);
@@ -523,6 +542,16 @@ public final class AppDrawerGlassHooks {
                     synchronized (sSearchComposeViews) {
                         for (View cv : sSearchComposeViews) {
                             if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                        }
+                    }
+                    synchronized (sSearchListComposeViews) {
+                        for (View cv : sSearchListComposeViews) {
+                            if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                        }
+                    }
+                    synchronized (sSuggestItemViews) {
+                        for (View sv : sSuggestItemViews) {
+                            if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
                         }
                     }
                 }
@@ -1354,6 +1383,14 @@ public final class AppDrawerGlassHooks {
                         }
                         sCurrentSearchComposeView = acv;
                         sInDrawerSearchBarDraw.set(Boolean.TRUE);
+                    } else if (isDrawerSearchListComposeView(acv)) {
+                        synchronized (sSearchListComposeViews) {
+                            sSearchListComposeViews.add(acv);
+                        }
+                        sCurrentSearchListComposeView = acv;
+                        sSearchListCardIdx = 0;
+                        sDrawnCardRectCount = 0;
+                        sInDrawerSearchListDraw.set(Boolean.TRUE);
                     }
                 }
 
@@ -1363,14 +1400,25 @@ public final class AppDrawerGlassHooks {
                         sInDrawerSearchBarDraw.set(Boolean.FALSE);
                         sCurrentSearchComposeView = null;
                     }
+                    if (Boolean.TRUE.equals(sInDrawerSearchListDraw.get())) {
+                        sInDrawerSearchListDraw.set(Boolean.FALSE);
+                        sCurrentSearchListComposeView = null;
+                    }
                 }
             });
 
             XC_MethodHook bgDrawHook = new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    if (!sPrefEnabled || !Boolean.TRUE.equals(sInDrawerSearchBarDraw.get())) return;
+                    if (!sPrefEnabled) return;
+                    boolean inBar = Boolean.TRUE.equals(sInDrawerSearchBarDraw.get());
+                    boolean inList = !inBar && Boolean.TRUE.equals(sInDrawerSearchListDraw.get());
+                    if (!inBar && !inList) return;
                     if (param.args == null || param.args.length == 0 || param.args[0] == null) return;
+                    if (inList) {
+                        handleSearchListBackgroundDraw(param, cl);
+                        return;
+                    }
                     View acv = sCurrentSearchComposeView;
                     if (acv == null) return;
 
@@ -1548,6 +1596,132 @@ public final class AppDrawerGlassHooks {
         } catch (Throwable t) {
             Log.w(TAG, "hookComposeSearchBar skipped: " + t.getMessage());
         }
+    }
+
+    private static boolean isDrawerSearchListComposeView(View acv) {
+        if (acv == null) return false;
+        if (!(acv.getParent() instanceof View)) return false;
+        View parent = (View) acv.getParent();
+        if (sDrawerSearchListId == -1) {
+            try {
+                Context ctx = parent.getContext();
+                if (ctx != null && ctx.getResources() != null) {
+                    sDrawerSearchListId = ctx.getResources().getIdentifier("drawer_search_list", "id", ctx.getPackageName());
+                }
+            } catch (Throwable ignored) {
+                sDrawerSearchListId = 0;
+            }
+        }
+        return sDrawerSearchListId > 0 && parent.getId() == sDrawerSearchListId;
+    }
+
+    /**
+     * Renders Universal Search cards (Suggested Apps 2x4, Matched Apps, Messages/Contacts/Settings,
+     * Search With) with the exact same live 120 FPS FrostedBackdropDrawable + specular border as
+     * App Drawer cards, synced every frame to Compose scroll, keyboard, and query animations.
+     */
+    private static void handleSearchListBackgroundDraw(XC_MethodHook.MethodHookParam param, ClassLoader cl) {
+        View acv = sCurrentSearchListComposeView;
+        if (acv == null) return;
+        try {
+            Object scope = param.args[0];
+            Canvas nativeCanvas = extractComposeNativeCanvas(scope);
+            if (nativeCanvas == null) return;
+
+            long sizeBits = extractComposeSize(scope);
+            if (sizeBits == 0L) return;
+            float w = Float.intBitsToFloat((int) (sizeBits >> 32));
+            float h = Float.intBitsToFloat((int) (sizeBits & 0xFFFFFFFFL));
+            if (w < 64f || h < 48f) return;
+
+            Context ctx = acv.getContext();
+            if (ctx == null || ctx.getResources() == null) return;
+            float density = ctx.getResources().getDisplayMetrics().density;
+            boolean isRectMethod = "drawRect".equals(param.method.getName());
+
+            // 1. Suppress any full-bleed opaque scrim behind the search list
+            if (isRectMethod && w >= acv.getWidth() * 0.92f && h >= acv.getHeight() * 0.80f) {
+                param.setResult(null);
+                return;
+            }
+
+            boolean isDark = isDarkMode(ctx);
+
+            // 2. Main Universal Search section cards (Matched Apps, Messages, Settings, Search With...)
+            // Outer section cards span ~92% of acv width (16dp side margins); inner row containers span ~85%.
+            if (w >= acv.getWidth() * 0.89f && h >= 44f * density) {
+                acv.getLocationOnScreen(sCardScreenLoc);
+                nativeCanvas.getMatrix(sComposeCanvasMatrix);
+                sComposeCanvasMatrix.getValues(sComposeMatrixValues);
+                float screenX = sCardScreenLoc[0] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_X];
+                float screenY = sCardScreenLoc[1] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_Y];
+                float right = screenX + w;
+                float bottom = screenY + h;
+
+                // Skip drawing a second frosted card/border for nested containers with identical bounds
+                for (int i = 0; i < sDrawnCardRectCount; i++) {
+                    int base = i * 4;
+                    if (screenX >= sDrawnCardRects[base] - 2f
+                            && screenY >= sDrawnCardRects[base + 1] - 2f
+                            && right <= sDrawnCardRects[base + 2] + 2f
+                            && bottom <= sDrawnCardRects[base + 3] + 2f) {
+                        param.setResult(null);
+                        return;
+                    }
+                }
+
+                int uiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                Integer prevUi = sCardLastUiMode.get(acv);
+                boolean themeChanged = (prevUi != null && prevUi != uiMode);
+                sCardLastUiMode.put(acv, uiMode);
+
+                List<Drawable> pool = sRvPanelDrawables.get(acv);
+                if (pool == null) {
+                    pool = new ArrayList<>();
+                    sRvPanelDrawables.put(acv, pool);
+                }
+                int idx = sSearchListCardIdx++;
+                while (pool.size() <= idx) {
+                    Drawable created = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
+                    if (created == null) return;
+                    pool.add(created);
+                }
+                Drawable d = pool.get(idx);
+                if (d == null) return;
+
+                float radius = Math.min(24f * density, Math.min(w, h) * 0.5f);
+
+                IconsBlurHook.updateDrawerFrostedDrawable(d, screenX, screenY, radius, themeChanged);
+                d.setBounds(0, 0, Math.round(w), Math.round(h));
+                d.draw(nativeCanvas);
+
+                if (sDrawnCardRectCount < 16) {
+                    int base = sDrawnCardRectCount * 4;
+                    sDrawnCardRects[base] = screenX;
+                    sDrawnCardRects[base + 1] = screenY;
+                    sDrawnCardRects[base + 2] = right;
+                    sDrawnCardRects[base + 3] = bottom;
+                    sDrawnCardRectCount++;
+                }
+                param.setResult(null);
+                return;
+            }
+
+            // 2b. Suppress opaque nested row containers (72%..89% width) inside section cards so no double border appears
+            if (w >= acv.getWidth() * 0.72f && h >= 40f * density) {
+                param.setResult(null);
+                return;
+            }
+
+            // 3. Soft translucent highlight for the first-match app tile (e.g. "hh работа") inside the Apps card
+            if (!isRectMethod && w >= 60f * density && w < acv.getWidth() * 0.48f && h >= 72f * density) {
+                sSearchHighlightPaint.setColor(isDark ? 0x1CFFFFFF : 0x1A000000);
+                sSearchPillRect.set(0f, 0f, w, h);
+                float r = Math.min(18f * density, Math.min(w, h) * 0.5f);
+                nativeCanvas.drawRoundRect(sSearchPillRect, r, r, sSearchHighlightPaint);
+                param.setResult(null);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static boolean isDrawerSearchBarComposeView(View acv) {
@@ -1935,6 +2109,92 @@ public final class AppDrawerGlassHooks {
     }
 
     // =========================================================================
+    // Empty-search 2x4 Suggested Apps card (SuggestItemView -> live FrostedBackdropDrawable)
+    // =========================================================================
+    private static void hookSuggestItemView(Class<?> suggestItemCls) {
+        sSuggestBgRadiusField = findFieldSafe(suggestItemCls, "bgRadius");
+
+        XC_MethodHook styleHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (param.thisObject instanceof View) {
+                    View v = (View) param.thisObject;
+                    synchronized (sSuggestItemViews) {
+                        sSuggestItemViews.add(v);
+                    }
+                    applySuggestItemGlass(v);
+                }
+            }
+        };
+        XposedBridge.hookAllMethods(suggestItemCls, "setSuggestion", styleHook);
+        XposedBridge.hookAllMethods(suggestItemCls, "onLayout", styleHook);
+        XposedBridge.hookAllMethods(suggestItemCls, "buildAnimation", styleHook);
+        XposedBridge.hookAllMethods(suggestItemCls, "snapToEndState", styleHook);
+        Log.i(TAG, "Hooked SuggestItemView for frosted glass empty-search suggestions card");
+    }
+
+    private static void applySuggestItemGlass(View v) {
+        if (v == null) return;
+        try {
+            if (!sPrefEnabled) {
+                Object orig = v.getTag(TAG_ORIG_VIEW_BG);
+                if (orig instanceof Drawable && v.getBackground() != orig) {
+                    v.setBackground((Drawable) orig);
+                }
+                if (v instanceof ViewGroup) {
+                    ViewGroup vg = (ViewGroup) v;
+                    for (int i = 0; i < vg.getChildCount(); i++) {
+                        View ch = vg.getChildAt(i);
+                        if (ch instanceof ViewGroup) clearOrRestoreBg(ch, false);
+                    }
+                }
+                return;
+            }
+
+            Context ctx = v.getContext();
+            if (ctx == null || ctx.getResources() == null) return;
+
+            Drawable d = sSingleCardDrawables.get(v);
+            if (d == null) {
+                d = IconsBlurHook.createDrawerFrostedDrawable(ctx, v.getClass().getClassLoader());
+                if (d == null) return;
+                sSingleCardDrawables.put(v, d);
+            }
+
+            Drawable curBg = v.getBackground();
+            if (curBg != d) {
+                if (curBg != null && v.getTag(TAG_ORIG_VIEW_BG) == null) {
+                    v.setTag(TAG_ORIG_VIEW_BG, curBg);
+                }
+                v.setBackground(d);
+            }
+
+            int uiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            Integer prevUi = sCardLastUiMode.get(v);
+            boolean themeChanged = (prevUi != null && prevUi != uiMode);
+            sCardLastUiMode.put(v, uiMode);
+
+            float density = ctx.getResources().getDisplayMetrics().density;
+            float radius = 24f * density;
+            if (sSuggestBgRadiusField != null) {
+                float r = sSuggestBgRadiusField.getFloat(v);
+                if (r > 0f) radius = r;
+            }
+            v.getLocationOnScreen(sCardScreenLoc);
+            IconsBlurHook.updateDrawerFrostedDrawable(d, sCardScreenLoc[0], sCardScreenLoc[1], radius, themeChanged);
+
+            if (v instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) v;
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    View ch = vg.getChildAt(i);
+                    if (ch instanceof ViewGroup) clearOrRestoreBg(ch, true);
+                }
+            }
+            v.invalidate();
+        } catch (Throwable ignored) {}
+    }
+
+    // =========================================================================
     // Opened Smart Folder / Hidden Apps sheet (SmartFullSheet -> full-screen frosted blur)
     // =========================================================================
     private static void hookSmartFullSheet(Class<?> smartFullSheetCls) {
@@ -2265,6 +2525,19 @@ public final class AppDrawerGlassHooks {
             synchronized (sSearchComposeViews) {
                 for (View cv : sSearchComposeViews) {
                     if (cv != null) cv.invalidate();
+                }
+            }
+            synchronized (sSearchListComposeViews) {
+                for (View cv : sSearchListComposeViews) {
+                    if (cv != null) cv.invalidate();
+                }
+            }
+            synchronized (sSuggestItemViews) {
+                for (View sv : sSuggestItemViews) {
+                    if (sv != null) {
+                        applySuggestItemGlass(sv);
+                        sv.invalidate();
+                    }
                 }
             }
         } catch (Throwable ignored) {}
