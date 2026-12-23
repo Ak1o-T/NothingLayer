@@ -302,7 +302,8 @@ public final class MotionHooks {
         }
     }
 
-    private static final WeakHashMap<Object, VolumeTrack> sVolumeTracks = new WeakHashMap<>();
+    private static final java.util.Map<Object, VolumeTrack> sVolumeTracks =
+            java.util.Collections.synchronizedMap(new WeakHashMap<Object, VolumeTrack>());
     private static boolean sVolumePassing = false;
 
     public static synchronized void initVolumeMotion(ClassLoader cl) {
@@ -449,7 +450,8 @@ public final class MotionHooks {
         }
     }
 
-    private static final WeakHashMap<View, HunFlight> sHunFlights = new WeakHashMap<>();
+    private static final java.util.Map<View, HunFlight> sHunFlights =
+            java.util.Collections.synchronizedMap(new WeakHashMap<View, HunFlight>());
     private static boolean sHunDriving = false;
     private static Float sPendingHunTop = null;
     private static Object sHeadsUpAnimatorInstance = null;

@@ -163,6 +163,7 @@ public class IconsBlurHook {
             if (provider == null || drawableClass == null) return null;
             Drawable d = (Drawable) XposedHelpers.newInstance(drawableClass, ctx, provider);
             if (d != null) {
+                XposedInit.registerDrawerFrostedDrawable(d);
                 d.setCallback(null);
                 if (setAnimateEntranceMethod != null) {
                     setAnimateEntranceMethod.invoke(d, false);
@@ -178,6 +179,13 @@ public class IconsBlurHook {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    public static void refreshDrawerFrostedTheme(Drawable d) {
+        if (d == null || onThemeChangedMethod == null) return;
+        try {
+            onThemeChangedMethod.invoke(d);
+        } catch (Throwable ignored) {}
     }
 
     public static void updateDrawerFrostedDrawable(Drawable d, float targetX, float targetY, float radius, boolean themeChanged) {
@@ -229,6 +237,12 @@ public class IconsBlurHook {
         }
         synchronized (cleanedBitmapsDark) {
             cleanedBitmapsDark.clear();
+        }
+        synchronized (cleanedBitmapsLight) {
+            cleanedBitmapsLight.clear();
+        }
+        synchronized (rawBitmaps) {
+            rawBitmaps.clear();
         }
     }
 
@@ -3026,6 +3040,12 @@ public class IconsBlurHook {
         synchronized (cleanedBitmapsLight) {
             cleanedBitmapsLight.clear();
         }
+        synchronized (rawBitmaps) {
+            rawBitmaps.clear();
+        }
+        synchronized (cleanedBitmapsLight) {
+            cleanedBitmapsLight.clear();
+        }
         synchronized (processedDrawables) {
             processedDrawables.clear();
         }
@@ -3524,6 +3544,8 @@ public class IconsBlurHook {
                 } catch (Throwable ignored) {}
             }
             if (comp == null && (pkg == null || pkg.isEmpty())) return null;
+            // Keep live Clock icon untouched during FloatingIconView/DragView transitions (avoids solid-disc flash)
+            if ("com.google.android.deskclock".equals(pkg)) return null;
 
             String effStyle = LiveIconGenerator.resolveEffectiveStyle(pkg, sPrefIconGenStyle, sIconOverrides);
             if (BlurPrefs.ICON_STYLE_SYSTEM.equals(effStyle)) return null;

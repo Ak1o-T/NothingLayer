@@ -66,6 +66,7 @@ public final class AppDrawerGlassHooks {
     private static final int TAG_ORIG_DRAW_BG_MASK = 0x7e0b920b;
     private static final int TAG_ORIG_RV_BOTTOM_MARGIN = 0x7e0b920c;
     private static final int TAG_ORIG_RV_PAD_BOTTOM = 0x7e0b920d;
+    private static final int TAG_ORIG_SHEET_SCRIM_COLOR = 0x7e0b920e;
     private static final float TARGET_ALL_APPS_DEPTH = 1.0f;
 
     /**
@@ -1520,7 +1521,10 @@ public final class AppDrawerGlassHooks {
                                     Drawable baseD = sSingleCardDrawables.get(acv);
                                     if (baseD == null) {
                                         baseD = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
-                                        if (baseD != null) sSingleCardDrawables.put(acv, baseD);
+                                        if (baseD != null) {
+                                            XposedInit.registerNoBorderFrostedDrawable(baseD);
+                                            sSingleCardDrawables.put(acv, baseD);
+                                        }
                                     }
                                     if (baseD != null) {
                                         IconsBlurHook.updateDrawerFrostedDrawable(baseD, screenX, screenY, 0f, themeChanged);
@@ -2435,22 +2439,37 @@ public final class AppDrawerGlassHooks {
                 }
             }
 
-            if (sSmartSheetColorScrimField != null && sPrefEnabled) {
+            if (sSmartSheetColorScrimField != null) {
                 Object scrimObj = sSmartSheetColorScrimField.get(sheet);
                 if (scrimObj != null) {
-                    Context ctx = sheet.getContext();
-                    int glassColor = computeSmartSheetScrimColor(ctx, isDarkMode(ctx));
-                    try {
-                        Field colorF = findFieldSafe(scrimObj.getClass(), "mColor");
-                        if (colorF != null) colorF.setInt(scrimObj, glassColor);
-                    } catch (Throwable ignored) {}
-                    try {
-                        Field paintF = findFieldSafe(scrimObj.getClass(), "mPaint");
-                        if (paintF != null) {
-                            Object pObj = paintF.get(scrimObj);
-                            if (pObj instanceof Paint) ((Paint) pObj).setColor(glassColor);
+                    Field colorF = findFieldSafe(scrimObj.getClass(), "mColor");
+                    Field paintF = findFieldSafe(scrimObj.getClass(), "mPaint");
+                    if (sPrefEnabled) {
+                        if (sheet.getTag(TAG_ORIG_SHEET_SCRIM_COLOR) == null && colorF != null) {
+                            try { sheet.setTag(TAG_ORIG_SHEET_SCRIM_COLOR, colorF.getInt(scrimObj)); } catch (Throwable ignored) {}
                         }
-                    } catch (Throwable ignored) {}
+                        Context ctx = sheet.getContext();
+                        int glassColor = computeSmartSheetScrimColor(ctx, isDarkMode(ctx));
+                        try { if (colorF != null) colorF.setInt(scrimObj, glassColor); } catch (Throwable ignored) {}
+                        try {
+                            if (paintF != null) {
+                                Object pObj = paintF.get(scrimObj);
+                                if (pObj instanceof Paint) ((Paint) pObj).setColor(glassColor);
+                            }
+                        } catch (Throwable ignored) {}
+                    } else {
+                        Object origColor = sheet.getTag(TAG_ORIG_SHEET_SCRIM_COLOR);
+                        if (origColor instanceof Integer) {
+                            int c = (Integer) origColor;
+                            try { if (colorF != null) colorF.setInt(scrimObj, c); } catch (Throwable ignored) {}
+                            try {
+                                if (paintF != null) {
+                                    Object pObj = paintF.get(scrimObj);
+                                    if (pObj instanceof Paint) ((Paint) pObj).setColor(c);
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                    }
                 }
             }
 
@@ -2589,6 +2608,31 @@ public final class AppDrawerGlassHooks {
     }
 
     private static void refreshLive() {
+        // 0. Release GPU search pill RenderNode & coordinator cache when disabled, or re-tint drawer drawables live
+        try {
+            if (!sPrefEnabled) {
+                if (Build.VERSION.SDK_INT >= 29 && sSearchBlurNode != null) {
+                    sSearchBlurNode.discardDisplayList();
+                }
+                sSearchCardCoordPos.clear();
+            } else {
+                // Force onThemeChanged on cached drawer FrostedBackdropDrawables so live Density / Tint changes apply immediately
+                synchronized (sSingleCardDrawables) {
+                    for (Drawable d : sSingleCardDrawables.values()) {
+                        if (d != null) IconsBlurHook.refreshDrawerFrostedTheme(d);
+                    }
+                }
+                synchronized (sRvPanelDrawables) {
+                    for (List<Drawable> list : sRvPanelDrawables.values()) {
+                        if (list == null) continue;
+                        for (Drawable d : list) {
+                            if (d != null) IconsBlurHook.refreshDrawerFrostedTheme(d);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+
         // 1. Refresh all search bar pills (applies new glass style or restores stock drawable)
         try {
             synchronized (sSearchLayouts) {

@@ -159,8 +159,10 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final float[] sShortcutMatrixValues = new float[9];
 
     // Pre-reflected fast fields & methods for 120 FPS notification rendering
-    private static final Map<View, ViewTreeObserver.OnPreDrawListener> sHunPreDrawListeners = new WeakHashMap<>();
-    private static final Map<View, ViewTreeObserver.OnPreDrawListener> sLsPreDrawListeners = new WeakHashMap<>();
+    private static final Map<View, ViewTreeObserver.OnPreDrawListener> sHunPreDrawListeners =
+            Collections.synchronizedMap(new WeakHashMap<View, ViewTreeObserver.OnPreDrawListener>());
+    private static final Map<View, ViewTreeObserver.OnPreDrawListener> sLsPreDrawListeners =
+            Collections.synchronizedMap(new WeakHashMap<View, ViewTreeObserver.OnPreDrawListener>());
     private static volatile boolean sNotificationBlursCleared = false;
     private static volatile boolean sAmbientStateLookupAttempted = false;
 
@@ -381,9 +383,9 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static volatile boolean sPrefAodWakeLean = true;
     private static volatile boolean sPrefsReceiverRegistered = false;
     private static final Set<View> sRecentsStyledViews =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final Set<View> sVolumeStyledViews =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
 
     private static final String LOCAL_PREFS_CACHE = "nothing_layer_prefs_cache";
 
@@ -1097,7 +1099,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                                 } else {
                                                     rightDrawable = frosted;
                                                 }
-                                                Log.e(TAG, "Created FrostedBackdropDrawable for slot: " + (isLeftSlot ? "LEFT" : "RIGHT") + " (isDark=" + isDark + ")");
+                                                Log.d(TAG, "Created FrostedBackdropDrawable for slot: " + (isLeftSlot ? "LEFT" : "RIGHT") + " (isDark=" + isDark + ")");
                                             }
                                         } catch (Throwable t) {
                                             Log.e(TAG, "Failed creating FrostedBackdropDrawable: " + t);
@@ -1401,7 +1403,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
             };
             try { XposedBridge.hookAllMethods(captionsBtnCls, "onAttachedToWindow", hideBtnHook); } catch (Throwable ignored) {}
-            Log.e(TAG, "CaptionsToggleImageButton hooked to hide captions button!");
+            Log.i(TAG, "CaptionsToggleImageButton hooked to hide captions button!");
         } catch (Throwable t) {
             Log.e(TAG, "CaptionsToggleImageButton hook check: " + t.getMessage());
         }
@@ -1438,7 +1440,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 try { XposedBridge.hookAllMethods(kvmCls, "sendUserPresent", bouncerDoneHook); } catch (Throwable ignored) {}
                 try { XposedBridge.hookAllMethods(kvmCls, "keyguardDone", bouncerDoneHook); } catch (Throwable ignored) {}
                 try { XposedBridge.hookAllMethods(kvmCls, "handleKeyguardDone", bouncerDoneHook); } catch (Throwable ignored) {}
-                Log.e(TAG, "KeyguardViewMediator hooked for instant sleep/wake response!");
+                Log.i(TAG, "KeyguardViewMediator hooked for instant sleep/wake response!");
             } catch (Throwable t) {
                 Log.e(TAG, "KeyguardViewMediator hook check: " + t.getMessage());
             }
@@ -1524,7 +1526,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                             sSysUiState = param.thisObject;
-                            Log.e(TAG, "SysUiState constructor captured: " + param.thisObject.getClass().getName());
+                            Log.d(TAG, "SysUiState constructor captured: " + param.thisObject.getClass().getName());
                         }
                     });
                     XposedBridge.hookAllMethods(targetCls, "setFlag", new XC_MethodHook() {
@@ -1548,7 +1550,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 long flags = (sGetFlagsMethod != null) ? (Long) sGetFlagsMethod.invoke(param.thisObject) : (Long) XposedHelpers.callMethod(param.thisObject, "getFlags");
                                 boolean bouncer = (flags & 8L) != 0;
                                 if (bouncer != sBouncerShowing) {
-                                    Log.e(TAG, "SysUiState.commitUpdate bouncer=" + bouncer);
+                                    Log.d(TAG, "SysUiState.commitUpdate bouncer=" + bouncer);
                                     onBouncerShowingChanged(bouncer, "SysUiState.commitUpdate");
                                 }
                             } catch (Throwable ignored) {}
@@ -1565,10 +1567,10 @@ public class XposedInit implements IXposedHookLoadPackage {
                         if (param.args.length > 0 && param.args[0] != null) {
                             String stateName = param.args[0].toString();
                             if (stateName.contains("BOUNCER")) {
-                                Log.e(TAG, "ScrimController transitionTo BOUNCER: " + stateName);
+                                Log.d(TAG, "ScrimController transitionTo BOUNCER: " + stateName);
                                 onBouncerShowingChanged(true);
                             } else if (stateName.equals("KEYGUARD")) {
-                                Log.e(TAG, "ScrimController transitionTo KEYGUARD");
+                                Log.d(TAG, "ScrimController transitionTo KEYGUARD");
                                 onBouncerShowingChanged(false);
                             }
                         }
@@ -3021,12 +3023,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                         }
                     }
                 });
-                Log.e(TAG, "RemoteInputView hooked for frosted glass styling!");
+                Log.i(TAG, "RemoteInputView hooked for frosted glass styling!");
             } catch (Throwable t) {
-                Log.e(TAG, "RemoteInputView hook check: " + t.getMessage());
+                Log.d(TAG, "RemoteInputView hook check: " + t.getMessage());
             }
 
-            Log.e(TAG, "NotificationBackgroundView hooked for frosted glass blur style!");
+            Log.i(TAG, "NotificationBackgroundView hooked for frosted glass blur style!");
         } catch (Throwable t) {
             Log.e(TAG, "Notification hooks check: " + t.getMessage());
         }
@@ -5120,6 +5122,16 @@ public class XposedInit implements IXposedHookLoadPackage {
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Drawable, Boolean>()));
     private static final java.util.Set<Drawable> sCustomBorderFrostedDrawables =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Drawable, Boolean>()));
+    private static final java.util.Set<Drawable> sDrawerFrostedDrawables =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Drawable, Boolean>()));
+
+    public static void registerDrawerFrostedDrawable(Drawable d) {
+        if (d != null) sDrawerFrostedDrawables.add(d);
+    }
+
+    public static void registerNoBorderFrostedDrawable(Drawable d) {
+        if (d != null) sCustomBorderFrostedDrawables.add(d);
+    }
     private static final java.util.Map<Drawable, Float> sFrostedClipRadii =
             Collections.synchronizedMap(new WeakHashMap<Drawable, Float>());
     private static final java.util.Map<Drawable, HunBorderCache> sFrostedBorderCaches =
@@ -5140,7 +5152,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static void drawFrostedMaterialOverlay(
             Canvas canvas, int left, int top, int right, int bottom,
-            float cornerRadius, int alpha255, Context ctx
+            float cornerRadius, int alpha255, Context ctx, int opacityPct
     ) {
         if (canvas == null || alpha255 <= 0) return;
         int w = right - left;
@@ -5149,7 +5161,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         boolean isDark = ctx != null
                 && (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        int matOverlay = GlassStyleConfig.getMaterialYouOverlayColor(ctx, isDark, GlassStyleConfig.sWidgetOpacity);
+        int matOverlay = GlassStyleConfig.getMaterialYouOverlayColor(ctx, isDark, opacityPct);
         if (matOverlay == 0) return;
         int ovA = Math.round(Color.alpha(matOverlay) * (alpha255 / 255f));
         if (ovA <= 0) return;
@@ -5327,8 +5339,14 @@ public class XposedInit implements IXposedHookLoadPackage {
             XposedBridge.hookAllMethods(drwCls, "buildColorFilter", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    if (!GlassStyleConfig.isCustomWidgetTint()) return;
                     if (param.args == null || param.args.length < 2 || !(param.args[1] instanceof Integer)) return;
+                    boolean isDrawer = (param.thisObject instanceof Drawable)
+                            && sDrawerFrostedDrawables.contains((Drawable) param.thisObject);
+                    int opacityPct = isDrawer ? GlassStyleConfig.sDrawerOpacity : GlassStyleConfig.sWidgetOpacity;
+                    boolean customTint = isDrawer
+                            ? (opacityPct != BlurPrefs.DEFAULT_GLASS_OPACITY || BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode))
+                            : GlassStyleConfig.isCustomWidgetTint();
+                    if (!customTint) return;
                     try {
                         Context ctx = sAppContext;
                         if (param.thisObject instanceof Drawable) {
@@ -5339,7 +5357,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 && (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                                 == Configuration.UI_MODE_NIGHT_YES;
                         int origColor = (Integer) param.args[1];
-                        param.args[1] = GlassStyleConfig.adjustTintColor(ctx, origColor, isDark, GlassStyleConfig.sWidgetOpacity);
+                        param.args[1] = GlassStyleConfig.adjustTintColor(ctx, origColor, isDark, opacityPct);
                     } catch (Throwable ignored) {}
                 }
             });
@@ -5350,7 +5368,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                     if (!(param.thisObject instanceof Drawable)) return;
                     Drawable d = (Drawable) param.thisObject;
                     sAllFrostedDrawables.add(d);
-                    if (!GlassStyleConfig.isCustomWidgetTint()) return;
+                    boolean isDrawer = sDrawerFrostedDrawables.contains(d);
+                    int opacityPct = isDrawer ? GlassStyleConfig.sDrawerOpacity : GlassStyleConfig.sWidgetOpacity;
+                    boolean customTint = isDrawer
+                            ? (opacityPct != BlurPrefs.DEFAULT_GLASS_OPACITY || BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode))
+                            : GlassStyleConfig.isCustomWidgetTint();
+                    if (!customTint) return;
                     try {
                         Object ctxObj = XposedHelpers.getObjectField(d, "context");
                         Context ctx = (ctxObj instanceof Context) ? (Context) ctxObj : sAppContext;
@@ -5360,7 +5383,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         Object tpObj = XposedHelpers.getObjectField(d, "tintPaint");
                         if (tpObj instanceof Paint) {
                             Paint tp = (Paint) tpObj;
-                            int adjusted = GlassStyleConfig.adjustTintColor(ctx, tp.getColor(), isDark, GlassStyleConfig.sWidgetOpacity);
+                            int adjusted = GlassStyleConfig.adjustTintColor(ctx, tp.getColor(), isDark, opacityPct);
                             tp.setColor(adjusted);
                         }
                     } catch (Throwable ignored) {}
@@ -5388,8 +5411,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                     if (!(param.thisObject instanceof Drawable)) return;
                     Drawable d = (Drawable) param.thisObject;
                     sAllFrostedDrawables.add(d);
+                    boolean isDrawer = sDrawerFrostedDrawables.contains(d);
                     boolean needTint = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode);
-                    boolean needBorder = GlassStyleConfig.sWidgetBorder;
+                    boolean needBorder = isDrawer ? GlassStyleConfig.sDrawerBorder : GlassStyleConfig.sWidgetBorder;
                     if (!needTint && !needBorder) return;
                     if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Canvas)) return;
                     if (sCustomBorderFrostedDrawables.contains(d)) return;
@@ -5433,7 +5457,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                         cornerR = Math.min(24f * density, Math.min(b.width(), b.height()) * 0.5f);
                     }
                     if (needTint) {
-                        drawFrostedMaterialOverlay(canvas, b.left, b.top, b.right, b.bottom, cornerR, alpha255, ctx);
+                        int opacityPct = isDrawer ? GlassStyleConfig.sDrawerOpacity : GlassStyleConfig.sWidgetOpacity;
+                        drawFrostedMaterialOverlay(canvas, b.left, b.top, b.right, b.bottom, cornerR, alpha255, ctx, opacityPct);
                     }
                     if (needBorder) {
                         drawFrostedSpecularBorder(canvas, d, b.left, b.top, b.right, b.bottom, cornerR, alpha255, ctx);
@@ -5626,7 +5651,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     }
                 });
             } catch (Throwable ignored) {}
-            Log.e(TAG, "Hooked ClearAllButton for Recents frosted glass blur!");
+            Log.i(TAG, "Hooked ClearAllButton for Recents frosted glass blur!");
         } catch (Throwable t) {
             Log.e(TAG, "ClearAllButton hook check: " + t.getMessage());
         }
@@ -5671,7 +5696,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     }
                 }
             }); } catch (Throwable ignored) {}
-            Log.e(TAG, "Hooked IconAppChipView for Recents frosted glass blur!");
+            Log.i(TAG, "Hooked IconAppChipView for Recents frosted glass blur!");
         } catch (Throwable t) {
             Log.e(TAG, "IconAppChipView hook check: " + t.getMessage());
         }
@@ -5746,7 +5771,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         }
                     }
                 }); } catch (Throwable ignored) {}
-                Log.e(TAG, "Hooked " + clsName + " for Recents frosted glass blur!");
+                Log.i(TAG, "Hooked " + clsName + " for Recents frosted glass blur!");
             } catch (Throwable ignored) {}
         }
 
@@ -5791,7 +5816,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             try { XposedBridge.hookAllMethods(thumbCls, "setState", invalidateSnapCache); } catch (Throwable ignored) {}
             try { XposedBridge.hookAllMethods(thumbCls, "drawSnapshot", invalidateSnapCache); } catch (Throwable ignored) {}
             try { XposedBridge.hookAllMethods(thumbCls, "setImageMatrix", invalidateSnapCache); } catch (Throwable ignored) {}
-            Log.e(TAG, "Hooked TaskThumbnailView.updateMenuOpenProgress & snapshot cache invalidation!");
+            Log.i(TAG, "Hooked TaskThumbnailView.updateMenuOpenProgress & snapshot cache invalidation!");
         } catch (Throwable ignored) {}
     }
 
