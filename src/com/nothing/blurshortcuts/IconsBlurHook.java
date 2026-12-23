@@ -1684,12 +1684,17 @@ public class IconsBlurHook {
 
                         if (viewType == VIEW_TYPE_ALL_APPS) {
                             if (!sPrefAllAppsMono || !sPrefIconGenEnabled) return;
-                            // If this app is overridden to "system", keep stock icon untouched
-                            ComponentName appComp = extractComponentFromView(view);
-                            String appPkg = (appComp != null) ? appComp.getPackageName() : extractPackageFromView(view);
-                            if (appPkg != null && BlurPrefs.ICON_STYLE_SYSTEM.equals(
-                                    LiveIconGenerator.resolveEffectiveStyle(appPkg, sPrefIconGenStyle, sIconOverrides))) {
+                            // Fast path at 120 FPS: skip per-frame component extraction when no per-app overrides exist
+                            if (BlurPrefs.ICON_STYLE_SYSTEM.equals(sPrefIconGenStyle) && sIconOverrides.isEmpty()) {
                                 return;
+                            }
+                            if (!sIconOverrides.isEmpty()) {
+                                ComponentName appComp = extractComponentFromView(view);
+                                String appPkg = (appComp != null) ? appComp.getPackageName() : extractPackageFromView(view);
+                                if (appPkg != null && BlurPrefs.ICON_STYLE_SYSTEM.equals(
+                                        LiveIconGenerator.resolveEffectiveStyle(appPkg, sPrefIconGenStyle, sIconOverrides))) {
+                                    return;
+                                }
                             }
 
                             if (!AppDrawerGlassHooks.isEnabled()) {

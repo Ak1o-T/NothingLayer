@@ -154,6 +154,12 @@ public final class AppDrawerGlassHooks {
             Collections.synchronizedMap(new WeakHashMap<Object, Long>());
     private static RenderNode sSearchBlurNode;
     private static boolean sRecordingSearchBlur = false;
+    private static volatile boolean sComposeSearchBarDetected = false;
+    private static volatile boolean sLegacySearchScanDone = false;
+    private static LinearGradient sSearchPillBorderGrad;
+    private static float sSearchPillGradW = -1f;
+    private static float sSearchPillGradH = -1f;
+    private static boolean sSearchPillGradDark = false;
     private static final Path sSearchPillClipPath = new Path();
     private static final RectF sSearchPillRect = new RectF();
     private static final Paint sSearchPillTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -597,7 +603,8 @@ public final class AppDrawerGlassHooks {
         XposedBridge.hookAllMethods(appsContainerCls, "dispatchDraw", new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
-                if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
+                if (!sPrefEnabled || sRecordingSearchBlur || sComposeSearchBarDetected) return;
+                if (!(param.thisObject instanceof View)) return;
                 updateSearchPillBeforeDraw((View) param.thisObject);
             }
         });
@@ -653,13 +660,17 @@ public final class AppDrawerGlassHooks {
             protected void beforeHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof View)) return;
                 View rv = (View) param.thisObject;
-                synchronized (sRecyclerViews) {
-                    sRecyclerViews.add(rv);
+                if (!sRecordingSearchBlur) {
+                    synchronized (sRecyclerViews) {
+                        sRecyclerViews.add(rv);
+                    }
+                    applyRecyclerViewPanelGlass(rv);
                 }
-                applyRecyclerViewPanelGlass(rv);
                 if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
                     drawFolderStylePanels(rv, (Canvas) param.args[0]);
-                    updateSearchPillBeforeDraw(rv);
+                    if (!sRecordingSearchBlur && !sComposeSearchBarDetected) {
+                        updateSearchPillBeforeDraw(rv);
+                    }
                 }
             }
         });
@@ -1413,6 +1424,7 @@ public final class AppDrawerGlassHooks {
                     if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
                     View acv = (View) param.thisObject;
                     if (isDrawerSearchBarComposeView(acv)) {
+                        sComposeSearchBarDetected = true;
                         synchronized (sSearchComposeViews) {
                             sSearchComposeViews.add(acv);
                         }
@@ -1561,16 +1573,25 @@ public final class AppDrawerGlassHooks {
                                 nativeCanvas.drawRect(0f, 0f, w, h, sSearchPillTintPaint);
                                 nativeCanvas.restore();
 
-                                // Crisp directional specular glass border (matches HUN & cards)
+                                // Crisp directional specular glass border (cached LinearGradient -> 0 allocs/frame at 120 FPS)
                                 if (GlassStyleConfig.sDrawerBorder) {
                                     float strokeW = Math.max(2f, 1.1f * density);
                                     sSearchPillBorderPaint.setStrokeWidth(strokeW);
-                                    int[] gradColors = isDark
-                                            ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
-                                            : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
-                                    sSearchPillBorderPaint.setShader(new LinearGradient(
-                                            0f, 0f, w, h, gradColors,
-                                            GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP));
+                                    if (sSearchPillBorderGrad == null
+                                            || Math.abs(sSearchPillGradW - w) > 0.5f
+                                            || Math.abs(sSearchPillGradH - h) > 0.5f
+                                            || sSearchPillGradDark != isDark) {
+                                        int[] gradColors = isDark
+                                                ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
+                                                : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
+                                        sSearchPillBorderGrad = new LinearGradient(
+                                                0f, 0f, w, h, gradColors,
+                                                GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP);
+                                        sSearchPillGradW = w;
+                                        sSearchPillGradH = h;
+                                        sSearchPillGradDark = isDark;
+                                    }
+                                    sSearchPillBorderPaint.setShader(sSearchPillBorderGrad);
                                     float halfS = strokeW * 0.5f;
                                     sSearchPillRect.set(halfS, halfS, w - halfS, h - halfS);
                                     nativeCanvas.drawRoundRect(sSearchPillRect, pillRadius - halfS, pillRadius - halfS, sSearchPillBorderPaint);
@@ -2080,7 +2101,7 @@ public final class AppDrawerGlassHooks {
     }
 
     private static void updateSearchPillBeforeDraw(View anchorView) {
-        if (anchorView == null) return;
+        if (anchorView == null || sRecordingSearchBlur || sComposeSearchBarDetected) return;
         try {
             Context ctx = anchorView.getContext();
             if (ctx == null || ctx.getResources() == null) return;
@@ -2097,6 +2118,8 @@ public final class AppDrawerGlassHooks {
                 }
             }
             if (candidates.isEmpty()) {
+                if (sLegacySearchScanDone) return;
+                sLegacySearchScanDone = true;
                 View root = anchorView.getRootView();
                 findSearchLayoutsRecursive(root, candidates);
                 if (candidates.isEmpty() && root != null) {
@@ -2594,6 +2617,7 @@ public final class AppDrawerGlassHooks {
     }
 
     private static void refreshLive() {
+        sLegacySearchScanDone = false;
         // 0. Release GPU search pill RenderNode & coordinator cache when disabled, or re-tint drawer drawables live
         try {
             if (!sPrefEnabled) {

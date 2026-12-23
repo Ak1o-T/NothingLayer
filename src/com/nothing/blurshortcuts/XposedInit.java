@@ -157,6 +157,15 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final float[] sCornerRadii = new float[8];
     private static final Matrix sShortcutMatrix = new Matrix();
     private static final float[] sShortcutMatrixValues = new float[9];
+    private static Method sShortcutGetDrawContextMethod = null;
+    private static Method sShortcutGetCanvasMethod = null;
+    private static Method sShortcutGetSizeMethod = null;
+    private static Field sNotifParentField = null;
+    private static Field sContainingNotifField = null;
+    private static Method sIsAlignedToRightMethod = null;
+    private static volatile boolean sNotifParentLookedUp = false;
+    private static volatile boolean sContainingNotifLookedUp = false;
+    private static volatile boolean sAlignedRightLookedUp = false;
 
     // Pre-reflected fast fields & methods for 120 FPS notification rendering
     private static final Map<View, ViewTreeObserver.OnPreDrawListener> sHunPreDrawListeners =
@@ -999,9 +1008,23 @@ public class XposedInit implements IXposedHookLoadPackage {
                                     Object drawScope = param.args[5];
                                     Object viewModel = param.args[3];
                                     
-                                    // Extract native Canvas from Compose DrawScope
-                                    Object drawContext = XposedHelpers.callMethod(drawScope, "getDrawContext");
-                                    Object composeCanvas = XposedHelpers.callMethod(drawContext, "getCanvas");
+                                    // Extract native Canvas from Compose DrawScope (cached reflection for 120 FPS)
+                                    if (sShortcutGetDrawContextMethod == null) {
+                                        sShortcutGetDrawContextMethod = HookUtils.findMethodSafe(drawScope.getClass(), "getDrawContext");
+                                    }
+                                    Object drawContext = (sShortcutGetDrawContextMethod != null)
+                                            ? sShortcutGetDrawContextMethod.invoke(drawScope)
+                                            : XposedHelpers.callMethod(drawScope, "getDrawContext");
+                                    if (drawContext == null) {
+                                        param.setResult(null);
+                                        return;
+                                    }
+                                    if (sShortcutGetCanvasMethod == null) {
+                                        sShortcutGetCanvasMethod = HookUtils.findMethodSafe(drawContext.getClass(), "getCanvas");
+                                    }
+                                    Object composeCanvas = (sShortcutGetCanvasMethod != null)
+                                            ? sShortcutGetCanvasMethod.invoke(drawContext)
+                                            : XposedHelpers.callMethod(drawContext, "getCanvas");
                                     Canvas nativeCanvas = getNativeCanvas(composeCanvas);
 
                                     if (nativeCanvas == null) {
@@ -1029,7 +1052,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                                     // Respond to theme change in real-time
                                     if (lastUiMode != -1 && lastUiMode != currentUiMode) {
-                                        Log.e(TAG, "Theme mode changed to " + (isDark ? "DARK" : "LIGHT") + "! Updating drawables.");
+                                        Log.i(TAG, "Theme mode changed to " + (isDark ? "DARK" : "LIGHT") + "! Updating drawables.");
                                         if (onThemeChangedMethod != null) {
                                             try {
                                                 if (leftDrawable != null) onThemeChangedMethod.invoke(leftDrawable);
@@ -1041,7 +1064,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                                     }
                                     lastUiMode = currentUiMode;
 
-                                    long sizeBits = (Long) XposedHelpers.callMethod(drawScope, "getSize-NH-jbRc");
+                                    if (sShortcutGetSizeMethod == null) {
+                                        sShortcutGetSizeMethod = HookUtils.findPrefixedMethod(drawScope.getClass(), "getSize-", "getSize-NH-jbRc");
+                                    }
+                                    long sizeBits = (sShortcutGetSizeMethod != null)
+                                            ? (Long) sShortcutGetSizeMethod.invoke(drawScope)
+                                            : (Long) XposedHelpers.callMethod(drawScope, "getSize-NH-jbRc");
                                     float width = Float.intBitsToFloat((int) (sizeBits >> 32));
                                     float height = Float.intBitsToFloat((int) (sizeBits & 0xFFFFFFFFL));
                                     float radius = Math.min(width, height) / 2.0f;
@@ -2516,7 +2544,13 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 } catch (Throwable ignored) {}
                                 if (!groupExpanded) {
                                     try {
-                                        Object parentRow = XposedHelpers.getObjectField(row, "mNotificationParent");
+                                        if (!sNotifParentLookedUp) {
+                                            sNotifParentField = HookUtils.findFieldSafe(row.getClass(), "mNotificationParent");
+                                            sNotifParentLookedUp = true;
+                                        }
+                                        Object parentRow = (sNotifParentField != null)
+                                                ? sNotifParentField.get(row)
+                                                : null;
                                         if (parentRow != null) {
                                             if (sIsGroupExpandedMethod != null) {
                                                 groupExpanded = (Boolean) sIsGroupExpandedMethod.invoke(parentRow);
@@ -2532,7 +2566,13 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 while (vp != null) {
                                     if (vp.getClass().getName().contains("ChildrenContainer")) {
                                         try {
-                                            Object contNotif = XposedHelpers.getObjectField(vp, "mContainingNotification");
+                                            if (!sContainingNotifLookedUp) {
+                                                sContainingNotifField = HookUtils.findFieldSafe(vp.getClass(), "mContainingNotification");
+                                                sContainingNotifLookedUp = true;
+                                            }
+                                            Object contNotif = (sContainingNotifField != null)
+                                                    ? sContainingNotifField.get(vp)
+                                                    : null;
                                             if (contNotif != null) {
                                                 if (sIsGroupExpandedMethod != null) {
                                                     groupExpanded = (Boolean) sIsGroupExpandedMethod.invoke(contNotif);
@@ -2737,7 +2777,13 @@ public class XposedInit implements IXposedHookLoadPackage {
                     boolean alignedRight = false;
                     if (isShelf) {
                         try {
-                            alignedRight = (Boolean) XposedHelpers.callMethod(bgView, "isAlignedToRight");
+                            if (!sAlignedRightLookedUp) {
+                                sIsAlignedToRightMethod = HookUtils.findMethodSafe(bgView.getClass(), "isAlignedToRight");
+                                sAlignedRightLookedUp = true;
+                            }
+                            if (sIsAlignedToRightMethod != null) {
+                                alignedRight = (Boolean) sIsAlignedToRightMethod.invoke(bgView);
+                            }
                         } catch (Throwable ignored) {}
                     }
 
@@ -5144,6 +5190,29 @@ public class XposedInit implements IXposedHookLoadPackage {
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<ClassLoader, Boolean>()));
     private static final java.util.Map<Class<?>, Field> sFrostedClipRadiusFields =
             Collections.synchronizedMap(new WeakHashMap<Class<?>, Field>());
+    private static final java.util.Map<Class<?>, Field> sFrostedContextFields =
+            Collections.synchronizedMap(new WeakHashMap<Class<?>, Field>());
+
+    private static Context getFrostedDrawableContext(Drawable d) {
+        if (d == null) return sAppContext;
+        Class<?> cls = d.getClass();
+        Field f;
+        synchronized (sFrostedContextFields) {
+            if (sFrostedContextFields.containsKey(cls)) {
+                f = sFrostedContextFields.get(cls);
+            } else {
+                f = HookUtils.findFieldSafe(cls, "context");
+                sFrostedContextFields.put(cls, f);
+            }
+        }
+        if (f != null) {
+            try {
+                Object val = f.get(d);
+                if (val instanceof Context) return (Context) val;
+            } catch (Throwable ignored) {}
+        }
+        return sAppContext;
+    }
     private static final RectF sFrostedBorderRectF = new RectF();
     private static final Paint sFrostedMaterialTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     static {
@@ -5423,11 +5492,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     int alpha255 = d.getAlpha();
                     if (alpha255 <= 0) return;
 
-                    Context ctx = sAppContext;
-                    try {
-                        Object ctxObj = XposedHelpers.getObjectField(d, "context");
-                        if (ctxObj instanceof Context) ctx = (Context) ctxObj;
-                    } catch (Throwable ignored) {}
+                    Context ctx = getFrostedDrawableContext(d);
 
                     float cornerR = -1f;
                     Float tracked = sFrostedClipRadii.get(d);
