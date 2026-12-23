@@ -123,6 +123,7 @@ public final class AppDrawerGlassHooks {
     private static Method sComposeGetInternalCanvas;
     private static Field sComposeInternalCanvasField;
     private static Method sComposeGetSize;
+    private static Method sComposeDrawContent;
     private static RenderNode sSearchBlurNode;
     private static boolean sRecordingSearchBlur = false;
     private static final Path sSearchPillClipPath = new Path();
@@ -1293,9 +1294,8 @@ public final class AppDrawerGlassHooks {
                 }
             }
 
-            // 5. Disable outline clipping on NTLauncherAllAppsContainerView & force transparent nav bar on Launcher Window
+            // 5. Force transparent nav bar on Launcher Window (keep stock containerOutlineProvider so top clips cleanly under status bar!)
             if (sPrefEnabled) {
-                try { container.setClipToOutline(false); } catch (Throwable ignored) {}
                 clearLauncherNavBarScrim(container.getContext());
             }
         } catch (Throwable ignored) {}
@@ -1495,6 +1495,37 @@ public final class AppDrawerGlassHooks {
 
             XposedBridge.hookAllMethods(bgNodeCls, "drawOutline", bgDrawHook);
             XposedBridge.hookAllMethods(bgNodeCls, "drawRect", bgDrawHook);
+
+            // Suppress DrawerSearchBar's Modifier.fillMaxWidth().drawWithCache { onDrawBehind { drawRect(...) } }
+            // which paints the opaque #1c1b1c bottom strip underneath the floating search pill.
+            Class<?> cacheDrawNodeCls = findClassSafe("androidx.compose.ui.draw.CacheDrawModifierNodeImpl", cl);
+            if (cacheDrawNodeCls != null) {
+                XposedBridge.hookAllMethods(cacheDrawNodeCls, "draw", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!sPrefEnabled || !Boolean.TRUE.equals(sInDrawerSearchBarDraw.get())) return;
+                        if (param.args == null || param.args.length == 0 || param.args[0] == null) return;
+                        View acv = sCurrentSearchComposeView;
+                        if (acv == null) return;
+                        try {
+                            Object scope = param.args[0];
+                            long sizeBits = extractComposeSize(scope);
+                            if (sizeBits == 0L) return;
+                            float w = Float.intBitsToFloat((int) (sizeBits >> 32));
+                            float h = Float.intBitsToFloat((int) (sizeBits & 0xFFFFFFFFL));
+                            if (w >= acv.getWidth() * 0.85f && h >= acv.getHeight() * 0.45f) {
+                                if (sComposeDrawContent == null) {
+                                    sComposeDrawContent = scope.getClass().getMethod("drawContent");
+                                    sComposeDrawContent.setAccessible(true);
+                                }
+                                sComposeDrawContent.invoke(scope);
+                                param.setResult(null);
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                });
+                Log.i(TAG, "Hooked Compose CacheDrawModifierNodeImpl.draw to suppress DrawerSearchBar bottom scrim");
+            }
             Log.i(TAG, "Hooked Compose drawer_search_bar BackgroundNode for frosted pill");
         } catch (Throwable t) {
             Log.w(TAG, "hookComposeSearchBar skipped: " + t.getMessage());

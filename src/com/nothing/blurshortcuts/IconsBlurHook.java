@@ -70,6 +70,18 @@ public class IconsBlurHook {
     private static volatile boolean sPendingIconRefresh = false;
     private static final Map<Object, Bitmap> originalInfoBitmaps = Collections.synchronizedMap(new WeakHashMap<Object, Bitmap>());
     private static final Map<Object, Boolean> generatedColorGlassInfos = Collections.synchronizedMap(new WeakHashMap<Object, Boolean>());
+    // Live ClockDrawableDelegate mode: 0=system, 1=mono_dark, 2=mono_light, 3=color_glass
+    private static final Map<Object, Integer> clockDelegateModes = Collections.synchronizedMap(new WeakHashMap<Object, Integer>());
+    private static final Set<Object> clockDelegateTouched = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
+    private static Field clockDelForegroundField;
+    private static Field clockDelAnimInfoField;
+    private static Field clockDelTimeField;
+    private static Field clockDelHostField;
+    private static Field clockAnimHourIdxField;
+    private static Field clockAnimMinIdxField;
+    private static Field clockAnimSecIdxField;
+    private static Method clockDelRescheduleMethod;
+    private static Method clockAnimApplyTimeMethod;
     private static final Map<View, FloatingAnimState> floatingAnimStates = Collections.synchronizedMap(new WeakHashMap<View, FloatingAnimState>());
     private static final Map<View, View> floatingOrigIconMap = Collections.synchronizedMap(new WeakHashMap<View, View>());
     private static final Set<View> activeAnimatingOrigIcons = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
@@ -205,6 +217,7 @@ public class IconsBlurHook {
         try { processedDrawables.clear(); } catch (Throwable ignored) {}
         try { themedViewTags.clear(); } catch (Throwable ignored) {}
         try { generatedColorGlassInfos.clear(); } catch (Throwable ignored) {}
+        try { clockDelegateModes.clear(); } catch (Throwable ignored) {}
         try { dragStates.clear(); } catch (Throwable ignored) {}
         try { floatingAnimStates.clear(); } catch (Throwable ignored) {}
         try { floatingFrostedDrawables.clear(); } catch (Throwable ignored) {}
@@ -1172,6 +1185,114 @@ public class IconsBlurHook {
             Log.i(TAG, "Successfully hooked ThemedIconDelegate.drawContent for centered Live Icon rendering!");
         } catch (Throwable t) {
             Log.w(TAG, "Could not hook ThemedIconDelegate.drawContent: " + t.getMessage());
+        }
+
+        // 4b-2. Hook ClockDrawableWrapper$ClockDrawableDelegate.drawContent so live ticking Clock hands
+        // render cleanly on frosted glass without the opaque white/dark circular clock-face plate
+        try {
+            Class<?> clockDelCls = XposedHelpers.findClass("com.android.launcher3.icons.ClockDrawableWrapper$ClockDrawableDelegate", cl);
+            Class<?> clockAnimCls = XposedHelpers.findClass("com.android.launcher3.icons.ClockDrawableWrapper$ClockAnimationInfo", cl);
+            clockDelForegroundField = findFieldRecursive(clockDelCls, "foreground");
+            clockDelAnimInfoField = findFieldRecursive(clockDelCls, "animInfo");
+            clockDelTimeField = findFieldRecursive(clockDelCls, "time");
+            clockDelHostField = findFieldRecursive(clockDelCls, "host");
+            try {
+                clockDelRescheduleMethod = clockDelCls.getDeclaredMethod("reschedule");
+                clockDelRescheduleMethod.setAccessible(true);
+            } catch (Throwable ignored) {}
+            if (clockAnimCls != null) {
+                clockAnimHourIdxField = findFieldRecursive(clockAnimCls, "hourLayerIndex");
+                clockAnimMinIdxField = findFieldRecursive(clockAnimCls, "minuteLayerIndex");
+                clockAnimSecIdxField = findFieldRecursive(clockAnimCls, "secondLayerIndex");
+                try {
+                    clockAnimApplyTimeMethod = clockAnimCls.getDeclaredMethod("applyTime", java.util.Calendar.class, LayerDrawable.class);
+                    clockAnimApplyTimeMethod.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+            XposedBridge.hookAllMethods(clockDelCls, "drawContent", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+                    if (param.args == null || param.args.length < 4) return;
+                    Object del = param.thisObject;
+                    Object fgObj = (clockDelForegroundField != null)
+                            ? clockDelForegroundField.get(del)
+                            : XposedHelpers.getObjectField(del, "foreground");
+                    if (!(fgObj instanceof LayerDrawable)) return;
+                    LayerDrawable fg = (LayerDrawable) fgObj;
+
+                    int mode = resolveClockDelegateMode(del);
+                    if (mode == 0) {
+                        if (clockDelegateTouched.remove(del)) {
+                            fg.setColorFilter(null);
+                            int n = fg.getNumberOfLayers();
+                            for (int i = 0; i < n; i++) {
+                                Drawable ld = fg.getDrawable(i);
+                                if (ld != null) ld.setColorFilter(null);
+                            }
+                        }
+                        return;
+                    }
+
+                    Canvas canvas = (Canvas) param.args[2];
+                    Rect bounds = (Rect) param.args[3];
+                    if (canvas == null || bounds == null || bounds.isEmpty()) return;
+
+                    Object animObj = (clockDelAnimInfoField != null) ? clockDelAnimInfoField.get(del) : null;
+                    int hIdx = -1, mIdx = -1, sIdx = -1;
+                    if (animObj != null) {
+                        try { if (clockAnimHourIdxField != null) hIdx = clockAnimHourIdxField.getInt(animObj); } catch (Throwable ignored) {}
+                        try { if (clockAnimMinIdxField != null) mIdx = clockAnimMinIdxField.getInt(animObj); } catch (Throwable ignored) {}
+                        try { if (clockAnimSecIdxField != null) sIdx = clockAnimSecIdxField.getInt(animObj); } catch (Throwable ignored) {}
+                    }
+
+                    try {
+                        Object timeObj = (clockDelTimeField != null) ? clockDelTimeField.get(del) : null;
+                        if (timeObj instanceof java.util.Calendar && animObj != null && clockAnimApplyTimeMethod != null) {
+                            ((java.util.Calendar) timeObj).setTimeInMillis(System.currentTimeMillis());
+                            clockAnimApplyTimeMethod.invoke(animObj, timeObj, fg);
+                        }
+                    } catch (Throwable ignored) {}
+
+                    clockDelegateTouched.add(del);
+                    ColorFilter cf = (mode == 1) ? DARK_GLYPH_FILTER
+                            : ((mode == 2) ? LIGHT_GLYPH_FILTER : null);
+                    if (fg.getBounds().isEmpty()) {
+                        fg.setBounds(bounds);
+                    }
+
+                    float scale = Math.max(0.70f, Math.min(1.30f, sPrefIconGenScale / 100.0f));
+                    int save = canvas.save();
+                    if (Math.abs(scale - 1.0f) > 0.005f) {
+                        canvas.scale(scale, scale, bounds.exactCenterX(), bounds.exactCenterY());
+                    }
+
+                    int layerCount = fg.getNumberOfLayers();
+                    boolean hasHandIndices = (hIdx >= 0 && hIdx < layerCount) || (mIdx >= 0 && mIdx < layerCount);
+                    if (hasHandIndices) {
+                        // Draw ONLY the live rotating hand layers (skips layer 0 opaque circular clock-face disc)
+                        for (int i = 0; i < layerCount; i++) {
+                            if (i != hIdx && i != mIdx && i != sIdx) continue;
+                            Drawable hand = fg.getDrawable(i);
+                            if (hand != null) {
+                                hand.setColorFilter(cf);
+                                hand.draw(canvas);
+                            }
+                        }
+                    } else {
+                        fg.setColorFilter(cf);
+                        fg.draw(canvas);
+                    }
+                    canvas.restoreToCount(save);
+
+                    if (clockDelRescheduleMethod != null) {
+                        try { clockDelRescheduleMethod.invoke(del); } catch (Throwable ignored) {}
+                    }
+                    param.setResult(null);
+                }
+            });
+            Log.i(TAG, "Successfully hooked ClockDrawableDelegate.drawContent for live frosted glass clock!");
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not hook ClockDrawableDelegate.drawContent: " + t.getMessage());
         }
 
         // 4c. Hook ClipIconView & FloatingIconView for live frosted glass open/close app animation
@@ -2195,6 +2316,67 @@ public class IconsBlurHook {
         outLoc[1] = y;
     }
 
+    private static int resolveClockDelegateMode(Object del) {
+        Integer cached = clockDelegateModes.get(del);
+        if (cached != null) return cached.intValue();
+        try {
+            Object hostObj = (clockDelHostField != null) ? clockDelHostField.get(del) : null;
+            View cbView = null;
+            if (hostObj instanceof Drawable) {
+                Drawable.Callback cb = ((Drawable) hostObj).getCallback();
+                if (cb instanceof View) cbView = (View) cb;
+            }
+            boolean blurAllowed;
+            boolean isDark = (lastSeenUiMode == Configuration.UI_MODE_NIGHT_YES);
+            String pkg = "com.google.android.deskclock";
+            if (cbView != null) {
+                int vt = getViewType(cbView);
+                blurAllowed = (vt == VIEW_TYPE_WORKSPACE && sPrefWorkspaceBlur)
+                        || (vt == VIEW_TYPE_FOLDER && sPrefFolderBlur)
+                        || (vt == VIEW_TYPE_ALL_APPS && sPrefAllAppsMono);
+                try {
+                    int um = cbView.getContext().getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                    isDark = (um == Configuration.UI_MODE_NIGHT_YES);
+                } catch (Throwable ignored) {}
+                String p = extractPackageFromView(cbView);
+                if (p != null && !p.isEmpty()) pkg = p;
+            } else {
+                blurAllowed = sPrefWorkspaceBlur || sPrefFolderBlur || sPrefAllAppsMono;
+            }
+            if (!blurAllowed || !sPrefIconGenEnabled) return 0;
+            String effStyle = LiveIconGenerator.resolveEffectiveStyle(pkg, sPrefIconGenStyle, sIconOverrides);
+            if (BlurPrefs.ICON_STYLE_SYSTEM.equals(effStyle)) return 0;
+            if (BlurPrefs.ICON_STYLE_COLOR_GLASS.equals(effStyle)) return 3;
+            return isDark ? 1 : 2;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static Object findClockDelegate(Object delegate) {
+        int depth = 0;
+        Object cur = delegate;
+        while (cur != null && depth < 4) {
+            String cn = cur.getClass().getName();
+            if (cn.contains("ClockDrawableDelegate")) {
+                return cur;
+            }
+            if (cn.contains("AutomatedIconDelegate")) {
+                try {
+                    Object parent = XposedHelpers.getObjectField(cur, "parentDelegate");
+                    if (parent == cur) break;
+                    cur = parent;
+                    depth++;
+                    continue;
+                } catch (Throwable ignored) {
+                    break;
+                }
+            }
+            break;
+        }
+        return null;
+    }
+
     private static void sanitizeDelegate(Object delegate, boolean isDark) {
         if (delegate == null) return;
         int targetFg = isDark ? 0xFFF1F1F1 : 0xFF303030;
@@ -3146,7 +3328,10 @@ public class IconsBlurHook {
             return;
         }
 
-        if (!viewClassName.contains("BubbleTextView") && !viewClassName.contains("FolderIcon") && !isHighlight) {
+        if (!viewClassName.contains("BubbleTextView")
+                && !viewClassName.contains("PredictedAppIcon")
+                && !viewClassName.contains("FolderIcon")
+                && !isHighlight) {
             cleanedDrawableUiMode.put(drawable, uiMode);
             return;
         }
@@ -3174,6 +3359,16 @@ public class IconsBlurHook {
                 && sPrefIconGenEnabled
                 && BlurPrefs.ICON_STYLE_COLOR_GLASS.equals(effectiveStyle);
 
+        // Detect live ClockDrawableDelegate (direct or wrapped inside AutomatedIconDelegate.parentDelegate)
+        Object delegate = null;
+        Object clockDelegate = null;
+        try {
+            delegate = (fbdDelegateField != null)
+                    ? fbdDelegateField.get(drawable)
+                    : XposedHelpers.getObjectField(drawable, "delegate");
+            clockDelegate = findClockDelegate(delegate);
+        } catch (Throwable ignored) {}
+
         // Configure FastBitmapDrawable paint
         try {
             Paint p = (Paint) ((fbdPaintField != null)
@@ -3183,7 +3378,7 @@ public class IconsBlurHook {
                 if (p.getAlpha() == 0) {
                     p.setAlpha(255);
                 }
-                if (useSystemUntouched || useColorGlass) {
+                if (useSystemUntouched || useColorGlass || clockDelegate != null) {
                     if (p.getColorFilter() != null) {
                         p.setColorFilter(null);
                     }
@@ -3195,9 +3390,6 @@ public class IconsBlurHook {
 
         // Sanitize or restore inner delegate for desktop / folder / drawer icons
         try {
-            Object delegate = (fbdDelegateField != null)
-                    ? fbdDelegateField.get(drawable)
-                    : XposedHelpers.getObjectField(drawable, "delegate");
             if (delegate != null) {
                 if (useSystemUntouched) {
                     restoreDelegate(delegate);
@@ -3205,9 +3397,17 @@ public class IconsBlurHook {
                     sanitizeDelegate(delegate, isDark);
                 }
             }
+            if (clockDelegate != null) {
+                int clockMode = useSystemUntouched ? 0 : (useColorGlass ? 3 : (isDark ? 1 : 2));
+                clockDelegateModes.put(clockDelegate, clockMode);
+            }
         } catch (Throwable ignored) {}
 
         cleanedDrawableUiMode.put(drawable, uiMode);
+
+        // Live ClockDrawableDelegate renders its live rotating hands directly in drawContent;
+        // do not replace bitmapInfo.icon with a static bitmap.
+        if (clockDelegate != null) return;
 
         if (processedDrawables.contains(drawable)) return;
         processedDrawables.add(drawable);
