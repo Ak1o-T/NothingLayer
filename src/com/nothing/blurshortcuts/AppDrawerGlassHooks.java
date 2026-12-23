@@ -140,6 +140,9 @@ public final class AppDrawerGlassHooks {
     private static Field sComposeInternalCanvasField;
     private static Method sComposeGetSize;
     private static Method sComposeDrawContent;
+    private static Field sBgNodeColorField;
+    private static Field sBgNodeAlphaField;
+    private static Field sBgNodeBrushField;
     private static RenderNode sSearchBlurNode;
     private static boolean sRecordingSearchBlur = false;
     private static final Path sSearchPillClipPath = new Path();
@@ -1371,6 +1374,9 @@ public final class AppDrawerGlassHooks {
             Class<?> acvCls = findClassSafe("androidx.compose.ui.platform.AndroidComposeView", cl);
             Class<?> bgNodeCls = findClassSafe("androidx.compose.foundation.BackgroundNode", cl);
             if (acvCls == null || bgNodeCls == null) return;
+            sBgNodeColorField = findFieldSafe(bgNodeCls, "color");
+            sBgNodeAlphaField = findFieldSafe(bgNodeCls, "alpha");
+            sBgNodeBrushField = findFieldSafe(bgNodeCls, "brush");
 
             XposedBridge.hookAllMethods(acvCls, "dispatchDraw", new XC_MethodHook() {
                 @Override
@@ -1615,6 +1621,31 @@ public final class AppDrawerGlassHooks {
         return sDrawerSearchListId > 0 && parent.getId() == sDrawerSearchListId;
     }
 
+    private static int extractBgNodeEffectiveAlpha(Object bgNode) {
+        if (bgNode == null || sBgNodeColorField == null) return 255;
+        try {
+            long colorBits = sBgNodeColorField.getLong(bgNode);
+            float nodeAlpha = (sBgNodeAlphaField != null) ? sBgNodeAlphaField.getFloat(bgNode) : 1.0f;
+            if (nodeAlpha <= 0.01f) return 0;
+            // Color.Unspecified (16L): if brush is null nothing is drawn; if brush != null leave untouched
+            if (colorBits == 16L) {
+                Object brush = (sBgNodeBrushField != null) ? sBgNodeBrushField.get(bgNode) : null;
+                return (brush == null) ? 0 : 128;
+            }
+            int colorAlpha;
+            if ((colorBits & 0x3FL) == 0L) {
+                // Standard sRGB Compose Color: top 32 bits are ARGB
+                colorAlpha = (int) ((colorBits >>> 56) & 0xFFL);
+            } else {
+                // Non-sRGB Compose Color: bits 6..15 hold 10-bit alpha
+                colorAlpha = Math.round((((colorBits >>> 6) & 0x3FFL) / 1023.0f) * 255.0f);
+            }
+            return Math.round(colorAlpha * Math.max(0f, Math.min(1f, nodeAlpha)));
+        } catch (Throwable ignored) {
+            return 255;
+        }
+    }
+
     /**
      * Renders Universal Search cards (Suggested Apps 2x4, Matched Apps, Messages/Contacts/Settings,
      * Search With) with the exact same live 120 FPS FrostedBackdropDrawable + specular border as
@@ -1624,6 +1655,13 @@ public final class AppDrawerGlassHooks {
         View acv = sCurrentSearchListComposeView;
         if (acv == null) return;
         try {
+            // Only replace OPAQUE card backgrounds; leave transparent & translucent touch/pressed/focus
+            // row highlights untouched so tapping rows never spawns a second frosted box or border.
+            int effectiveAlpha = extractBgNodeEffectiveAlpha(param.thisObject);
+            if (effectiveAlpha < 180) {
+                return;
+            }
+
             Object scope = param.args[0];
             Canvas nativeCanvas = extractComposeNativeCanvas(scope);
             if (nativeCanvas == null) return;
