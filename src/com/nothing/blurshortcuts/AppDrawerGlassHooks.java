@@ -173,7 +173,6 @@ public final class AppDrawerGlassHooks {
     private static final RectF sTmpPanelRect = new RectF();
     private static volatile boolean sLoggedUnknownPanelType = false;
     private static volatile boolean sLoggedSearchTree = false;
-    private static volatile boolean sScannedSearchTree = false;
 
     private static volatile int sOrigSheetColorFallback = 0;
     private static volatile int sOrigSheetColorOverBlur = 0;
@@ -2537,19 +2536,6 @@ public final class AppDrawerGlassHooks {
         // Airy Recents-style backdrop scrim over full-depth blurred wallpaper (50% = light Recents tint)
         int baseTint = isDark ? 0x46101014 : 0x4CF2F3F7;
         return GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sDrawerOpacity);
-    }
-
-    private static int computeSearchPillColor(Context ctx, boolean isDark) {
-        // Elevated glass pill slightly brighter than the drawer scrim for crisp separation
-        if (BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)) {
-            int base = isDark ? 0x48323640 : 0x72FFFFFF;
-            return GlassStyleConfig.adjustTintColor(ctx, base, isDark, GlassStyleConfig.sDrawerOpacity);
-        }
-        int base = isDark ? 0x28FFFFFF : 0x6EFFFFFF;
-        int p = Math.max(0, Math.min(100, GlassStyleConfig.sDrawerOpacity));
-        float scale = 0.65f + (p / 100.0f) * 0.70f;
-        int a = Math.max(0x18, Math.min(0xCC, Math.round(Color.alpha(base) * scale)));
-        return Color.argb(a, Color.red(base), Color.green(base), Color.blue(base));
     }
 
     private static boolean isDarkMode(Context ctx) {

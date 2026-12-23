@@ -92,7 +92,8 @@ public final class LauncherPerfAndAnimHooks {
     // =========================================================================
     // 25. Lighter Launcher Main Thread
     // =========================================================================
-    private static final Map<Long, Float> sCornerRadiusCache = new HashMap<>();
+    private static final Map<Long, Float> sCornerRadiusCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private static WeakReference<Object> sTaskbarRootRef = null;
     private static long sLastTaskbarScan = 0L;
     private static boolean sRunningTaskbarFirst = false;

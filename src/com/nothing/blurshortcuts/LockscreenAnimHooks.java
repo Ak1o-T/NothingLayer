@@ -82,7 +82,8 @@ public final class LockscreenAnimHooks {
     // 1. AOD Widget Crossfade
     // =========================================================================
     private static final long CROSSFADE_DURATION_MS = 500L;
-    private static final WeakHashMap<View, ValueAnimator> sRunningCrossfades = new WeakHashMap<>();
+    private static final java.util.Map<View, ValueAnimator> sRunningCrossfades =
+            java.util.Collections.synchronizedMap(new WeakHashMap<View, ValueAnimator>());
     private static volatile long sWidgetOpaqueUntil = 0L;
     private static volatile boolean sWidgetAodStyle = false;
 

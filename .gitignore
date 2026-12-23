@@ -2,6 +2,7 @@ bin/classes/
 bin/dex/
 bin/compiled_res/
 bin/native/
+bin/xposed_lib/
 bin/*.idsig
 bin/*.png
 bin/*.xml
