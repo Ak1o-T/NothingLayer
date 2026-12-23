@@ -156,6 +156,9 @@ public final class AppDrawerGlassHooks {
     private static Method sCoordIsAttachedMethod;
     private static final Map<Object, Long> sSearchCardCoordPos =
             Collections.synchronizedMap(new WeakHashMap<Object, Long>());
+    private static volatile WeakReference<Object> sSearchBarCoordRef = new WeakReference<>(null);
+    private static volatile int sLastSearchBarScreenY = Integer.MIN_VALUE;
+    private static volatile boolean sSearchBarLayerDirty = false;
     private static RenderNode sSearchBlurNode;
     private static boolean sRecordingSearchBlur = false;
     private static volatile boolean sComposeSearchBarDetected = false;
@@ -216,6 +219,7 @@ public final class AppDrawerGlassHooks {
     private static Field sPredBgPaintField;
     private static Field sPredBgRadiusField;
     private static Field sIsDefaultDrawerField;
+    private static Field sIsSearchingField;
     private static Field sEntranceContainerField;
     private static Class<?> sSmartFolderCardCls;
     private static Class<?> sSmartEntranceCardCls;
@@ -565,6 +569,7 @@ public final class AppDrawerGlassHooks {
                             if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
                         }
                     }
+                    invalidateSearchBarLayer();
                     synchronized (sSearchListComposeViews) {
                         for (View cv : sSearchListComposeViews) {
                             if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
@@ -587,6 +592,7 @@ public final class AppDrawerGlassHooks {
         sBottomSheetColorFallbackField = findFieldSafe(appsContainerCls, "mBottomSheetBackgroundColorBlurFallback");
         sBottomSheetColorOverBlurField = findFieldSafe(appsContainerCls, "mBottomSheetBackgroundColorOverBlur");
         sIsDefaultDrawerField = findFieldSafe(appsContainerCls, "mIsDefaultDrawer");
+        sIsSearchingField = findFieldSafe(appsContainerCls, "mIsSearching");
         if (ntAppsContainerCls != null) {
             sNtForegroundPaintField = findFieldSafe(ntAppsContainerCls, "foregroundPaint");
             sNtDrawBgMaskField = findFieldSafe(ntAppsContainerCls, "drawBgMask");
@@ -604,6 +610,13 @@ public final class AppDrawerGlassHooks {
         };
         XposedBridge.hookAllMethods(appsContainerCls, "applyHeaderProtection", scrimPaintHook);
         XposedBridge.hookAllMethods(appsContainerCls, "onFinishInflate", scrimPaintHook);
+        XposedBridge.hookAllMethods(appsContainerCls, "animateToSearchState", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!sPrefEnabled) return;
+                invalidateSearchBarLayer();
+            }
+        });
         XposedBridge.hookAllMethods(appsContainerCls, "dispatchDraw", new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
@@ -674,11 +687,7 @@ public final class AppDrawerGlassHooks {
                         if (sWasInSearchMode) {
                             sWasInSearchMode = false;
                             sLastSearchListCardCount = 0;
-                            synchronized (sSearchComposeViews) {
-                                for (View cv : sSearchComposeViews) {
-                                    if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
-                                }
-                            }
+                            invalidateSearchBarLayer();
                         }
                     }
                 }
@@ -727,6 +736,7 @@ public final class AppDrawerGlassHooks {
                                 if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
                             }
                         }
+                        invalidateSearchBarLayer();
                     }
                 });
             }
@@ -1444,6 +1454,14 @@ public final class AppDrawerGlassHooks {
                         synchronized (sSearchComposeViews) {
                             sSearchComposeViews.add(acv);
                         }
+                        if (!sRecordingSearchBlur) {
+                            acv.getLocationOnScreen(sCardScreenLoc);
+                            if (sCardScreenLoc[1] != sLastSearchBarScreenY || sSearchBarLayerDirty) {
+                                sLastSearchBarScreenY = sCardScreenLoc[1];
+                                sSearchBarLayerDirty = false;
+                                invalidateSearchBarCoordinatorOnly();
+                            }
+                        }
                         sCurrentSearchComposeView = acv;
                         sInDrawerSearchBarDraw.set(Boolean.TRUE);
                     } else if (isDrawerSearchListComposeView(acv)) {
@@ -1452,11 +1470,7 @@ public final class AppDrawerGlassHooks {
                         }
                         if (!sRecordingSearchBlur) {
                             if (syncMovedSearchCardLayers()) {
-                                synchronized (sSearchComposeViews) {
-                                    for (View sv : sSearchComposeViews) {
-                                        if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
-                                    }
-                                }
+                                invalidateSearchBarLayer();
                             }
                         }
                         sCurrentSearchListComposeView = acv;
@@ -1536,9 +1550,19 @@ public final class AppDrawerGlassHooks {
                         boolean themeChanged = (prevUi != null && prevUi != uiMode);
                         sCardLastUiMode.put(acv, uiMode);
 
-                        extractNodeScreenPos(param.thisObject, acv, nativeCanvas, sTmpScreenXY, false);
-                        float screenX = sTmpScreenXY[0];
-                        float screenY = sTmpScreenXY[1];
+                        if (sModNodeCoordinatorField != null) {
+                            try {
+                                Object barCoord = sModNodeCoordinatorField.get(param.thisObject);
+                                if (barCoord != null) {
+                                    sSearchBarCoordRef = new WeakReference<>(barCoord);
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                        acv.getLocationOnScreen(sCardScreenLoc);
+                        nativeCanvas.getMatrix(sComposeCanvasMatrix);
+                        sComposeCanvasMatrix.getValues(sComposeMatrixValues);
+                        float screenX = sCardScreenLoc[0] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_X];
+                        float screenY = sCardScreenLoc[1] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_Y];
                         float pillRadius = h / 2.0f;
                         int iw = Math.round(w);
                         int ih = Math.round(h);
@@ -1571,30 +1595,10 @@ public final class AppDrawerGlassHooks {
                                         baseD.draw(rc);
                                     }
                                     // Foreground content behind pill:
-                                    // - In Search mode (SuggestItemView visible, search cards drawn, or drawer list hidden):
-                                    //   apply the same drawer scrim tint over baseD (prevents brightness jump!) + blur ONLY
-                                    //   the live search results list (never the hidden App Drawer icons!).
-                                    // - In normal App Drawer mode (both Smart Drawer and Default List):
-                                    //   blur appsView respecting its real visibility & alpha.
-                                    boolean inSearch = isSearchModeActive();
-                                    sWasInSearchMode = inSearch;
-                                    if (inSearch) {
-                                        sSearchPillTintPaint.setColor(computeDrawerScrimColor(ctx, isDark));
-                                        rc.drawRect(0f, 0f, iw, ih, sSearchPillTintPaint);
-                                        View activeSearchList = findVisibleSearchListHost();
-                                        if (activeSearchList != null) {
-                                            activeSearchList.getLocationOnScreen(sAppsViewScreenLoc);
-                                            float listAlpha = activeSearchList.getAlpha();
-                                            if (listAlpha > 0.05f) {
-                                                int layerSave = (listAlpha < 0.99f)
-                                                        ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(listAlpha * 255f))
-                                                        : rc.save();
-                                                rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
-                                                activeSearchList.draw(rc);
-                                                rc.restoreToCount(layerSave);
-                                            }
-                                        }
-                                    } else if (appsView.getVisibility() == View.VISIBLE && appsView.getAlpha() > 0.05f) {
+                                    // Both apps_list_view (Smart Drawer / Default List) and drawer_search_list (Search)
+                                    // live inside appsView; ViewGroup.dispatchDraw automatically draws only visible
+                                    // children with their live alpha, so switching App Drawer <-> Search never gets stuck.
+                                    if (appsView.getVisibility() == View.VISIBLE && appsView.getAlpha() > 0.05f) {
                                         appsView.getLocationOnScreen(sAppsViewScreenLoc);
                                         float appsAlpha = appsView.getAlpha();
                                         int layerSave = (appsAlpha < 0.99f)
@@ -1608,7 +1612,7 @@ public final class AppDrawerGlassHooks {
                                     sSearchBlurNode.endRecording();
                                 }
 
-                                float blurPx = Math.max(0f, Math.min(60f, GlassStyleConfig.sDrawerBlurDp * density * 0.55f));
+                                float blurPx = Math.max(0f, Math.min(42f, GlassStyleConfig.sDrawerBlurDp * density * 0.38f));
                                 RenderEffect eff = (blurPx >= 1.0f)
                                         ? GlassStyleConfig.createRecentsBlurEffect(blurPx)
                                         : null;
@@ -1622,8 +1626,8 @@ public final class AppDrawerGlassHooks {
                                 nativeCanvas.clipPath(sSearchPillClipPath);
                                 nativeCanvas.drawRenderNode(sSearchBlurNode);
 
-                                // Translucent frosted glass tint (Nothing Neutral / Material You + Density slider)
-                                int baseTint = isDark ? 0x5616161C : 0x68FFFFFF;
+                                // Translucent frosted glass tint (light enough in Light Theme so icons & photos shine through cleanly)
+                                int baseTint = isDark ? 0x3416161C : 0x24FFFFFF;
                                 sSearchPillTintPaint.setColor(
                                         GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sDrawerOpacity));
                                 nativeCanvas.drawRect(0f, 0f, w, h, sSearchPillTintPaint);
@@ -1731,6 +1735,28 @@ public final class AppDrawerGlassHooks {
         return sDrawerSearchListId > 0 && parent.getId() == sDrawerSearchListId;
     }
 
+    private static void invalidateSearchBarCoordinatorOnly() {
+        if (sCoordInvalidateLayerMethod == null) return;
+        try {
+            Object coord = sSearchBarCoordRef.get();
+            if (coord == null) return;
+            if (sCoordIsAttachedMethod != null && !Boolean.TRUE.equals(sCoordIsAttachedMethod.invoke(coord))) {
+                return;
+            }
+            sCoordInvalidateLayerMethod.invoke(coord);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void invalidateSearchBarLayer() {
+        sSearchBarLayerDirty = true;
+        invalidateSearchBarCoordinatorOnly();
+        synchronized (sSearchComposeViews) {
+            for (View cv : sSearchComposeViews) {
+                if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+            }
+        }
+    }
+
     private static boolean isInsideSmartFullSheet(View v) {
         if (v == null || sSmartFullSheetCls == null) return false;
         android.view.ViewParent p = v.getParent();
@@ -1742,33 +1768,18 @@ public final class AppDrawerGlassHooks {
     }
 
     private static boolean isSearchModeActive() {
-        // 1. Empty-search 2x4 SuggestItemView is visible
-        synchronized (sSuggestItemViews) {
-            for (View sv : sSuggestItemViews) {
-                if (sv != null && sv.isAttachedToWindow() && sv.isShown()
-                        && sv.getWidth() > 0 && sv.getHeight() > 0 && sv.getAlpha() > 0.05f) {
-                    return true;
-                }
-            }
+        // Primary, exact source of truth from Launcher3: ActivityAllAppsContainerView.mIsSearching
+        View appsView = sAppsViewRef.get();
+        if (appsView != null && sIsSearchingField != null) {
+            try {
+                return sIsSearchingField.getBoolean(appsView);
+            } catch (Throwable ignored) {}
         }
-        // 2. Active search query drew section cards more recently than the App Drawer RecyclerView
+        // Fallback if mIsSearching field is unavailable
         if (sLastSearchListCardCount > 0 && sLastSearchListDrawUptime >= sLastDrawerRvDrawUptime) {
             return true;
         }
-        // 3. Fallback: main App Drawer RecyclerView is hidden/faded out
-        boolean sawDrawerRv = false;
-        boolean anyDrawerRvVisible = false;
-        synchronized (sRecyclerViews) {
-            for (View rv : sRecyclerViews) {
-                if (rv == null || !rv.isAttachedToWindow() || isInsideSmartFullSheet(rv)) continue;
-                sawDrawerRv = true;
-                if (rv.isShown() && rv.getAlpha() > 0.05f) {
-                    anyDrawerRvVisible = true;
-                    break;
-                }
-            }
-        }
-        return sawDrawerRv && !anyDrawerRvVisible;
+        return false;
     }
 
     private static View findVisibleSearchListHost() {
