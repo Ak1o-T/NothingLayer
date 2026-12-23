@@ -1434,7 +1434,15 @@ public final class AppDrawerGlassHooks {
                         synchronized (sSearchListComposeViews) {
                             sSearchListComposeViews.add(acv);
                         }
-                        syncMovedSearchCardLayers();
+                        if (!sRecordingSearchBlur) {
+                            if (syncMovedSearchCardLayers()) {
+                                synchronized (sSearchComposeViews) {
+                                    for (View sv : sSearchComposeViews) {
+                                        if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
+                                    }
+                                }
+                            }
+                        }
                         sCurrentSearchListComposeView = acv;
                         sSearchListCardIdx = 0;
                         sDrawnCardRectCount = 0;
@@ -1542,12 +1550,32 @@ public final class AppDrawerGlassHooks {
                                         baseD.setBounds(0, 0, iw, ih);
                                         baseD.draw(rc);
                                     }
-                                    // Foreground content behind pill: live scrolling app icons & frosted cards
-                                    appsView.getLocationOnScreen(sAppsViewScreenLoc);
-                                    rc.save();
-                                    rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
-                                    appsView.draw(rc);
-                                    rc.restore();
+                                    // Foreground content behind pill:
+                                    // - In Search mode (drawer_search_list visible): blur ONLY the live search results list
+                                    //   (never the hidden/faded App Drawer icons behind it!).
+                                    // - In normal App Drawer mode: blur appsView respecting its real visibility & alpha.
+                                    View activeSearchList = findVisibleSearchListHost();
+                                    if (activeSearchList != null) {
+                                        activeSearchList.getLocationOnScreen(sAppsViewScreenLoc);
+                                        float listAlpha = activeSearchList.getAlpha();
+                                        if (listAlpha > 0.05f) {
+                                            int layerSave = (listAlpha < 0.99f)
+                                                    ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(listAlpha * 255f))
+                                                    : rc.save();
+                                            rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
+                                            activeSearchList.draw(rc);
+                                            rc.restoreToCount(layerSave);
+                                        }
+                                    } else if (appsView.getVisibility() == View.VISIBLE && appsView.getAlpha() > 0.05f) {
+                                        appsView.getLocationOnScreen(sAppsViewScreenLoc);
+                                        float appsAlpha = appsView.getAlpha();
+                                        int layerSave = (appsAlpha < 0.99f)
+                                                ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(appsAlpha * 255f))
+                                                : rc.save();
+                                        rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
+                                        appsView.draw(rc);
+                                        rc.restoreToCount(layerSave);
+                                    }
                                 } finally {
                                     sSearchBlurNode.endRecording();
                                 }
@@ -1675,14 +1703,30 @@ public final class AppDrawerGlassHooks {
         return sDrawerSearchListId > 0 && parent.getId() == sDrawerSearchListId;
     }
 
+    private static View findVisibleSearchListHost() {
+        synchronized (sSearchListComposeViews) {
+            for (View cv : sSearchListComposeViews) {
+                if (cv == null || !cv.isAttachedToWindow()) continue;
+                View host = (cv.getParent() instanceof View) ? (View) cv.getParent() : cv;
+                if (host.getVisibility() == View.VISIBLE && cv.getVisibility() == View.VISIBLE
+                        && host.getWidth() > 0 && host.getHeight() > 0
+                        && host.getAlpha() > 0.05f && cv.getAlpha() > 0.05f) {
+                    return host;
+                }
+            }
+        }
+        return null;
+    }
+
     /**
      * Checks all active search card NodeCoordinators on every Compose dispatchDraw frame.
      * If a card moved on screen (scroll / keyboard slide / layout animation) inside a cached GraphicsLayer,
      * invalidates that coordinator's layer so FrostedBackdropDrawable re-samples the exact live screen offset
-     * at 120 FPS (zero work when idle).
+     * at 120 FPS (zero work when idle). Returns true if any card moved.
      */
-    private static void syncMovedSearchCardLayers() {
-        if (sCoordLocalToScreenMethod == null || sCoordInvalidateLayerMethod == null) return;
+    private static boolean syncMovedSearchCardLayers() {
+        if (sCoordLocalToScreenMethod == null || sCoordInvalidateLayerMethod == null) return false;
+        boolean anyMoved = false;
         try {
             List<Object> toInvalidate = null;
             synchronized (sSearchCardCoordPos) {
@@ -1715,6 +1759,7 @@ public final class AppDrawerGlassHooks {
                 }
             }
             if (toInvalidate != null) {
+                anyMoved = true;
                 for (int i = 0; i < toInvalidate.size(); i++) {
                     try {
                         sCoordInvalidateLayerMethod.invoke(toInvalidate.get(i));
@@ -1722,6 +1767,7 @@ public final class AppDrawerGlassHooks {
                 }
             }
         } catch (Throwable ignored) {}
+        return anyMoved;
     }
 
     private static boolean extractNodeScreenPos(Object bgNode, View acv, Canvas nativeCanvas, float[] outXY) {
