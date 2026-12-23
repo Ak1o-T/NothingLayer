@@ -882,13 +882,36 @@ public class XposedInit implements IXposedHookLoadPackage {
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                     backdropProvider = param.thisObject;
                     Log.i(TAG, "Captured FrostedBackdropProvider via constructor: " + backdropProvider);
+                    scheduleInitialBackdropWarmup();
                 }
             });
             try {
                 Object companion = XposedHelpers.getStaticObjectField(providerClass, "Companion");
                 backdropProvider = XposedHelpers.callMethod(companion, "getInstance");
+                if (backdropProvider != null) {
+                    scheduleInitialBackdropWarmup();
+                }
             } catch (Throwable ignored) {}
             Log.i(TAG, "FrostedBackdropProvider instance: " + backdropProvider);
+
+            // Auto-refresh Lockscreen notifications & shortcuts whenever FrostedBackdropProvider
+            // finishes loading/blurring the wallpaper or updates its backdrop source (fixes stale
+            // first-frame blur right after a SystemUI restart without requiring touch/scroll).
+            XC_MethodHook backdropReadyHook = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    scheduleLockscreenBackdropSync();
+                }
+            };
+            for (Method m : providerClass.getDeclaredMethods()) {
+                String mn = m.getName().toLowerCase();
+                if (mn.contains("notify") || mn.contains("wallpaper") || mn.contains("backdrop") || mn.contains("offset")) {
+                    if (mn.startsWith("get") || mn.startsWith("is")) continue;
+                    try {
+                        XposedBridge.hookMethod(m, backdropReadyHook);
+                    } catch (Throwable ignored) {}
+                }
+            }
 
             drawableClass = cl.loadClass("com.nothing.commBase.frosted.stdview.FrostedBackdropDrawable");
             for (Method m : drawableClass.getDeclaredMethods()) {
@@ -4938,6 +4961,46 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
         }
     };
+
+    private static volatile long sLastBackdropSyncUptime = 0L;
+    private static volatile boolean sInitialBackdropWarmupScheduled = false;
+    private static final Runnable sBackdropSyncRunnable = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                refreshLockscreenFrostedDrawables(false);
+                if (sNsslView != null && sNsslView.isAttachedToWindow()) {
+                    sNsslView.invalidate();
+                }
+                if (sKeyguardRootView != null && sKeyguardRootView.isAttachedToWindow()) {
+                    sKeyguardRootView.invalidate();
+                }
+            } catch (Throwable ignored) {}
+        }
+    };
+
+    private static void scheduleLockscreenBackdropSync() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - sLastBackdropSyncUptime < 100L) return;
+        sLastBackdropSyncUptime = now;
+        try {
+            Handler h = sMainHandler;
+            if (h == null) h = new Handler(Looper.getMainLooper());
+            h.removeCallbacks(sBackdropSyncRunnable);
+            h.post(sBackdropSyncRunnable);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void scheduleInitialBackdropWarmup() {
+        if (sInitialBackdropWarmupScheduled) return;
+        sInitialBackdropWarmupScheduled = true;
+        try {
+            Handler h = sMainHandler;
+            if (h == null) h = new Handler(Looper.getMainLooper());
+            h.postDelayed(sBackdropSyncRunnable, 700L);
+            h.postDelayed(sBackdropSyncRunnable, 1600L);
+        } catch (Throwable ignored) {}
+    }
 
     private static volatile long sLastWakeUpUptime = 0L;
 
