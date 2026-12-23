@@ -145,6 +145,12 @@ public final class AppDrawerGlassHooks {
     private static Field sBgNodeColorField;
     private static Field sBgNodeAlphaField;
     private static Field sBgNodeBrushField;
+    private static Field sModNodeCoordinatorField;
+    private static Method sCoordLocalToScreenMethod;
+    private static Method sCoordInvalidateLayerMethod;
+    private static Method sCoordIsAttachedMethod;
+    private static final Map<Object, Long> sSearchCardCoordPos =
+            Collections.synchronizedMap(new WeakHashMap<Object, Long>());
     private static RenderNode sSearchBlurNode;
     private static boolean sRecordingSearchBlur = false;
     private static final Path sSearchPillClipPath = new Path();
@@ -1379,6 +1385,27 @@ public final class AppDrawerGlassHooks {
             sBgNodeColorField = findFieldSafe(bgNodeCls, "color");
             sBgNodeAlphaField = findFieldSafe(bgNodeCls, "alpha");
             sBgNodeBrushField = findFieldSafe(bgNodeCls, "brush");
+            sModNodeCoordinatorField = findFieldSafe(bgNodeCls, "coordinator");
+            Class<?> coordCls = findClassSafe("androidx.compose.ui.node.NodeCoordinator", cl);
+            if (coordCls != null) {
+                for (Method m : coordCls.getMethods()) {
+                    String mn = m.getName();
+                    if (sCoordLocalToScreenMethod == null && mn.startsWith("localToScreen-")
+                            && m.getParameterTypes().length == 1 && m.getParameterTypes()[0] == long.class
+                            && m.getReturnType() == long.class) {
+                        sCoordLocalToScreenMethod = m;
+                        m.setAccessible(true);
+                    } else if (sCoordInvalidateLayerMethod == null && "invalidateLayer".equals(mn)
+                            && m.getParameterTypes().length == 0) {
+                        sCoordInvalidateLayerMethod = m;
+                        m.setAccessible(true);
+                    } else if (sCoordIsAttachedMethod == null && "isAttached".equals(mn)
+                            && m.getParameterTypes().length == 0) {
+                        sCoordIsAttachedMethod = m;
+                        m.setAccessible(true);
+                    }
+                }
+            }
 
             XposedBridge.hookAllMethods(acvCls, "dispatchDraw", new XC_MethodHook() {
                 @Override
@@ -1395,6 +1422,7 @@ public final class AppDrawerGlassHooks {
                         synchronized (sSearchListComposeViews) {
                             sSearchListComposeViews.add(acv);
                         }
+                        syncMovedSearchCardLayers();
                         sCurrentSearchListComposeView = acv;
                         sSearchListCardIdx = 0;
                         sDrawnCardRectCount = 0;
@@ -1623,6 +1651,86 @@ public final class AppDrawerGlassHooks {
         return sDrawerSearchListId > 0 && parent.getId() == sDrawerSearchListId;
     }
 
+    /**
+     * Checks all active search card NodeCoordinators on every Compose dispatchDraw frame.
+     * If a card moved on screen (scroll / keyboard slide / layout animation) inside a cached GraphicsLayer,
+     * invalidates that coordinator's layer so FrostedBackdropDrawable re-samples the exact live screen offset
+     * at 120 FPS (zero work when idle).
+     */
+    private static void syncMovedSearchCardLayers() {
+        if (sCoordLocalToScreenMethod == null || sCoordInvalidateLayerMethod == null) return;
+        try {
+            List<Object> toInvalidate = null;
+            synchronized (sSearchCardCoordPos) {
+                for (Map.Entry<Object, Long> e : sSearchCardCoordPos.entrySet()) {
+                    Object coord = e.getKey();
+                    if (coord == null) continue;
+                    try {
+                        if (sCoordIsAttachedMethod != null && !Boolean.TRUE.equals(sCoordIsAttachedMethod.invoke(coord))) {
+                            continue;
+                        }
+                        Object res = sCoordLocalToScreenMethod.invoke(coord, 0L);
+                        if (!(res instanceof Long)) continue;
+                        long curBits = (Long) res;
+                        Long prevBitsObj = e.getValue();
+                        if (prevBitsObj != null) {
+                            long prevBits = prevBitsObj;
+                            float curX = Float.intBitsToFloat((int) (curBits >> 32));
+                            float curY = Float.intBitsToFloat((int) (curBits & 0xFFFFFFFFL));
+                            float prevX = Float.intBitsToFloat((int) (prevBits >> 32));
+                            float prevY = Float.intBitsToFloat((int) (prevBits & 0xFFFFFFFFL));
+                            if (Math.abs(curX - prevX) >= 0.5f || Math.abs(curY - prevY) >= 0.5f) {
+                                if (toInvalidate == null) toInvalidate = new ArrayList<>(4);
+                                toInvalidate.add(coord);
+                                e.setValue(curBits);
+                            }
+                        } else {
+                            e.setValue(curBits);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+            if (toInvalidate != null) {
+                for (int i = 0; i < toInvalidate.size(); i++) {
+                    try {
+                        sCoordInvalidateLayerMethod.invoke(toInvalidate.get(i));
+                    } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean extractNodeScreenPos(Object bgNode, View acv, Canvas nativeCanvas, float[] outXY) {
+        if (bgNode != null && sModNodeCoordinatorField != null && sCoordLocalToScreenMethod != null) {
+            try {
+                Object coord = sModNodeCoordinatorField.get(bgNode);
+                if (coord != null && (sCoordIsAttachedMethod == null
+                        || Boolean.TRUE.equals(sCoordIsAttachedMethod.invoke(coord)))) {
+                    Object res = sCoordLocalToScreenMethod.invoke(coord, 0L);
+                    if (res instanceof Long) {
+                        long bits = (Long) res;
+                        float sx = Float.intBitsToFloat((int) (bits >> 32));
+                        float sy = Float.intBitsToFloat((int) (bits & 0xFFFFFFFFL));
+                        if (!Float.isNaN(sx) && !Float.isNaN(sy)) {
+                            outXY[0] = sx;
+                            outXY[1] = sy;
+                            sSearchCardCoordPos.put(coord, bits);
+                            return true;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        acv.getLocationOnScreen(sCardScreenLoc);
+        nativeCanvas.getMatrix(sComposeCanvasMatrix);
+        sComposeCanvasMatrix.getValues(sComposeMatrixValues);
+        outXY[0] = sCardScreenLoc[0] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_X];
+        outXY[1] = sCardScreenLoc[1] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_Y];
+        return false;
+    }
+
+    private static final float[] sTmpScreenXY = new float[2];
+
     private static int extractBgNodeEffectiveAlpha(Object bgNode) {
         if (bgNode == null || sBgNodeColorField == null) return 255;
         try {
@@ -1689,11 +1797,9 @@ public final class AppDrawerGlassHooks {
             // Only replace OPAQUE card backgrounds (effectiveAlpha >= 180); leave translucent touch/pressed/focus
             // row highlights untouched so tapping rows never spawns a second frosted box or border.
             if (effectiveAlpha >= 180 && w >= acv.getWidth() * 0.89f && h >= 44f * density) {
-                acv.getLocationOnScreen(sCardScreenLoc);
-                nativeCanvas.getMatrix(sComposeCanvasMatrix);
-                sComposeCanvasMatrix.getValues(sComposeMatrixValues);
-                float screenX = sCardScreenLoc[0] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_X];
-                float screenY = sCardScreenLoc[1] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_Y];
+                extractNodeScreenPos(param.thisObject, acv, nativeCanvas, sTmpScreenXY);
+                float screenX = sTmpScreenXY[0];
+                float screenY = sTmpScreenXY[1];
                 float right = screenX + w;
                 float bottom = screenY + h;
 
@@ -1753,12 +1859,21 @@ public final class AppDrawerGlassHooks {
             }
 
             // 3. Elevated frosted glass highlight for the first-match app tile (e.g. "JBL Port...", "hh работа")
-            // inside the Apps card (works for both drawOutline and clipped drawRect).
+            // inside the Apps card — adapted for Dark & Light themes, Density slider, and Material You.
             if (w >= 60f * density && w < acv.getWidth() * 0.48f && h >= 72f * density) {
-                int fillBase = isDark ? 0x24FFFFFF : 0x1E000000;
-                int fillColor = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)
-                        ? GlassStyleConfig.adjustTintColor(ctx, isDark ? 0x36FFFFFF : 0x2CFFFFFF, isDark, GlassStyleConfig.sDrawerOpacity)
-                        : fillBase;
+                int p = Math.max(0, Math.min(100, GlassStyleConfig.sDrawerOpacity));
+                float scale = 0.70f + (p / 100.0f) * 0.60f;
+                int fillColor;
+                if (BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)) {
+                    int matBase = isDark ? 0x38FFFFFF : 0x7AFFFFFF;
+                    fillColor = GlassStyleConfig.adjustTintColor(ctx, matBase, isDark, GlassStyleConfig.sDrawerOpacity);
+                } else if (isDark) {
+                    int a = Math.max(0x18, Math.min(0x40, Math.round(0x28 * scale)));
+                    fillColor = Color.argb(a, 255, 255, 255);
+                } else {
+                    int a = Math.max(0x58, Math.min(0xB8, Math.round(0x82 * scale)));
+                    fillColor = Color.argb(a, 255, 255, 255);
+                }
                 sSearchHighlightPaint.setColor(fillColor);
                 float r = Math.min(18f * density, Math.min(w, h) * 0.5f);
                 sSearchPillRect.set(0f, 0f, w, h);
@@ -1766,7 +1881,7 @@ public final class AppDrawerGlassHooks {
                 if (GlassStyleConfig.sDrawerBorder) {
                     float sw = Math.max(1.5f, 0.85f * density);
                     sSearchHighlightBorderPaint.setStrokeWidth(sw);
-                    sSearchHighlightBorderPaint.setColor(isDark ? 0x32FFFFFF : 0x24000000);
+                    sSearchHighlightBorderPaint.setColor(isDark ? 0x38FFFFFF : 0x22000000);
                     float half = sw * 0.5f;
                     sSearchPillRect.set(half, half, w - half, h - half);
                     nativeCanvas.drawRoundRect(sSearchPillRect, Math.max(0f, r - half), Math.max(0f, r - half), sSearchHighlightBorderPaint);
