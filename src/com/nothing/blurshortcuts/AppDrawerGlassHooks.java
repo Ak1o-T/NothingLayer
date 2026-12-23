@@ -129,6 +129,7 @@ public final class AppDrawerGlassHooks {
     private static int sSearchListCardIdx = 0;
     private static final float[] sDrawnCardRects = new float[64]; // up to 16 cards * 4 (l,t,r,b)
     private static int sDrawnCardRectCount = 0;
+    private static volatile int sLastSearchListCardCount = 0;
     private static final Paint sSearchHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint sSearchHighlightBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     static {
@@ -1457,6 +1458,9 @@ public final class AppDrawerGlassHooks {
                         sCurrentSearchComposeView = null;
                     }
                     if (Boolean.TRUE.equals(sInDrawerSearchListDraw.get())) {
+                        if (!sRecordingSearchBlur) {
+                            sLastSearchListCardCount = sDrawnCardRectCount;
+                        }
                         sInDrawerSearchListDraw.set(Boolean.FALSE);
                         sCurrentSearchListComposeView = null;
                     }
@@ -1551,10 +1555,11 @@ public final class AppDrawerGlassHooks {
                                         baseD.draw(rc);
                                     }
                                     // Foreground content behind pill:
-                                    // - In Search mode (drawer_search_list visible): blur ONLY the live search results list
-                                    //   (never the hidden/faded App Drawer icons behind it!).
-                                    // - In normal App Drawer mode: blur appsView respecting its real visibility & alpha.
-                                    View activeSearchList = findVisibleSearchListHost();
+                                    // - In Search mode (SuggestItemView visible, search cards drawn, or drawer list hidden):
+                                    //   blur ONLY the live search results list (never the hidden App Drawer icons!).
+                                    // - In normal App Drawer mode (both Smart Drawer and Default List):
+                                    //   blur appsView respecting its real visibility & alpha.
+                                    View activeSearchList = isSearchModeActive() ? findVisibleSearchListHost() : null;
                                     if (activeSearchList != null) {
                                         activeSearchList.getLocationOnScreen(sAppsViewScreenLoc);
                                         float listAlpha = activeSearchList.getAlpha();
@@ -1701,6 +1706,48 @@ public final class AppDrawerGlassHooks {
             }
         }
         return sDrawerSearchListId > 0 && parent.getId() == sDrawerSearchListId;
+    }
+
+    private static boolean isSearchModeActive() {
+        // 1. Empty-search 2x4 SuggestItemView is visible
+        synchronized (sSuggestItemViews) {
+            for (View sv : sSuggestItemViews) {
+                if (sv != null && sv.isAttachedToWindow() && sv.isShown()
+                        && sv.getWidth() > 0 && sv.getHeight() > 0 && sv.getAlpha() > 0.05f) {
+                    return true;
+                }
+            }
+        }
+        // 2. Active search query drew at least one section card in drawer_search_list
+        if (sLastSearchListCardCount > 0) {
+            return true;
+        }
+        // 3. Fallback: main App Drawer RecyclerView is hidden/faded out
+        boolean sawDrawerRv = false;
+        boolean anyDrawerRvVisible = false;
+        synchronized (sRecyclerViews) {
+            for (View rv : sRecyclerViews) {
+                if (rv == null || !rv.isAttachedToWindow()) continue;
+                boolean inSmartSheet = false;
+                if (sSmartFullSheetCls != null) {
+                    android.view.ViewParent p = rv.getParent();
+                    while (p != null) {
+                        if (sSmartFullSheetCls.isInstance(p)) {
+                            inSmartSheet = true;
+                            break;
+                        }
+                        p = p.getParent();
+                    }
+                }
+                if (inSmartSheet) continue;
+                sawDrawerRv = true;
+                if (rv.isShown() && rv.getAlpha() > 0.05f) {
+                    anyDrawerRvVisible = true;
+                    break;
+                }
+            }
+        }
+        return sawDrawerRv && !anyDrawerRvVisible;
     }
 
     private static View findVisibleSearchListHost() {
