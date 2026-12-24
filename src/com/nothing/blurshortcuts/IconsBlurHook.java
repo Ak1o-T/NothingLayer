@@ -858,6 +858,7 @@ public class IconsBlurHook {
                 XC_MethodHook dragViewInitHook = new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                        if (!sPrefDragBlur || !sPrefIconGenEnabled) return;
                         final View dragView = (View) param.thisObject;
                         DragState ds = getOrCreateDragState(dragView);
                         if (ds != null) {
@@ -2547,6 +2548,12 @@ public class IconsBlurHook {
             try {
                 Paint p = (Paint) XposedHelpers.getObjectField(delegate, "paint");
                 if (p != null && p.getAlpha() == 0) p.setAlpha(255);
+            } catch (Throwable ignored) {}
+            try {
+                Paint mp = (Paint) XposedHelpers.getObjectField(delegate, "monoPaint");
+                if (mp != null && (mp.getColorFilter() == DARK_GLYPH_FILTER || mp.getColorFilter() == LIGHT_GLYPH_FILTER)) {
+                    mp.setColorFilter(null);
+                }
             } catch (Throwable ignored) {}
         }
     }

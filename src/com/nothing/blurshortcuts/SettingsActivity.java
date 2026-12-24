@@ -1456,7 +1456,9 @@ public class SettingsActivity extends Activity {
                     });
                 } catch (Throwable ignored) {}
 
-                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                final Handler searchHandler = new Handler(Looper.getMainLooper());
+                final Runnable[] pendingSearch = new Runnable[1];
+                searchHandler.post(new Runnable() {
                     @Override
                     public void run() {
                         if (mPerAppDialog == null || !mPerAppDialog.isShowing()) return;
@@ -1466,7 +1468,17 @@ public class SettingsActivity extends Activity {
                             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                             @Override
                             public void onTextChanged(CharSequence s, int start, int before, int count) {
-                                populatePerAppList(listLayout, allApps, s.toString(), overrides, globalStyle, scale, contrast);
+                                final String qStr = s.toString();
+                                if (pendingSearch[0] != null) searchHandler.removeCallbacks(pendingSearch[0]);
+                                pendingSearch[0] = new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (mPerAppDialog != null && mPerAppDialog.isShowing()) {
+                                            populatePerAppList(listLayout, allApps, qStr, overrides, globalStyle, scale, contrast);
+                                        }
+                                    }
+                                };
+                                searchHandler.postDelayed(pendingSearch[0], 100L);
                             }
                             @Override
                             public void afterTextChanged(Editable s) {}
@@ -1477,6 +1489,8 @@ public class SettingsActivity extends Activity {
         }).start();
     }
 
+    private final java.util.concurrent.atomic.AtomicInteger mPerAppLoadGen = new java.util.concurrent.atomic.AtomicInteger(0);
+
     private void populatePerAppList(
             LinearLayout listLayout,
             List<AppEntry> allApps,
@@ -1486,9 +1500,12 @@ public class SettingsActivity extends Activity {
             final int scale,
             final int contrast
     ) {
+        final int loadGen = mPerAppLoadGen.incrementAndGet();
         listLayout.removeAllViews();
         String q = (query == null) ? "" : query.trim().toLowerCase(Locale.US);
         int shown = 0;
+        final List<android.util.Pair<ImageView, AppEntry>> pendingIcons = new ArrayList<>();
+        final List<String> pendingStyles = new ArrayList<>();
 
         for (final AppEntry app : allApps) {
             if (!q.isEmpty()
@@ -1521,9 +1538,8 @@ public class SettingsActivity extends Activity {
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             String curOverride = overrides.get(app.packageName);
             String eff = LiveIconGenerator.resolveEffectiveStyle(app.packageName, globalStyle, overrides);
-            Bitmap bmp = LiveIconGenerator.generatePreviewBitmap(
-                    this, app.component, app.packageName, eff, scale, contrast, mPal.isDark);
-            if (bmp != null) iv.setImageBitmap(bmp);
+            pendingIcons.add(new android.util.Pair<>(iv, app));
+            pendingStyles.add(eff);
             iconFrame.addView(iv, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(40), dp(40));
@@ -1592,6 +1608,34 @@ public class SettingsActivity extends Activity {
 
             listLayout.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        if (!pendingIcons.isEmpty()) {
+            final boolean isDarkNow = mPal.isDark;
+            final Handler mainH = new Handler(Looper.getMainLooper());
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    for (int i = 0; i < pendingIcons.size(); i++) {
+                        if (mPerAppLoadGen.get() != loadGen || isFinishing() || isDestroyed()) return;
+                        final android.util.Pair<ImageView, AppEntry> entry = pendingIcons.get(i);
+                        final String effStyle = pendingStyles.get(i);
+                        final Bitmap bmp = LiveIconGenerator.generatePreviewBitmap(
+                                SettingsActivity.this, entry.second.component, entry.second.packageName,
+                                effStyle, scale, contrast, isDarkNow);
+                        if (bmp != null && mPerAppLoadGen.get() == loadGen) {
+                            mainH.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (mPerAppLoadGen.get() == loadGen && !isFinishing() && !isDestroyed()) {
+                                        entry.first.setImageBitmap(bmp);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
+            }, "NothingLayerPerAppIcons").start();
         }
     }
 
@@ -3007,7 +3051,7 @@ public class SettingsActivity extends Activity {
             public void run() {
                 try {
                     Process p = Runtime.getRuntime().exec(new String[]{
-                            "su", "-c", "killall com.android.systemui com.android.systemui:screenshot; am force-stop com.nothing.launcher"
+                            "su", "-c", "killall com.android.systemui; am force-stop com.nothing.launcher"
                     });
                     final int code = p.waitFor();
                     if (code != 0) {

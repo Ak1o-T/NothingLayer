@@ -1247,7 +1247,7 @@ public final class AppDrawerGlassHooks {
                             if (c.getTag(TAG_ORIG_CHILD_ALPHA) == null) {
                                 c.setTag(TAG_ORIG_CHILD_ALPHA, c.getAlpha());
                             }
-                            if (Math.abs(c.getAlpha() - 0.36f) > 0.01f) {
+                            if (c.getAnimation() == null && Math.abs(c.getAlpha() - 0.36f) > 0.01f) {
                                 c.setAlpha(0.36f);
                             }
                         } else {

@@ -4254,6 +4254,10 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static boolean isRowHun(View row) {
         if (row == null) return false;
+        // Fast-path: on Lockscreen (state 1), notifications are never HUNs unless previously tagged
+        if (sStatusBarState == 1 && !Boolean.TRUE.equals(row.getTag(TAG_KEY_WAS_HUN))) {
+            return false;
+        }
         try {
             if (sIsPinnedMethod != null && Boolean.TRUE.equals(sIsPinnedMethod.invoke(row))) {
                 row.setTag(TAG_KEY_WAS_HUN, Boolean.TRUE);
@@ -6361,8 +6365,11 @@ public class XposedInit implements IXposedHookLoadPackage {
                             forceInvalidate = true;
                         }
                     } else if (!target.isAttachedToWindow() || !target.isShown()) {
+                        rfd.syncWindowBlurAlpha(0f);
                         rfd.hideWindowBlur();
                         return true;
+                    } else {
+                        rfd.syncWindowBlurAlpha(effAlpha);
                     }
                 } else if (effAlpha <= 0.01f) {
                     return true;
