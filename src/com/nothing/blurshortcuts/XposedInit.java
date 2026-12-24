@@ -522,16 +522,22 @@ public class XposedInit implements IXposedHookLoadPackage {
         return widgetBlurChanged;
     }
 
+    private static volatile Map<String, Object> sLastSavedPrefsCache = null;
+
     private static void saveLocalPrefsCache(Context ctx, Map<String, ?> map) {
         if (ctx == null || map == null || map.isEmpty()) return;
+        Map<String, Object> prev = sLastSavedPrefsCache;
+        if (prev != null && prev.equals(map)) return;
         try {
             android.content.SharedPreferences sp = ctx.createDeviceProtectedStorageContext()
                     .getSharedPreferences(LOCAL_PREFS_CACHE, Context.MODE_PRIVATE);
             android.content.SharedPreferences.Editor ed = sp.edit().clear();
+            Map<String, Object> snapshot = new java.util.HashMap<>(map.size());
             for (Map.Entry<String, ?> e : map.entrySet()) {
                 String k = e.getKey();
                 Object v = e.getValue();
                 if (k == null || v == null || k.startsWith("_internal_")) continue;
+                snapshot.put(k, v);
                 if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
                 else if (v instanceof Integer) ed.putInt(k, (Integer) v);
                 else if (v instanceof Long) ed.putLong(k, (Long) v);
@@ -539,6 +545,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 else if (v instanceof String) ed.putString(k, (String) v);
             }
             ed.apply();
+            sLastSavedPrefsCache = snapshot;
         } catch (Throwable ignored) {}
     }
 
@@ -573,30 +580,35 @@ public class XposedInit implements IXposedHookLoadPackage {
     }
 
     private static volatile boolean sXspUnavailable = false;
+    private static volatile Object sCachedXsp = null;
+    private static Method sXspReloadMethod = null;
+    private static Method sXspGetAllMethod = null;
+    private static volatile Map<String, Object> sLastAppliedPrefsSnapshot = null;
 
     @SuppressWarnings("unchecked")
     private static Map<String, ?> readPrefsFromXSharedPreferences() {
         if (sXspUnavailable) return null;
         try {
-            Class<?> xspCls = Class.forName("de.robv.android.xposed.XSharedPreferences");
-            Object xsp = xspCls.getConstructor(String.class, String.class)
-                    .newInstance(BlurPrefs.PACKAGE_NAME, BlurPrefs.PREFS_NAME);
-            try { XposedHelpers.callMethod(xsp, "makeWorldReadable"); } catch (Throwable ignored) {}
-            try { XposedHelpers.callMethod(xsp, "reload"); } catch (Throwable ignored) {}
-            Object allObj = XposedHelpers.callMethod(xsp, "getAll");
+            Object xsp = sCachedXsp;
+            if (xsp == null) {
+                Class<?> xspCls = Class.forName("de.robv.android.xposed.XSharedPreferences");
+                xsp = xspCls.getConstructor(String.class, String.class)
+                        .newInstance(BlurPrefs.PACKAGE_NAME, BlurPrefs.PREFS_NAME);
+                try { XposedHelpers.callMethod(xsp, "makeWorldReadable"); } catch (Throwable ignored) {}
+                sXspReloadMethod = HookUtils.findMethodSafe(xspCls, "reload");
+                sXspGetAllMethod = HookUtils.findMethodSafe(xspCls, "getAll");
+                sCachedXsp = xsp;
+            }
+            if (sXspReloadMethod != null) {
+                try { sXspReloadMethod.invoke(xsp); } catch (Throwable ignored) {}
+            }
+            Object allObj = (sXspGetAllMethod != null) ? sXspGetAllMethod.invoke(xsp) : XposedHelpers.callMethod(xsp, "getAll");
             if (allObj instanceof Map) {
                 Map<String, ?> map = (Map<String, ?>) allObj;
                 if (!map.isEmpty()) {
-                    Log.i(TAG, "Loaded " + map.size() + " prefs via XSharedPreferences (tint="
-                            + map.get(BlurPrefs.KEY_GLASS_TINT_MODE) + ", hunBlur="
-                            + map.get(BlurPrefs.KEY_GLASS_HUN_BLUR) + ")");
                     return map;
                 }
             }
-            Object fileObj = null;
-            try { fileObj = XposedHelpers.callMethod(xsp, "getFile"); } catch (Throwable ignored) {}
-            boolean canRead = (fileObj instanceof java.io.File) && ((java.io.File) fileObj).canRead();
-            Log.w(TAG, "XSharedPreferences empty (file=" + fileObj + ", canRead=" + canRead + ")");
         } catch (ClassNotFoundException cnfe) {
             sXspUnavailable = true;
             Log.i(TAG, "XSharedPreferences class absent on this framework; using PrefsProvider + local cache");
@@ -615,22 +627,30 @@ public class XposedInit implements IXposedHookLoadPackage {
         Map<String, ?> map = readPrefsFromXSharedPreferences();
         if (map != null && !map.isEmpty()) {
             saveLocalPrefsCache(ctx, map);
+            if (sLastAppliedPrefsSnapshot != null && sLastAppliedPrefsSnapshot.equals(map)) {
+                return false;
+            }
+            sLastAppliedPrefsSnapshot = new java.util.HashMap<>(map);
             return applyPrefsMap(map);
         }
         // 2. Fallback: Read-only PrefsProvider in com.nothing.blurshortcuts
         if (ctx != null) {
             map = readPrefsFromProvider(ctx);
             if (map != null && !map.isEmpty()) {
-                Log.i(TAG, "Loaded " + map.size() + " prefs via PrefsProvider (tint="
-                        + map.get(BlurPrefs.KEY_GLASS_TINT_MODE) + ", hunBlur="
-                        + map.get(BlurPrefs.KEY_GLASS_HUN_BLUR) + ")");
                 saveLocalPrefsCache(ctx, map);
+                if (sLastAppliedPrefsSnapshot != null && sLastAppliedPrefsSnapshot.equals(map)) {
+                    return false;
+                }
+                sLastAppliedPrefsSnapshot = new java.util.HashMap<>(map);
                 return applyPrefsMap(map);
             }
             // 3. Direct Boot / offline fallback: device-protected local cache
             map = readLocalPrefsCache(ctx);
             if (map != null && !map.isEmpty()) {
-                Log.i(TAG, "Loaded " + map.size() + " prefs via device-protected cache");
+                if (sLastAppliedPrefsSnapshot != null && sLastAppliedPrefsSnapshot.equals(map)) {
+                    return false;
+                }
+                sLastAppliedPrefsSnapshot = new java.util.HashMap<>(map);
                 return applyPrefsMap(map);
             }
         }

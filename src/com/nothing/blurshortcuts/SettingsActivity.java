@@ -929,6 +929,16 @@ public class SettingsActivity extends Activity {
         addSectionTitle(root, s("ic_tune_sec"));
         LinearLayout tuneCard = createCard();
 
+        final Handler previewDebounceHandler = new Handler(Looper.getMainLooper());
+        final Runnable previewRefreshRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing() && !isDestroyed()) {
+                    refreshLivePreviewIcons();
+                }
+            }
+        };
+
         int curScale = mPrefs.getInt(BlurPrefs.KEY_ICON_GEN_SCALE, BlurPrefs.DEFAULT_ICON_GEN_SCALE);
         addSliderRow(tuneCard, s("ic_scale_t"), null, 70, 130, curScale, "%",
                 new SliderCallback() {
@@ -937,10 +947,13 @@ public class SettingsActivity extends Activity {
                         if (fromUserDone) {
                             mPrefs.edit().putInt(BlurPrefs.KEY_ICON_GEN_SCALE, value).commit();
                             BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
+                            previewDebounceHandler.removeCallbacks(previewRefreshRunnable);
+                            refreshLivePreviewIcons();
                         } else {
                             mPrefs.edit().putInt(BlurPrefs.KEY_ICON_GEN_SCALE, value).apply();
+                            previewDebounceHandler.removeCallbacks(previewRefreshRunnable);
+                            previewDebounceHandler.postDelayed(previewRefreshRunnable, 40L);
                         }
-                        refreshLivePreviewIcons();
                     }
                 });
 
@@ -954,10 +967,13 @@ public class SettingsActivity extends Activity {
                         if (fromUserDone) {
                             mPrefs.edit().putInt(BlurPrefs.KEY_ICON_GEN_CONTRAST, value).commit();
                             BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
+                            previewDebounceHandler.removeCallbacks(previewRefreshRunnable);
+                            refreshLivePreviewIcons();
                         } else {
                             mPrefs.edit().putInt(BlurPrefs.KEY_ICON_GEN_CONTRAST, value).apply();
+                            previewDebounceHandler.removeCallbacks(previewRefreshRunnable);
+                            previewDebounceHandler.postDelayed(previewRefreshRunnable, 40L);
                         }
-                        refreshLivePreviewIcons();
                     }
                 });
         root.addView(tuneCard);
@@ -3943,20 +3959,27 @@ public class SettingsActivity extends Activity {
                                 Iterator<String> keys = prefsJson.keys();
                                 while (keys.hasNext()) {
                                     String k = keys.next();
-                                    if (k == null || k.startsWith("_internal_")) continue;
+                                    if (k == null || k.isEmpty() || k.length() > 64 || k.startsWith("_internal_")) continue;
+                                    if (!k.matches("[a-zA-Z0-9_]+")) continue;
                                     JSONObject item = prefsJson.optJSONObject(k);
                                     if (item == null) continue;
                                     String t = item.optString("t");
                                     if ("b".equals(t)) {
                                         ed.putBoolean(k, item.optBoolean("v"));
                                     } else if ("i".equals(t)) {
-                                        ed.putInt(k, item.optInt("v"));
+                                        int iv = item.optInt("v");
+                                        if (BlurPrefs.KEY_ICON_GEN_SCALE.equals(k)) iv = Math.max(70, Math.min(130, iv));
+                                        else if (BlurPrefs.KEY_ICON_GEN_CONTRAST.equals(k) || k.endsWith("_opacity")) iv = Math.max(0, Math.min(100, iv));
+                                        else if (k.startsWith("glass_") && k.endsWith("_blur")) iv = Math.max(0, Math.min(64, iv));
+                                        ed.putInt(k, iv);
                                     } else if ("l".equals(t)) {
                                         ed.putLong(k, item.optLong("v"));
                                     } else if ("f".equals(t)) {
-                                        ed.putFloat(k, (float) item.optDouble("v"));
+                                        float fv = (float) item.optDouble("v");
+                                        if (!Float.isNaN(fv) && !Float.isInfinite(fv)) ed.putFloat(k, fv);
                                     } else if ("s".equals(t)) {
-                                        ed.putString(k, item.optString("v", ""));
+                                        String sv = item.optString("v", "");
+                                        if (sv.length() <= 16384) ed.putString(k, sv);
                                     }
                                 }
                                 ed.commit();

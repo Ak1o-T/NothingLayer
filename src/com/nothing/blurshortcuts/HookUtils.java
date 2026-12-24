@@ -5,6 +5,7 @@ import android.view.animation.Interpolator;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.concurrent.ConcurrentHashMap;
 
 import de.robv.android.xposed.XposedHelpers;
 
@@ -15,6 +16,10 @@ import de.robv.android.xposed.XposedHelpers;
 public final class HookUtils {
 
     private static final float EXPO_NORM = 1f - (float) Math.pow(2.0, -10.0);
+    private static final Object MISS_SENTINEL = new Object();
+    private static final ConcurrentHashMap<String, Object> sFieldCache = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Object> sMethodCache = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Object> sPrefixedMethodCache = new ConcurrentHashMap<>();
 
     public static final Interpolator EASE_OUT_EXPO = new Interpolator() {
         @Override
@@ -50,8 +55,11 @@ public final class HookUtils {
     public static Object getStaticFieldSafe(Class<?> cls, String name) {
         if (cls == null) return null;
         try {
-            Field f = cls.getField(name);
-            f.setAccessible(true);
+            Field f = findFieldSafe(cls, name);
+            if (f == null) {
+                f = cls.getField(name);
+                f.setAccessible(true);
+            }
             return f.get(null);
         } catch (Throwable ignored) {
             return null;
@@ -59,25 +67,53 @@ public final class HookUtils {
     }
 
     public static Field findFieldSafe(Class<?> cls, String name) {
+        if (cls == null || name == null) return null;
+        String key = cls.getName() + "#" + System.identityHashCode(cls) + ":" + name;
+        Object cached = sFieldCache.get(key);
+        if (cached != null) {
+            return (cached == MISS_SENTINEL) ? null : (Field) cached;
+        }
         Class<?> cur = cls;
         while (cur != null && cur != Object.class) {
             try {
                 Field f = cur.getDeclaredField(name);
                 f.setAccessible(true);
+                sFieldCache.put(key, f);
                 return f;
             } catch (NoSuchFieldException ignored) {
                 cur = cur.getSuperclass();
             }
         }
+        sFieldCache.put(key, MISS_SENTINEL);
         return null;
     }
 
+    private static String buildMethodKey(Class<?> cls, String name, Class<?>[] params) {
+        StringBuilder sb = new StringBuilder(64);
+        sb.append(cls.getName()).append('#').append(System.identityHashCode(cls)).append(':').append(name).append('(');
+        if (params != null) {
+            for (int i = 0; i < params.length; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(params[i] != null ? params[i].getName() : "null");
+            }
+        }
+        sb.append(')');
+        return sb.toString();
+    }
+
     public static Method findMethodSafe(Class<?> cls, String name, Class<?>... params) {
+        if (cls == null || name == null) return null;
+        String key = buildMethodKey(cls, name, params);
+        Object cached = sMethodCache.get(key);
+        if (cached != null) {
+            return (cached == MISS_SENTINEL) ? null : (Method) cached;
+        }
         Class<?> cur = cls;
         while (cur != null && cur != Object.class) {
             try {
                 Method m = cur.getDeclaredMethod(name, params);
                 m.setAccessible(true);
+                sMethodCache.put(key, m);
                 return m;
             } catch (NoSuchMethodException ignored) {
                 cur = cur.getSuperclass();
@@ -86,21 +122,38 @@ public final class HookUtils {
         try {
             Method m = cls.getMethod(name, params);
             m.setAccessible(true);
+            sMethodCache.put(key, m);
             return m;
         } catch (Throwable ignored) {
+            sMethodCache.put(key, MISS_SENTINEL);
             return null;
         }
     }
 
     public static Method findPrefixedMethod(Class<?> cls, String prefix, String preferredName, Class<?>... params) {
-        if (cls == null) return null;
+        if (cls == null || prefix == null) return null;
+        String key = buildMethodKey(cls, prefix + "|" + (preferredName != null ? preferredName : ""), params);
+        Object cached = sPrefixedMethodCache.get(key);
+        if (cached != null) {
+            return (cached == MISS_SENTINEL) ? null : (Method) cached;
+        }
         Method fallback = null;
         for (Method m : cls.getMethods()) {
             String n = m.getName();
             if (!n.startsWith(prefix) || n.contains("$")) continue;
             if (!Arrays.equals(m.getParameterTypes(), params)) continue;
-            if (preferredName != null && preferredName.equals(n)) return m;
+            if (preferredName != null && preferredName.equals(n)) {
+                m.setAccessible(true);
+                sPrefixedMethodCache.put(key, m);
+                return m;
+            }
             if (fallback == null) fallback = m;
+        }
+        if (fallback != null) {
+            fallback.setAccessible(true);
+            sPrefixedMethodCache.put(key, fallback);
+        } else {
+            sPrefixedMethodCache.put(key, MISS_SENTINEL);
         }
         return fallback;
     }

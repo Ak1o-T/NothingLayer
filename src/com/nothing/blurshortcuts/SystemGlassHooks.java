@@ -352,7 +352,11 @@ public final class SystemGlassHooks {
         }
     }
 
+    private static volatile WeakReference<Context> sCachedAppCtxRef = new WeakReference<>(null);
+
     private static android.content.res.Resources getAppResources() {
+        Context cached = sCachedAppCtxRef.get();
+        if (cached != null) return cached.getResources();
         try {
             if (sCurrentAppMethod == null) {
                 Class<?> at = Class.forName("android.app.ActivityThread");
@@ -360,6 +364,7 @@ public final class SystemGlassHooks {
             }
             Object app = sCurrentAppMethod.invoke(null);
             if (app instanceof Context) {
+                sCachedAppCtxRef = new WeakReference<>((Context) app);
                 return ((Context) app).getResources();
             }
         } catch (Throwable ignored) {}
