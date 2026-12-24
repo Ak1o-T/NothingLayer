@@ -71,6 +71,10 @@ public class IconsBlurHook {
     private static final Map<Object, Bitmap> originalInfoBitmaps = Collections.synchronizedMap(new WeakHashMap<Object, Bitmap>());
     private static final Map<Object, Boolean> generatedColorGlassInfos = Collections.synchronizedMap(new WeakHashMap<Object, Boolean>());
     // Live ClockDrawableDelegate mode: 0=system, 1=mono_dark, 2=mono_light, 3=color_glass
+    private static final Map<Object, Integer> sOrigDelegateColorFg =
+            Collections.synchronizedMap(new WeakHashMap<Object, Integer>());
+    private static final Object sThemeTransitionLock = new Object();
+    private static final ThreadLocal<int[]> sPixelScratchBuf = new ThreadLocal<>();
     private static final Map<Object, Integer> clockDelegateModes = Collections.synchronizedMap(new WeakHashMap<Object, Integer>());
     private static final Set<Object> clockDelegateTouched = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
     private static Field clockDelForegroundField;
@@ -2304,10 +2308,11 @@ public class IconsBlurHook {
 
     private static void ensureLauncherMethodsResolved(Object target) {
         if (sLauncherMethodsResolved || target == null) return;
-        sLauncherMethodsResolved = true;
         Class<?> cls = target.getClass();
-        sLauncherGetWorkspaceMethod = HookUtils.findMethodSafe(cls, "getWorkspace");
-        sLauncherGetHotseatMethod = HookUtils.findMethodSafe(cls, "getHotseat");
+        Method wsM = HookUtils.findMethodSafe(cls, "getWorkspace");
+        Method hsM = HookUtils.findMethodSafe(cls, "getHotseat");
+        if (wsM != null) sLauncherGetWorkspaceMethod = wsM;
+        if (hsM != null) sLauncherGetHotseatMethod = hsM;
         try {
             ClassLoader cl = (target instanceof Context) ? ((Context) target).getClassLoader() : launcherClassLoader;
             if (cl != null) {
@@ -2322,6 +2327,9 @@ public class IconsBlurHook {
                 }
             }
         } catch (Throwable ignored) {}
+        if (sLauncherGetWorkspaceMethod != null || sLauncherGetHotseatMethod != null) {
+            sLauncherMethodsResolved = true;
+        }
     }
 
     private static void invalidateActiveLauncherDrawOnly() {
@@ -2509,6 +2517,9 @@ public class IconsBlurHook {
             } catch (Throwable ignored) {}
             try {
                 int currFg = XposedHelpers.getIntField(delegate, "colorFg");
+                if (!sOrigDelegateColorFg.containsKey(delegate)) {
+                    sOrigDelegateColorFg.put(delegate, currFg);
+                }
                 if (currFg != targetFg) {
                     XposedHelpers.setIntField(delegate, "colorFg", targetFg);
                     Paint mp = (Paint) XposedHelpers.getObjectField(delegate, "monoPaint");
@@ -2550,9 +2561,18 @@ public class IconsBlurHook {
                 if (p != null && p.getAlpha() == 0) p.setAlpha(255);
             } catch (Throwable ignored) {}
             try {
+                Integer origFg = sOrigDelegateColorFg.remove(delegate);
+                if (origFg != null) {
+                    XposedHelpers.setIntField(delegate, "colorFg", origFg);
+                }
                 Paint mp = (Paint) XposedHelpers.getObjectField(delegate, "monoPaint");
-                if (mp != null && (mp.getColorFilter() == DARK_GLYPH_FILTER || mp.getColorFilter() == LIGHT_GLYPH_FILTER)) {
-                    mp.setColorFilter(null);
+                if (mp != null) {
+                    if (mp.getColorFilter() == DARK_GLYPH_FILTER || mp.getColorFilter() == LIGHT_GLYPH_FILTER) {
+                        mp.setColorFilter(null);
+                    }
+                    if (origFg != null) {
+                        mp.setColor(origFg);
+                    }
                 }
             } catch (Throwable ignored) {}
         }
@@ -3124,14 +3144,16 @@ public class IconsBlurHook {
         }
     }
 
-    private static synchronized void handleThemeTransition(Object contextOrLauncher, int newUiMode) {
+    private static void handleThemeTransition(Object contextOrLauncher, int newUiMode) {
         if (newUiMode != Configuration.UI_MODE_NIGHT_YES && newUiMode != Configuration.UI_MODE_NIGHT_NO) {
             return;
         }
-        if (lastSeenUiMode == newUiMode) {
-            return;
+        synchronized (sThemeTransitionLock) {
+            if (lastSeenUiMode == newUiMode) {
+                return;
+            }
+            lastSeenUiMode = newUiMode;
         }
-        lastSeenUiMode = newUiMode;
         boolean isDark = (newUiMode == Configuration.UI_MODE_NIGHT_YES);
         Log.i(TAG, "Theme transition detected! Switching to " + (isDark ? "DARK" : "LIGHT") + " mode");
 
@@ -3139,39 +3161,32 @@ public class IconsBlurHook {
             setActiveLauncher(contextOrLauncher);
         }
 
-        // 1. Purge internal caches
+        // 1. Purge ALL internal caches (without holding global lock during LauncherModel reload)
         LiveIconGenerator.clearCache();
-        synchronized (cleanedBitmapsDark) {
-            cleanedBitmapsDark.clear();
-        }
-        synchronized (cleanedBitmapsLight) {
-            cleanedBitmapsLight.clear();
-        }
-        synchronized (rawBitmaps) {
-            rawBitmaps.clear();
-        }
-        synchronized (processedDrawables) {
-            processedDrawables.clear();
-        }
-        synchronized (cleanedDrawableUiMode) {
-            cleanedDrawableUiMode.clear();
-        }
+        synchronized (cleanedBitmapsDark) { cleanedBitmapsDark.clear(); }
+        synchronized (cleanedBitmapsLight) { cleanedBitmapsLight.clear(); }
+        synchronized (rawBitmaps) { rawBitmaps.clear(); }
+        synchronized (processedDrawables) { processedDrawables.clear(); }
+        synchronized (cleanedDrawableUiMode) { cleanedDrawableUiMode.clear(); }
+        originalInfoBitmaps.clear();
         generatedColorGlassInfos.clear();
+        clockDelegateModes.clear();
+        clockDelegateTouched.clear();
+        sOrigDelegateColorFg.clear();
         dragStates.clear();
         floatingAnimStates.clear();
+        floatingOrigIconMap.clear();
+        activeAnimatingOrigIcons.clear();
         floatingFrostedDrawables.clear();
-        synchronized (themedViewTags) {
-            themedViewTags.clear();
-        }
+        viewTypeCache.clear();
+        synchronized (themedViewTags) { themedViewTags.clear(); }
+        synchronized (iconBoundsCache) { iconBoundsCache.clear(); }
+        synchronized (cachedRestOffsets) { cachedRestOffsets.clear(); }
         appIconsByComponent.clear();
         appIconsByPackage.clear();
         appIconsByTitle.clear();
-        synchronized (compositePlateCacheLight) {
-            compositePlateCacheLight.clear();
-        }
-        synchronized (compositePlateCacheDark) {
-            compositePlateCacheDark.clear();
-        }
+        synchronized (compositePlateCacheLight) { compositePlateCacheLight.clear(); }
+        synchronized (compositePlateCacheDark) { compositePlateCacheDark.clear(); }
 
         // 2. Invalidate all frosted backdrop states
         synchronized (backdropStates) {
@@ -3264,7 +3279,12 @@ public class IconsBlurHook {
                 swBitmap = icon;
             }
 
-            int[] pixels = new int[w * h];
+            int pixelCount = w * h;
+            int[] pixels = sPixelScratchBuf.get();
+            if (pixels == null || pixels.length < pixelCount) {
+                pixels = new int[pixelCount];
+                sPixelScratchBuf.set(pixels);
+            }
             swBitmap.getPixels(pixels, 0, w, 0, 0, w, h);
 
             boolean hasDisk = false;
@@ -3302,14 +3322,14 @@ public class IconsBlurHook {
 
                 if (pa <= 160) {
                     int maxDiskAlpha = Math.max(pa, 130);
-                    for (int i = 0; i < pixels.length; i++) {
+                    for (int i = 0; i < pixelCount; i++) {
                         int a = (pixels[i] >>> 24);
                         if (a > 0 && a <= maxDiskAlpha + 5) {
                             pixels[i] = 0;
                         }
                     }
                 } else {
-                    for (int i = 0; i < pixels.length; i++) {
+                    for (int i = 0; i < pixelCount; i++) {
                         int px = pixels[i];
                         int a = (px >>> 24);
                         if (a == 0) continue;

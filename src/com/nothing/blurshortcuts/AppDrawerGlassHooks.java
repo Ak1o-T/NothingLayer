@@ -169,7 +169,13 @@ public final class AppDrawerGlassHooks {
     private static float sLastSearchNodeY = Float.NaN;
     private static int sLastSearchNodeBlurDp = -1;
     private static RenderNode sSearchBlurNode;
-    private static boolean sRecordingSearchBlur = false;
+    private static final ThreadLocal<Boolean> sRecordingSearchBlurTl = new ThreadLocal<>();
+    private static boolean isRecordingSearchBlur() {
+        return Boolean.TRUE.equals(sRecordingSearchBlurTl.get());
+    }
+    private static void setRecordingSearchBlur(boolean recording) {
+        sRecordingSearchBlurTl.set(recording ? Boolean.TRUE : Boolean.FALSE);
+    }
     private static volatile boolean sComposeSearchBarDetected = false;
     private static volatile boolean sLegacySearchScanDone = false;
     private static volatile int sDrawerVisualGen = 1;
@@ -217,7 +223,12 @@ public final class AppDrawerGlassHooks {
     private static final Map<View, Integer> sCardLastUiMode =
             Collections.synchronizedMap(new WeakHashMap<View, Integer>());
     private static final int[] sCardScreenLoc = new int[2];
-    private static final RectF sTmpPanelRect = new RectF();
+    private static final ThreadLocal<RectF> sTmpPanelRectTl = new ThreadLocal<RectF>() {
+        @Override
+        protected RectF initialValue() {
+            return new RectF();
+        }
+    };
     private static volatile boolean sLoggedUnknownPanelType = false;
     private static volatile boolean sLoggedSearchTree = false;
 
@@ -674,7 +685,7 @@ public final class AppDrawerGlassHooks {
         XposedBridge.hookAllMethods(appsContainerCls, "dispatchDraw", new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
-                if (!sPrefEnabled || sRecordingSearchBlur || sComposeSearchBarDetected) return;
+                if (!sPrefEnabled || isRecordingSearchBlur() || sComposeSearchBarDetected) return;
                 if (!(param.thisObject instanceof View)) return;
                 updateSearchPillBeforeDraw((View) param.thisObject);
             }
@@ -731,7 +742,7 @@ public final class AppDrawerGlassHooks {
             protected void beforeHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof View)) return;
                 View rv = (View) param.thisObject;
-                if (!sRecordingSearchBlur) {
+                if (!isRecordingSearchBlur()) {
                     Object appliedGen = rv.getTag(TAG_APPLIED_GEN);
                     if (!(appliedGen instanceof Integer) || (Integer) appliedGen != sDrawerVisualGen) {
                         synchronized (sRecyclerViews) {
@@ -751,7 +762,7 @@ public final class AppDrawerGlassHooks {
                 }
                 if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
                     drawFolderStylePanels(rv, (Canvas) param.args[0]);
-                    if (!sRecordingSearchBlur && !sComposeSearchBarDetected) {
+                    if (!isRecordingSearchBlur() && !sComposeSearchBarDetected) {
                         updateSearchPillBeforeDraw(rv);
                     }
                 }
@@ -992,19 +1003,20 @@ public final class AppDrawerGlassHooks {
 
             int drawnCount = 0;
             if (panels != null && !panels.isEmpty()) {
+                RectF tmpPanelRect = sTmpPanelRectTl.get();
                 for (int i = 0; i < panels.size(); i++) {
                     Object item = panels.get(i);
-                    if (!extractPanelRect(item, padL, rvW - padR, sTmpPanelRect)) {
+                    if (!extractPanelRect(item, padL, rvW - padR, tmpPanelRect)) {
                         continue;
                     }
-                    if (sTmpPanelRect.bottom <= 0 || sTmpPanelRect.top >= rvH) continue;
-                    float w = sTmpPanelRect.width();
-                    float h = sTmpPanelRect.height();
+                    if (tmpPanelRect.bottom <= 0 || tmpPanelRect.top >= rvH) continue;
+                    float w = tmpPanelRect.width();
+                    float h = tmpPanelRect.height();
                     if (w < 8f || h < 8f) continue;
 
                     drawSingleFrostedPanel(rv, ctx, canvas, pool, drawnCount,
-                            sTmpPanelRect.left, sTmpPanelRect.top, w, h,
-                            rvX + sTmpPanelRect.left, rvY + sTmpPanelRect.top,
+                            tmpPanelRect.left, tmpPanelRect.top, w, h,
+                            rvX + tmpPanelRect.left, rvY + tmpPanelRect.top,
                             radius, themeChanged);
                     drawnCount++;
                 }
@@ -1578,7 +1590,7 @@ public final class AppDrawerGlassHooks {
                                 sSearchComposeViews.add(acv);
                             }
                         }
-                        if (!sRecordingSearchBlur) {
+                        if (!isRecordingSearchBlur()) {
                             acv.getLocationOnScreen(sCardScreenLoc);
                             if (sCardScreenLoc[1] != sLastSearchBarScreenY || sSearchBarLayerDirty) {
                                 sLastSearchBarScreenY = sCardScreenLoc[1];
@@ -1596,7 +1608,7 @@ public final class AppDrawerGlassHooks {
                                 sSearchListComposeViews.add(acv);
                             }
                         }
-                        if (!sRecordingSearchBlur) {
+                        if (!isRecordingSearchBlur()) {
                             if (syncMovedSearchCardLayers()) {
                                 invalidateSearchBarLayer();
                             }
@@ -1615,7 +1627,7 @@ public final class AppDrawerGlassHooks {
                         sCurrentSearchComposeView = null;
                     }
                     if (Boolean.TRUE.equals(sInDrawerSearchListDraw.get())) {
-                        if (!sRecordingSearchBlur) {
+                        if (!isRecordingSearchBlur()) {
                             boolean countChanged = (sDrawnCardRectCount != sLastSearchListCardCount);
                             sLastSearchListCardCount = sDrawnCardRectCount;
                             if (sDrawnCardRectCount > 0) {
@@ -1707,7 +1719,7 @@ public final class AppDrawerGlassHooks {
                         boolean drewLiveBlur = false;
                         View appsView = sAppsViewRef.get();
                         if (Build.VERSION.SDK_INT >= 31 && nativeCanvas.isHardwareAccelerated()
-                                && appsView != null && appsView.isAttachedToWindow() && !sRecordingSearchBlur) {
+                                && appsView != null && appsView.isAttachedToWindow() && !isRecordingSearchBlur()) {
                             try {
                                 boolean geomChanged = (iw != sLastSearchNodeW || ih != sLastSearchNodeH
                                         || Math.abs(screenX - sLastSearchNodeX) > 0.5f
@@ -1720,7 +1732,7 @@ public final class AppDrawerGlassHooks {
                                         || (sSearchBlurNodeDirty && (nowUptime - sLastSearchNodeRecordUptime >= 16L));
 
                                 if (needRecord) {
-                                    sRecordingSearchBlur = true;
+                                    setRecordingSearchBlur(true);
                                     if (sSearchBlurNode == null) {
                                         sSearchBlurNode = new RenderNode("NothingLayerSearchBlur");
                                     }
@@ -1827,7 +1839,7 @@ public final class AppDrawerGlassHooks {
                                 drewLiveBlur = true;
                             } catch (Throwable ignored) {
                             } finally {
-                                sRecordingSearchBlur = false;
+                                setRecordingSearchBlur(false);
                             }
                         }
 
@@ -2406,7 +2418,7 @@ public final class AppDrawerGlassHooks {
     }
 
     private static void updateSearchPillBeforeDraw(View anchorView) {
-        if (anchorView == null || sRecordingSearchBlur || sComposeSearchBarDetected) return;
+        if (anchorView == null || isRecordingSearchBlur() || sComposeSearchBarDetected) return;
         try {
             Context ctx = anchorView.getContext();
             if (ctx == null || ctx.getResources() == null) return;

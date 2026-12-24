@@ -176,8 +176,19 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    private final java.util.concurrent.ExecutorService mBgExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    @Override
+    protected void onPause() {
+        mPerAppLoadGen.incrementAndGet();
+        super.onPause();
+    }
+
     @Override
     protected void onDestroy() {
+        mPerAppLoadGen.incrementAndGet();
+        mBgExecutor.shutdownNow();
         if (mLangDialog != null && mLangDialog.isShowing()) {
             mLangDialog.dismiss();
             mLangDialog = null;
@@ -1421,6 +1432,12 @@ public class SettingsActivity extends Activity {
         b.setView(container);
         b.setPositiveButton(android.R.string.ok, null);
         mPerAppDialog = b.create();
+        mPerAppDialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface dialog) {
+                mPerAppLoadGen.incrementAndGet();
+            }
+        });
         mPerAppDialog.show();
 
         final Map<String, String> overrides = LiveIconGenerator.parseOverrides(
@@ -1613,11 +1630,11 @@ public class SettingsActivity extends Activity {
         if (!pendingIcons.isEmpty()) {
             final boolean isDarkNow = mPal.isDark;
             final Handler mainH = new Handler(Looper.getMainLooper());
-            new Thread(new Runnable() {
+            mBgExecutor.execute(new Runnable() {
                 @Override
                 public void run() {
                     for (int i = 0; i < pendingIcons.size(); i++) {
-                        if (mPerAppLoadGen.get() != loadGen || isFinishing() || isDestroyed()) return;
+                        if (mPerAppLoadGen.get() != loadGen || isFinishing() || isDestroyed() || Thread.currentThread().isInterrupted()) return;
                         final android.util.Pair<ImageView, AppEntry> entry = pendingIcons.get(i);
                         final String effStyle = pendingStyles.get(i);
                         final Bitmap bmp = LiveIconGenerator.generatePreviewBitmap(
@@ -1635,7 +1652,7 @@ public class SettingsActivity extends Activity {
                         }
                     }
                 }
-            }, "NothingLayerPerAppIcons").start();
+            });
         }
     }
 
@@ -3989,44 +4006,44 @@ public class SettingsActivity extends Activity {
                         throw new IllegalStateException("wrong app");
                     }
                     final JSONObject prefsJson = root.getJSONObject("prefs");
+                    SharedPreferences.Editor ed = mPrefs.edit();
+                    for (String existingKey : mPrefs.getAll().keySet()) {
+                        if (existingKey != null && !existingKey.startsWith("_internal_")) {
+                            ed.remove(existingKey);
+                        }
+                    }
+                    Iterator<String> keys = prefsJson.keys();
+                    while (keys.hasNext()) {
+                        String k = keys.next();
+                        if (k == null || k.isEmpty() || k.length() > 64 || k.startsWith("_internal_")) continue;
+                        if (!k.matches("[a-zA-Z0-9_]+")) continue;
+                        JSONObject item = prefsJson.optJSONObject(k);
+                        if (item == null) continue;
+                        String t = item.optString("t");
+                        if ("b".equals(t)) {
+                            ed.putBoolean(k, item.optBoolean("v"));
+                        } else if ("i".equals(t)) {
+                            int iv = item.optInt("v");
+                            if (BlurPrefs.KEY_ICON_GEN_SCALE.equals(k)) iv = Math.max(70, Math.min(130, iv));
+                            else if (BlurPrefs.KEY_ICON_GEN_CONTRAST.equals(k) || k.endsWith("_opacity")) iv = Math.max(0, Math.min(100, iv));
+                            else if (k.startsWith("glass_") && k.endsWith("_blur")) iv = Math.max(0, Math.min(64, iv));
+                            ed.putInt(k, iv);
+                        } else if ("l".equals(t)) {
+                            ed.putLong(k, item.optLong("v"));
+                        } else if ("f".equals(t)) {
+                            float fv = (float) item.optDouble("v");
+                            if (!Float.isNaN(fv) && !Float.isInfinite(fv)) ed.putFloat(k, fv);
+                        } else if ("s".equals(t)) {
+                            String sv = item.optString("v", "");
+                            if (sv.length() <= 16384) ed.putString(k, sv);
+                        }
+                    }
+                    ed.commit();
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
+                            if (isFinishing() || isDestroyed()) return;
                             try {
-                                SharedPreferences.Editor ed = mPrefs.edit();
-                                // Remove existing user keys first so settings that were at default during export reset cleanly
-                                for (String existingKey : mPrefs.getAll().keySet()) {
-                                    if (existingKey != null && !existingKey.startsWith("_internal_")) {
-                                        ed.remove(existingKey);
-                                    }
-                                }
-                                Iterator<String> keys = prefsJson.keys();
-                                while (keys.hasNext()) {
-                                    String k = keys.next();
-                                    if (k == null || k.isEmpty() || k.length() > 64 || k.startsWith("_internal_")) continue;
-                                    if (!k.matches("[a-zA-Z0-9_]+")) continue;
-                                    JSONObject item = prefsJson.optJSONObject(k);
-                                    if (item == null) continue;
-                                    String t = item.optString("t");
-                                    if ("b".equals(t)) {
-                                        ed.putBoolean(k, item.optBoolean("v"));
-                                    } else if ("i".equals(t)) {
-                                        int iv = item.optInt("v");
-                                        if (BlurPrefs.KEY_ICON_GEN_SCALE.equals(k)) iv = Math.max(70, Math.min(130, iv));
-                                        else if (BlurPrefs.KEY_ICON_GEN_CONTRAST.equals(k) || k.endsWith("_opacity")) iv = Math.max(0, Math.min(100, iv));
-                                        else if (k.startsWith("glass_") && k.endsWith("_blur")) iv = Math.max(0, Math.min(64, iv));
-                                        ed.putInt(k, iv);
-                                    } else if ("l".equals(t)) {
-                                        ed.putLong(k, item.optLong("v"));
-                                    } else if ("f".equals(t)) {
-                                        float fv = (float) item.optDouble("v");
-                                        if (!Float.isNaN(fv) && !Float.isInfinite(fv)) ed.putFloat(k, fv);
-                                    } else if ("s".equals(t)) {
-                                        String sv = item.optString("v", "");
-                                        if (sv.length() <= 16384) ed.putString(k, sv);
-                                    }
-                                }
-                                ed.commit();
                                 LiveIconGenerator.clearCache();
                                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                                 rebuildUi();

@@ -83,13 +83,18 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static volatile Object sPrimaryBouncerInteractor = null;
     private static volatile Object sSysUiState = null;
     private static volatile int sStatusBarState = 1; // 1 = KEYGUARD, 0 = SHADE, 2 = SHADE_LOCKED
+    private static volatile boolean sStatusBarStateResolved = false;
+    private static volatile int sHunStateGen = 1;
     private static volatile float sLsToShadeProgress = 0.0f;
     private static volatile float sFractionToShade = 0.0f;
     private static volatile boolean sScreenAwake = true;
     private static volatile boolean sGoingToSleep = false;
     private static volatile boolean sBouncerShowing = false;
     private static volatile boolean sBouncerFullyShown = false;
+    private static volatile boolean sKscBouncerPostPending = false;
+    private static volatile boolean sKscClearPostPending = false;
     private static volatile boolean sInitialized = false;
+    private static volatile boolean sInitializing = false;
 
     private static View getKeyguardRootView(View anyView) {
         if (sKeyguardRootView != null) return sKeyguardRootView;
@@ -266,8 +271,12 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final int TAG_KEY_SNAPSHOT_BLUR_NODE = 0x7e0b911c;
     private static final int TAG_KEY_BG_REGISTERED = 0x7e0b911d;
     private static final int TAG_KEY_VOL_STYLE_SIG = 0x7e0b911e;
+    private static final int TAG_KEY_HUN_CACHE_STAMP = 0x7e0b911f;
     private static final Object NO_RIPPLE_SENTINEL = new Object();
     private static volatile boolean sLauncherInitialized = false;
+    private static volatile boolean sLauncherInitializing = false;
+    private static final Set<ValueAnimator> sHookedRevealAnimators =
+            Collections.newSetFromMap(new WeakHashMap<ValueAnimator, Boolean>());
 
     private static final ConcurrentHashMap<Class<?>, Field> sVolDialogFieldCache = new ConcurrentHashMap<>();
     private static Method sTaskCornerRadiusGetMethod = null;
@@ -524,20 +533,28 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static volatile Map<String, Object> sLastSavedPrefsCache = null;
 
-    private static void saveLocalPrefsCache(Context ctx, Map<String, ?> map) {
-        if (ctx == null || map == null || map.isEmpty()) return;
+    private static Map<String, Object> normalizePrefsMap(Map<String, ?> map) {
+        Map<String, Object> out = new java.util.HashMap<>(map.size());
+        for (Map.Entry<String, ?> e : map.entrySet()) {
+            String k = e.getKey();
+            Object v = e.getValue();
+            if (k == null || v == null || k.startsWith("_internal_")) continue;
+            out.put(k, v);
+        }
+        return out;
+    }
+
+    private static void saveLocalPrefsCache(Context ctx, Map<String, Object> normalized) {
+        if (ctx == null || normalized == null || normalized.isEmpty()) return;
         Map<String, Object> prev = sLastSavedPrefsCache;
-        if (prev != null && prev.equals(map)) return;
+        if (prev != null && prev.equals(normalized)) return;
         try {
             android.content.SharedPreferences sp = ctx.createDeviceProtectedStorageContext()
                     .getSharedPreferences(LOCAL_PREFS_CACHE, Context.MODE_PRIVATE);
             android.content.SharedPreferences.Editor ed = sp.edit().clear();
-            Map<String, Object> snapshot = new java.util.HashMap<>(map.size());
-            for (Map.Entry<String, ?> e : map.entrySet()) {
+            for (Map.Entry<String, Object> e : normalized.entrySet()) {
                 String k = e.getKey();
                 Object v = e.getValue();
-                if (k == null || v == null || k.startsWith("_internal_")) continue;
-                snapshot.put(k, v);
                 if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
                 else if (v instanceof Integer) ed.putInt(k, (Integer) v);
                 else if (v instanceof Long) ed.putLong(k, (Long) v);
@@ -545,7 +562,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 else if (v instanceof String) ed.putString(k, (String) v);
             }
             ed.apply();
-            sLastSavedPrefsCache = snapshot;
+            sLastSavedPrefsCache = normalized;
         } catch (Throwable ignored) {}
     }
 
@@ -626,32 +643,35 @@ public class XposedInit implements IXposedHookLoadPackage {
         // 1. Primary: XSharedPreferences
         Map<String, ?> map = readPrefsFromXSharedPreferences();
         if (map != null && !map.isEmpty()) {
-            saveLocalPrefsCache(ctx, map);
-            if (sLastAppliedPrefsSnapshot != null && sLastAppliedPrefsSnapshot.equals(map)) {
+            Map<String, Object> norm = normalizePrefsMap(map);
+            saveLocalPrefsCache(ctx, norm);
+            if (sLastAppliedPrefsSnapshot != null && sLastAppliedPrefsSnapshot.equals(norm)) {
                 return false;
             }
-            sLastAppliedPrefsSnapshot = new java.util.HashMap<>(map);
-            return applyPrefsMap(map);
+            sLastAppliedPrefsSnapshot = norm;
+            return applyPrefsMap(norm);
         }
         // 2. Fallback: Read-only PrefsProvider in com.nothing.blurshortcuts
         if (ctx != null) {
             map = readPrefsFromProvider(ctx);
             if (map != null && !map.isEmpty()) {
-                saveLocalPrefsCache(ctx, map);
-                if (sLastAppliedPrefsSnapshot != null && sLastAppliedPrefsSnapshot.equals(map)) {
+                Map<String, Object> norm = normalizePrefsMap(map);
+                saveLocalPrefsCache(ctx, norm);
+                if (sLastAppliedPrefsSnapshot != null && sLastAppliedPrefsSnapshot.equals(norm)) {
                     return false;
                 }
-                sLastAppliedPrefsSnapshot = new java.util.HashMap<>(map);
-                return applyPrefsMap(map);
+                sLastAppliedPrefsSnapshot = norm;
+                return applyPrefsMap(norm);
             }
             // 3. Direct Boot / offline fallback: device-protected local cache
             map = readLocalPrefsCache(ctx);
             if (map != null && !map.isEmpty()) {
-                if (sLastAppliedPrefsSnapshot != null && sLastAppliedPrefsSnapshot.equals(map)) {
+                Map<String, Object> norm = normalizePrefsMap(map);
+                if (sLastAppliedPrefsSnapshot != null && sLastAppliedPrefsSnapshot.equals(norm)) {
                     return false;
                 }
-                sLastAppliedPrefsSnapshot = new java.util.HashMap<>(map);
-                return applyPrefsMap(map);
+                sLastAppliedPrefsSnapshot = norm;
+                return applyPrefsMap(norm);
             }
         }
         return false;
@@ -889,13 +909,14 @@ public class XposedInit implements IXposedHookLoadPackage {
     }
 
     private static synchronized void initSystemUI(ClassLoader cl) {
-        if (cl == null || sInitialized) return;
+        if (cl == null || sInitialized || sInitializing) return;
         try {
             cl.loadClass("com.android.systemui.statusbar.notification.row.NotificationBackgroundView");
-            sInitialized = true;
         } catch (Throwable ignored) {
             return;
         }
+        sInitializing = true;
+        try {
         MotionHooks.initVolumeMotion(cl);
         MotionHooks.initHunFly(cl);
         MotionHooks.initGlassCornerRadius(cl);
@@ -1799,10 +1820,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                     protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
                         if (!(param.thisObject instanceof View)) return;
                         final View ksc = (View) param.thisObject;
-                        if (!sBouncerShowing) {
+                        if (!sBouncerShowing && !sKscBouncerPostPending) {
+                            sKscBouncerPostPending = true;
                             ksc.post(new Runnable() {
                                 @Override
                                 public void run() {
+                                    sKscBouncerPostPending = false;
                                     if (!sBouncerShowing) {
                                         onBouncerShowingChanged(true, "KeyguardSecurityContainer.dispatchDraw");
                                     }
@@ -1813,12 +1836,14 @@ public class XposedInit implements IXposedHookLoadPackage {
                         float transY = Math.abs(ksc.getTranslationY());
                         if (kscAlpha >= 0.85f && transY < 50f) {
                             sBouncerFullyShown = true;
-                            if (!sNotificationBlursCleared || sKeyguardAlpha > 0.01f) {
+                            if ((!sNotificationBlursCleared || sKeyguardAlpha > 0.01f) && !sKscClearPostPending) {
                                 sNotificationBlursCleared = true;
                                 sKeyguardAlpha = 0f;
+                                sKscClearPostPending = true;
                                 ksc.post(new Runnable() {
                                     @Override
                                     public void run() {
+                                        sKscClearPostPending = false;
                                         if (sBouncerFullyShown) {
                                             if (sNsslView != null) {
                                                 sNsslView.setAlpha(0f);
@@ -1935,6 +1960,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                         try {
                             if (sStateField != null) sStatusBarState = sStateField.getInt(param.thisObject);
                             else sStatusBarState = (Integer) XposedHelpers.getObjectField(param.thisObject, "mState");
+                            sStatusBarStateResolved = true;
+                            sHunStateGen++;
                         } catch (Throwable ignored) {}
                     }
                 });
@@ -2558,7 +2585,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     // Fast-path for BOTH Shade modes (Home/App -> Shade [0] AND Lockscreen -> Shade [2]):
                     // Notifications in the notification shade must be 100% native stock system cards (zero blur,
                     // zero clipPath, zero view-tree walks) at full 120Hz!
-                    int fastState = (sStatusBarStateController != null) ? getCurrentStatusBarState() : sStatusBarState;
+                    int fastState = sStatusBarStateResolved ? sStatusBarState : getCurrentStatusBarState();
                     if ((fastState == 0 && sStatusBarState == 0) || (fastState == 2 && sStatusBarState == 2)) {
                         if (isShelf || !fastIsHun) {
                             if (Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) {
@@ -2705,8 +2732,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                     // 2. Version 1 vs Version 2 Detection:
                     // sStatusBarState: 1 = KEYGUARD (pure lockscreen), 2 = SHADE_LOCKED (notification shade), 0 = SHADE (notification shade)
-                    int curState = getCurrentStatusBarState();
-                    boolean onKeyguard = (curState == 1 && sStatusBarState == 1);
+                    boolean onKeyguard = (fastState == 1 && sStatusBarState == 1);
 
                     // Dynamic 120Hz Transition Architecture:
                     // On Lockscreen, dragging down opens the shade (sLsToShadeProgress: 0.0=Lockscreen -> 1.0=Shade)
@@ -3153,9 +3179,13 @@ public class XposedInit implements IXposedHookLoadPackage {
                 Log.d(TAG, "RemoteInputView hook check: " + t.getMessage());
             }
 
+            sInitialized = true;
             Log.i(TAG, "NotificationBackgroundView hooked for frosted glass blur style!");
         } catch (Throwable t) {
             Log.e(TAG, "Notification hooks check: " + t.getMessage());
+        }
+        } finally {
+            sInitializing = false;
         }
     }
 
@@ -3700,8 +3730,10 @@ public class XposedInit implements IXposedHookLoadPackage {
     }
 
     private static void onStatusBarStateChanged(int oldState, int newState) {
+        sStatusBarStateResolved = true;
         if (sStatusBarState == newState && oldState == newState) return;
         sStatusBarState = newState;
+        sHunStateGen++;
         Log.i(TAG, "onStatusBarStateChanged: " + oldState + " -> " + newState);
         if (newState == 1) {
             sLsToShadeProgress = 0f;
@@ -4254,10 +4286,31 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static boolean isRowHun(View row) {
         if (row == null) return false;
-        // Fast-path: on Lockscreen (state 1), notifications are never HUNs unless previously tagged
-        if (sStatusBarState == 1 && !Boolean.TRUE.equals(row.getTag(TAG_KEY_WAS_HUN))) {
+        // Safe Lockscreen fast-path: only active once sStatusBarState has been resolved from SystemUI
+        if (sStatusBarStateResolved && sStatusBarState == 1 && !Boolean.TRUE.equals(row.getTag(TAG_KEY_WAS_HUN))) {
             return false;
         }
+        // Short per-row cache (24ms + invalidated on status bar state transitions) eliminates repeated
+        // per-frame reflection between HunPreDrawListener.onPreDraw and notifDrawHook.onDraw
+        long nowMs = android.os.SystemClock.uptimeMillis();
+        Object stampObj = row.getTag(TAG_KEY_HUN_CACHE_STAMP);
+        if (stampObj instanceof Long) {
+            long packed = (Long) stampObj;
+            int cachedGen = (int) ((packed >>> 48) & 0x7FFFL);
+            long cachedTime = packed & 0x0000FFFFFFFFFFFFL;
+            if (cachedGen == (sHunStateGen & 0x7FFF) && (nowMs - cachedTime) < 24L) {
+                return (packed < 0L);
+            }
+        }
+        boolean result = computeRowHunUncached(row);
+        long packed = (result ? Long.MIN_VALUE : 0L)
+                | (((long) (sHunStateGen & 0x7FFF)) << 48)
+                | (nowMs & 0x0000FFFFFFFFFFFFL);
+        row.setTag(TAG_KEY_HUN_CACHE_STAMP, packed);
+        return result;
+    }
+
+    private static boolean computeRowHunUncached(View row) {
         try {
             if (sIsPinnedMethod != null && Boolean.TRUE.equals(sIsPinnedMethod.invoke(row))) {
                 row.setTag(TAG_KEY_WAS_HUN, Boolean.TRUE);
@@ -4286,7 +4339,8 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         // Keep HUN blur active throughout the entire auto-hide / disappear shrink animation
         // when the shade is closed, even if isPinned / isHeadsUpAnimatingAway flips early
-        if (getCurrentStatusBarState() == 0 && !isShadeExpanded()) {
+        int curState = sStatusBarStateResolved ? sStatusBarState : getCurrentStatusBarState();
+        if (curState == 0 && !isShadeExpanded()) {
             try {
                 if (sIsHeadsUpMethod != null && Boolean.TRUE.equals(sIsHeadsUpMethod.invoke(row))) {
                     row.setTag(TAG_KEY_WAS_HUN, Boolean.TRUE);
@@ -4910,18 +4964,22 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final Runnable sClearAllNotificationBlursRunnable = new Runnable() {
         @Override
         public void run() {
+            java.util.ArrayList<View> snapshot;
             synchronized (sAllNotificationBackgrounds) {
-                for (View bgView : sAllNotificationBackgrounds) {
-                    if (bgView == null) continue;
-                    View row = (View) bgView.getTag(TAG_KEY_ROW);
-                    if (row != null && isRowHun(row)) {
-                        continue;
-                    }
-                    cleanupBlur(bgView);
-                    try {
-                        bgView.invalidate();
-                    } catch (Throwable ignored) {}
+                if (sAllNotificationBackgrounds.isEmpty()) return;
+                snapshot = new java.util.ArrayList<>(sAllNotificationBackgrounds);
+            }
+            for (View bgView : snapshot) {
+                if (bgView == null) continue;
+                if (!Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) continue;
+                View row = (View) bgView.getTag(TAG_KEY_ROW);
+                if (row != null && isRowHun(row)) {
+                    continue;
                 }
+                cleanupBlur(bgView);
+                try {
+                    if (bgView.isAttachedToWindow()) bgView.invalidate();
+                } catch (Throwable ignored) {}
             }
             if (sNsslView != null) {
                 try {
@@ -5724,13 +5782,14 @@ public class XposedInit implements IXposedHookLoadPackage {
     // =========================================================================
 
     private static synchronized void initLauncher(ClassLoader cl) {
-        if (cl == null || sLauncherInitialized) return;
+        if (cl == null || sLauncherInitialized || sLauncherInitializing) return;
         try {
             cl.loadClass("com.android.quickstep.views.ClearAllButton");
-            sLauncherInitialized = true;
         } catch (Throwable ignored) {
             return;
         }
+        sLauncherInitializing = true;
+        try {
 
         // 1. Initialize BackgroundBlurDrawable & LucentColorUtils reflection in com.nothing.launcher
         ensureBlurReflection(cl);
@@ -6020,6 +6079,10 @@ public class XposedInit implements IXposedHookLoadPackage {
             try { XposedBridge.hookAllMethods(thumbCls, "setImageMatrix", invalidateSnapCache); } catch (Throwable ignored) {}
             Log.i(TAG, "Hooked TaskThumbnailView.updateMenuOpenProgress & snapshot cache invalidation!");
         } catch (Throwable ignored) {}
+        sLauncherInitialized = true;
+        } finally {
+            sLauncherInitializing = false;
+        }
     }
 
     private static final java.util.Set<View> sOpenTaskMenuViews =
@@ -6145,10 +6208,15 @@ public class XposedInit implements IXposedHookLoadPackage {
         float cardRadius = 24.0f * density;
         try {
             if (!sTaskCornerRadiusResolved) {
-                sTaskCornerRadiusResolved = true;
-                Class<?> tcrCls = Class.forName("com.android.quickstep.util.TaskCornerRadius", false, ctx.getClassLoader());
-                sTaskCornerRadiusGetMethod = tcrCls.getMethod("get", Context.class);
-                sTaskCornerRadiusGetMethod.setAccessible(true);
+                try {
+                    Class<?> tcrCls = Class.forName("com.android.quickstep.util.TaskCornerRadius", false, ctx.getClassLoader());
+                    Method m = tcrCls.getMethod("get", Context.class);
+                    m.setAccessible(true);
+                    sTaskCornerRadiusGetMethod = m;
+                    sTaskCornerRadiusResolved = true;
+                } catch (ClassNotFoundException cnfe) {
+                    sTaskCornerRadiusResolved = true;
+                } catch (Throwable ignored) {}
             }
             if (sTaskCornerRadiusGetMethod != null) {
                 Object rObj = sTaskCornerRadiusGetMethod.invoke(null, ctx);
@@ -6421,6 +6489,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                 if (initialVto.isAlive()) {
                     initialVto.removeOnPreDrawListener(listener);
                 }
+                view.setTag(TAG_KEY_RECENTS_PREDRAW, null);
+                view.removeOnAttachStateChangeListener(this);
                 Drawable bg = view.getBackground();
                 if (bg instanceof RecentsFrostedDrawable) {
                     ((RecentsFrostedDrawable) bg).hideWindowBlur();
@@ -6459,6 +6529,9 @@ public class XposedInit implements IXposedHookLoadPackage {
             try { animObj = XposedHelpers.getObjectField(menuView, "revealAnimator"); } catch (Throwable ignored) {}
             if (animObj instanceof ValueAnimator) {
                 ValueAnimator va = (ValueAnimator) animObj;
+                synchronized (sHookedRevealAnimators) {
+                    if (!sHookedRevealAnimators.add(va)) return;
+                }
                 final android.graphics.Outline tmpOutline = new android.graphics.Outline();
                 final Rect tmpRect = new Rect();
                 va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
@@ -6615,6 +6688,9 @@ public class XposedInit implements IXposedHookLoadPackage {
         private boolean mGradDark = false;
         private int mIdSnapshot = -1;
         private int mIdLiveTile = -1;
+        private boolean mIdsResolved = false;
+        private int mLastWinAlpha = -1;
+        private boolean mLastWinVisible = false;
         private static Field sChipBgRectField = null;
         private static boolean sChipBgRectChecked = false;
         private static Field sThumbShaderField = null;
@@ -6789,7 +6865,9 @@ public class XposedInit implements IXposedHookLoadPackage {
             int a255 = Math.max(0, Math.min(255, Math.round(effAlpha * getAlpha())));
             if (a255 <= 0) {
                 hideWindowBlur();
-            } else {
+            } else if (a255 != mLastWinAlpha || !mLastWinVisible) {
+                mLastWinAlpha = a255;
+                mLastWinVisible = true;
                 mBlurDrawable.setAlpha(a255);
                 mBlurDrawable.setVisible(true, false);
             }
@@ -6816,10 +6894,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                 if (tv != null) mTaskViewRef = new WeakReference<>(tv);
             }
             if (tv == null) return null;
-            if (mIdSnapshot <= 0) {
+            if (!mIdsResolved) {
+                mIdsResolved = true;
                 mIdSnapshot = ctx.getResources().getIdentifier("snapshot", "id", ctx.getPackageName());
-            }
-            if (mIdLiveTile <= 0) {
                 mIdLiveTile = ctx.getResources().getIdentifier("task_thumbnail_live_tile", "id", ctx.getPackageName());
             }
             if (mIdSnapshot <= 0) return null;
@@ -6847,7 +6924,9 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         private void hideWindowBlur() {
-            if (mBlurDrawable != null) {
+            if (mBlurDrawable != null && (mLastWinVisible || mLastWinAlpha != 0)) {
+                mLastWinAlpha = 0;
+                mLastWinVisible = false;
                 mBlurDrawable.setAlpha(0);
                 mBlurDrawable.setVisible(false, false);
             }
