@@ -16,8 +16,10 @@ Xposed/LSPosed-модуль визуальных/анимационных улу
 
 - **Оптимизирована анимация wake/sleep на локскрине:** только `translationY` для NSSL, мягкий refresh в `handleWakingUp`, кэш `doze_always_on` и защита от wake-and-unlock.
 
+- **Волна 3 аудита (P1, 120 Гц SystemUI и Recents в `XposedInit.java`):** в Bouncer (`KeyguardSecurityContainer.dispatchDraw`) `onBouncerShowingChanged`/`setAlpha`/`clearAllNotificationBlurs` вынесены из draw в `post(...)`, добавлен ранний `if (!sPrefLockscreenNotifications)` в `handleBouncerTransitionProgress`, убран дубль `sCustomBorderFrostedDrawables.add` в `renderLockscreenCard` и удержание лока в `refreshLockscreenFrostedDrawables`; в Volume кэширован `mDialog` Field, добавлена сигнатура `TAG_KEY_VOL_STYLE_SIG` в `styleVolumeDialog`, `styleAllCaptionsViews` скрывает только кнопку (не родителя); в `hookFrostedBackdropDrawableClass` убран `sAllFrostedDrawables.add` из `draw` и флаг ставится после успеха; в Recents исправлена обрезка нижних 35% высоты в `getOrRecordSnapshotBlurNode`, убран глобальный хук `View.setBackgroundDrawable` (только `ClearAllButton`), кэширован `TaskCornerRadius.get`, добавлен кэш `Path` и учёт `mEffAlpha` во всех ветках `RecentsFrostedDrawable`. Проверено на устройстве (0 ошибок в logcat).
+
 ## Следующие шаги
-- Волна 3 аудита (P1, 120 Гц SystemUI и Recents в `XposedInit.java`), затем Волна 4 (кэш рефлексии в `HookUtils`, логи, UI настроек, гигиена).
+- Волна 4 аудита (P2/P3 — глобальный кэш рефлексии в `HookUtils`, diff в `XposedInit.applyPrefsMap`, синхронизация `LiveIconGenerator.sMonoSrcCache`, debounce слайдеров и валидация бэкапа в `SettingsActivity`, чистка `glass_rim` и 28 неиспользуемых ключей `AppStrings`).
 - При желании — подготовить релиз (поднять `versionCode`/`versionName`, обновить README/changelog).
 
 ## Грабли
