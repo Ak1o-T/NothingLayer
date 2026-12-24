@@ -124,6 +124,7 @@ public final class BlurPrefs {
     public static final String KEY_GLASS_DRAWER_BORDER = "glass_drawer_border";
 
     public static final String KEY_GLASS_BLUR_SCALE_V2 = "_internal_glass_blur_pct_v2";
+    public static final String KEY_GLASS_CUSTOM_PRESETS = "glass_custom_presets";
 
     // Unified 0..100% blur & opacity scale across all 8 glass zones
     public static final int DEFAULT_GLASS_HUN_BLUR = 50;      // 0..100% (50% = 32 dp)

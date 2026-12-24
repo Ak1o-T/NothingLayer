@@ -3316,6 +3316,12 @@ public class SettingsActivity extends Activity {
         uiRefreshers.add(refreshTintButtons);
         body.addView(tintCard);
 
+        // 1B. Built-in & unlimited custom Glass Presets card
+        addGlassPresetsCard(body, uiRefreshers);
+
+        // 1C. Master "All elements at once" blur, opacity & border card
+        addGlassMasterAllZonesCard(body, uiRefreshers);
+
         // 2. Per-surface blur (unified 0..100% optical scale), density (0..100%), border & enable toggles
         addGlassZoneCard(body, s("glass_zone_hun"),
                 BlurPrefs.KEY_HUN_BLUR, null,
@@ -3797,6 +3803,483 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    private static final String[] ALL_GLASS_BLUR_KEYS = new String[]{
+            BlurPrefs.KEY_GLASS_HUN_BLUR,
+            BlurPrefs.KEY_GLASS_VOL_BLUR,
+            BlurPrefs.KEY_GLASS_RECENTS_BLUR,
+            BlurPrefs.KEY_GLASS_WIDGET_BLUR,
+            BlurPrefs.KEY_GLASS_TOAST_BLUR,
+            BlurPrefs.KEY_GLASS_POWER_BLUR,
+            BlurPrefs.KEY_GLASS_OVERLAY_BLUR,
+            BlurPrefs.KEY_GLASS_DRAWER_BLUR
+    };
+
+    private static final int[] ALL_GLASS_BLUR_DEFS = new int[]{
+            BlurPrefs.DEFAULT_GLASS_HUN_BLUR,
+            BlurPrefs.DEFAULT_GLASS_VOL_BLUR,
+            BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR,
+            BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR,
+            BlurPrefs.DEFAULT_GLASS_TOAST_BLUR,
+            BlurPrefs.DEFAULT_GLASS_POWER_BLUR,
+            BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR,
+            BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR
+    };
+
+    private static final String[] ALL_GLASS_OPACITY_KEYS = new String[]{
+            BlurPrefs.KEY_GLASS_HUN_OPACITY,
+            BlurPrefs.KEY_GLASS_VOL_OPACITY,
+            BlurPrefs.KEY_GLASS_RECENTS_OPACITY,
+            BlurPrefs.KEY_GLASS_WIDGET_OPACITY,
+            BlurPrefs.KEY_GLASS_TOAST_OPACITY,
+            BlurPrefs.KEY_GLASS_POWER_OPACITY,
+            BlurPrefs.KEY_GLASS_OVERLAY_OPACITY,
+            BlurPrefs.KEY_GLASS_DRAWER_OPACITY
+    };
+
+    private static final String[] ALL_GLASS_BORDER_KEYS = new String[]{
+            BlurPrefs.KEY_GLASS_HUN_BORDER,
+            BlurPrefs.KEY_GLASS_VOL_BORDER,
+            BlurPrefs.KEY_GLASS_RECENTS_BORDER,
+            BlurPrefs.KEY_GLASS_WIDGET_BORDER,
+            BlurPrefs.KEY_GLASS_TOAST_BORDER,
+            BlurPrefs.KEY_GLASS_POWER_BORDER,
+            BlurPrefs.KEY_GLASS_OVERLAY_BORDER,
+            BlurPrefs.KEY_GLASS_DRAWER_BORDER
+    };
+
+    private void addGlassPresetsCard(LinearLayout body, final List<Runnable> uiRefreshers) {
+        LinearLayout card = createCard();
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        // Header: title + "+ Save" button
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText(s("glass_presets_t"));
+        titleTv.setTextColor(mPal.textPrimary);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        hdr.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView saveBtn = new TextView(this);
+        saveBtn.setText(s("glass_preset_save_btn"));
+        saveBtn.setTextColor(mPal.isDark ? Color.BLACK : Color.WHITE);
+        saveBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        saveBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        saveBtn.setGravity(Gravity.CENTER);
+        saveBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        saveBtn.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(mPal.ripple),
+                makeRoundedBg(mPal.accent, 0, dp(999)),
+                makeRoundedBg(Color.WHITE, 0, dp(999))));
+        hdr.addView(saveBtn);
+        card.addView(hdr);
+
+        // Built-in 4 presets (horizontal scroll strip)
+        android.widget.HorizontalScrollView builtInScroll = new android.widget.HorizontalScrollView(this);
+        builtInScroll.setHorizontalScrollBarEnabled(false);
+        builtInScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout builtInRow = new LinearLayout(this);
+        builtInRow.setOrientation(LinearLayout.HORIZONTAL);
+        final String[] pNames = new String[]{
+                s("glass_preset_clear"), s("glass_preset_balanced"),
+                s("glass_preset_frosted"), s("glass_preset_ultra")
+        };
+        final int[] pBlurs = new int[]{25, 45, 75, 100};
+        final int[] pOpacs = new int[]{25, 50, 65, 80};
+        for (int i = 0; i < pNames.length; i++) {
+            final int bVal = pBlurs[i];
+            final int oVal = pOpacs[i];
+            TextView chip = createPresetChip(pNames[i] + "  " + bVal + "/" + oVal, false);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    applyUniformGlassPreset(bVal, oVal, true, uiRefreshers);
+                }
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+            if (i > 0) clp.setMarginStart(dp(8));
+            builtInRow.addView(chip, clp);
+        }
+        builtInScroll.addView(builtInRow);
+        LinearLayout.LayoutParams bslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bslp.topMargin = dp(10);
+        card.addView(builtInScroll, bslp);
+
+        // Custom user presets (unlimited, horizontal scroll strip + long-press delete hint)
+        final android.widget.HorizontalScrollView customScroll = new android.widget.HorizontalScrollView(this);
+        customScroll.setHorizontalScrollBarEnabled(false);
+        customScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        final LinearLayout customRow = new LinearLayout(this);
+        customRow.setOrientation(LinearLayout.HORIZONTAL);
+        customScroll.addView(customRow);
+        LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cslp.topMargin = dp(8);
+        card.addView(customScroll, cslp);
+
+        final TextView hintTv = new TextView(this);
+        hintTv.setText(s("glass_preset_hint"));
+        hintTv.setTextColor(mPal.textSecondary);
+        hintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = dp(6);
+        card.addView(hintTv, hlp);
+
+        final Runnable[] rebuildCustomChips = new Runnable[1];
+        rebuildCustomChips[0] = new Runnable() {
+            @Override
+            public void run() {
+                customRow.removeAllViews();
+                org.json.JSONArray arr = loadCustomGlassPresets();
+                boolean hasAny = arr.length() > 0;
+                customScroll.setVisibility(hasAny ? View.VISIBLE : View.GONE);
+                hintTv.setVisibility(hasAny ? View.VISIBLE : View.GONE);
+                for (int i = 0; i < arr.length(); i++) {
+                    final int idx = i;
+                    final JSONObject obj = arr.optJSONObject(i);
+                    if (obj == null) continue;
+                    final String name = obj.optString("name", "Preset " + (i + 1));
+                    TextView chip = createPresetChip(name, true);
+                    chip.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            applyCustomGlassPreset(obj, uiRefreshers);
+                        }
+                    });
+                    chip.setOnLongClickListener(new View.OnLongClickListener() {
+                        @Override
+                        public boolean onLongClick(View v) {
+                            new AlertDialog.Builder(SettingsActivity.this,
+                                    mPal.isDark ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                                            : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                                    .setTitle(s("glass_preset_del_t"))
+                                    .setMessage(name)
+                                    .setNegativeButton(android.R.string.cancel, null)
+                                    .setPositiveButton(s("glass_preset_del_btn"), new DialogInterface.OnClickListener() {
+                                        @Override
+                                        public void onClick(DialogInterface d, int w) {
+                                            deleteCustomGlassPreset(idx);
+                                            rebuildCustomChips[0].run();
+                                        }
+                                    })
+                                    .show();
+                            return true;
+                        }
+                    });
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+                    if (i > 0) clp.setMarginStart(dp(8));
+                    customRow.addView(chip, clp);
+                }
+            }
+        };
+        rebuildCustomChips[0].run();
+
+        saveBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSaveCustomPresetDialog(rebuildCustomChips[0]);
+            }
+        });
+
+        body.addView(card);
+    }
+
+    private TextView createPresetChip(String text, boolean accentOutline) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(accentOutline ? mPal.accent : mPal.textPrimary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(13), 0, dp(13), 0);
+        int borderCol = accentOutline ? mPal.accent : mPal.cardBorder;
+        tv.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(mPal.ripple),
+                makeRoundedBg(mPal.btnBg, borderCol, dp(999)),
+                makeRoundedBg(Color.WHITE, 0, dp(999))));
+        return tv;
+    }
+
+    private org.json.JSONArray loadCustomGlassPresets() {
+        String raw = mPrefs.getString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, "");
+        if (raw == null || raw.isEmpty()) return new org.json.JSONArray();
+        try {
+            return new org.json.JSONArray(raw);
+        } catch (Throwable ignored) {
+            return new org.json.JSONArray();
+        }
+    }
+
+    private void showSaveCustomPresetDialog(final Runnable onSaved) {
+        final EditText et = new EditText(this);
+        et.setHint(s("glass_preset_save_hint"));
+        et.setSingleLine(true);
+        et.setTextColor(mPal.textPrimary);
+        et.setHintTextColor(mPal.textSecondary);
+        et.setPadding(dp(16), dp(12), dp(16), dp(12));
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(dp(20), dp(10), dp(20), dp(4));
+        wrap.addView(et);
+
+        new AlertDialog.Builder(this,
+                mPal.isDark ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                        : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(s("glass_preset_save_t"))
+                .setView(wrap)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        String name = et.getText().toString().trim();
+                        if (name.isEmpty()) {
+                            name = "Preset " + (loadCustomGlassPresets().length() + 1);
+                        }
+                        if (name.length() > 32) name = name.substring(0, 32);
+                        saveCurrentAsCustomGlassPreset(name);
+                        if (onSaved != null) onSaved.run();
+                        Toast.makeText(SettingsActivity.this, s("glass_preset_saved"), Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private void saveCurrentAsCustomGlassPreset(String name) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("name", name);
+            obj.put("tint", mPrefs.getString(BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_NOTHING));
+            JSONObject bMap = new JSONObject();
+            for (int i = 0; i < ALL_GLASS_BLUR_KEYS.length; i++) {
+                bMap.put(ALL_GLASS_BLUR_KEYS[i], mPrefs.getInt(ALL_GLASS_BLUR_KEYS[i], ALL_GLASS_BLUR_DEFS[i]));
+            }
+            obj.put("blur", bMap);
+            JSONObject oMap = new JSONObject();
+            for (String k : ALL_GLASS_OPACITY_KEYS) {
+                oMap.put(k, mPrefs.getInt(k, BlurPrefs.DEFAULT_GLASS_OPACITY));
+            }
+            obj.put("opacity", oMap);
+            JSONObject bdMap = new JSONObject();
+            for (String k : ALL_GLASS_BORDER_KEYS) {
+                bdMap.put(k, mPrefs.getBoolean(k, BlurPrefs.DEFAULT_GLASS_BORDER));
+            }
+            obj.put("border", bdMap);
+
+            org.json.JSONArray arr = loadCustomGlassPresets();
+            arr.put(obj);
+            mPrefs.edit().putString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, arr.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private void deleteCustomGlassPreset(int index) {
+        try {
+            org.json.JSONArray oldArr = loadCustomGlassPresets();
+            org.json.JSONArray newArr = new org.json.JSONArray();
+            for (int i = 0; i < oldArr.length(); i++) {
+                if (i != index) newArr.put(oldArr.get(i));
+            }
+            mPrefs.edit().putString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, newArr.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private void applyUniformGlassPreset(int blurPct, int opacityPct, boolean border, List<Runnable> uiRefreshers) {
+        SharedPreferences.Editor ed = mPrefs.edit();
+        for (String k : ALL_GLASS_BLUR_KEYS) ed.putInt(k, blurPct);
+        for (String k : ALL_GLASS_OPACITY_KEYS) ed.putInt(k, opacityPct);
+        for (String k : ALL_GLASS_BORDER_KEYS) ed.putBoolean(k, border);
+        ed.commit();
+        for (Runnable r : uiRefreshers) r.run();
+        BlurPrefs.broadcastAll(this, mPrefs);
+    }
+
+    private void applyCustomGlassPreset(JSONObject obj, List<Runnable> uiRefreshers) {
+        if (obj == null) return;
+        SharedPreferences.Editor ed = mPrefs.edit();
+        String tint = obj.optString("tint", "");
+        if (BlurPrefs.GLASS_TINT_NOTHING.equals(tint) || BlurPrefs.GLASS_TINT_MATERIAL.equals(tint)) {
+            ed.putString(BlurPrefs.KEY_GLASS_TINT_MODE, tint);
+        }
+        JSONObject bMap = obj.optJSONObject("blur");
+        if (bMap != null) {
+            for (int i = 0; i < ALL_GLASS_BLUR_KEYS.length; i++) {
+                String k = ALL_GLASS_BLUR_KEYS[i];
+                if (bMap.has(k)) {
+                    ed.putInt(k, Math.max(0, Math.min(100, bMap.optInt(k, ALL_GLASS_BLUR_DEFS[i]))));
+                }
+            }
+        }
+        JSONObject oMap = obj.optJSONObject("opacity");
+        if (oMap != null) {
+            for (String k : ALL_GLASS_OPACITY_KEYS) {
+                if (oMap.has(k)) {
+                    ed.putInt(k, Math.max(0, Math.min(100, oMap.optInt(k, BlurPrefs.DEFAULT_GLASS_OPACITY))));
+                }
+            }
+        }
+        JSONObject bdMap = obj.optJSONObject("border");
+        if (bdMap != null) {
+            for (String k : ALL_GLASS_BORDER_KEYS) {
+                if (bdMap.has(k)) {
+                    ed.putBoolean(k, bdMap.optBoolean(k, BlurPrefs.DEFAULT_GLASS_BORDER));
+                }
+            }
+        }
+        ed.commit();
+        for (Runnable r : uiRefreshers) r.run();
+        BlurPrefs.broadcastAll(this, mPrefs);
+    }
+
+    private void addGlassMasterAllZonesCard(LinearLayout body, final List<Runnable> uiRefreshers) {
+        LinearLayout card = createCard();
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText(s("glass_all_zones_t"));
+        titleTv.setTextColor(mPal.textPrimary);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        card.addView(titleTv);
+
+        // Master Blur slider (0..100%)
+        addGlassMasterSliderRow(card, s("glass_blur_lbl"), ALL_GLASS_BLUR_KEYS, ALL_GLASS_BLUR_DEFS, uiRefreshers);
+        // Master Opacity slider (0..100%)
+        int[] opDefs = new int[ALL_GLASS_OPACITY_KEYS.length];
+        java.util.Arrays.fill(opDefs, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        addGlassMasterSliderRow(card, s("glass_opacity_lbl"), ALL_GLASS_OPACITY_KEYS, opDefs, uiRefreshers);
+
+        // Master Border toggle
+        LinearLayout bRow = new LinearLayout(this);
+        bRow.setOrientation(LinearLayout.HORIZONTAL);
+        bRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brLp.topMargin = dp(8);
+
+        TextView bLbl = new TextView(this);
+        bLbl.setText(s("glass_border_lbl"));
+        bLbl.setTextColor(mPal.textSecondary);
+        bLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        bRow.addView(bLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final Switch masterBorderSw = new Switch(this);
+        styleSwitch(masterBorderSw);
+        final boolean[] syncingBorder = new boolean[]{false};
+        final Runnable syncBorder = new Runnable() {
+            @Override
+            public void run() {
+                boolean allOn = true;
+                for (String k : ALL_GLASS_BORDER_KEYS) {
+                    if (!mPrefs.getBoolean(k, BlurPrefs.DEFAULT_GLASS_BORDER)) {
+                        allOn = false;
+                        break;
+                    }
+                }
+                syncingBorder[0] = true;
+                masterBorderSw.setChecked(allOn);
+                syncingBorder[0] = false;
+            }
+        };
+        syncBorder.run();
+        uiRefreshers.add(syncBorder);
+        masterBorderSw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton btn, boolean isChecked) {
+                if (syncingBorder[0]) return;
+                SharedPreferences.Editor ed = mPrefs.edit();
+                for (String k : ALL_GLASS_BORDER_KEYS) ed.putBoolean(k, isChecked);
+                ed.commit();
+                for (Runnable r : uiRefreshers) r.run();
+                BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
+            }
+        });
+        bRow.addView(masterBorderSw);
+        card.addView(bRow, brLp);
+
+        body.addView(card);
+    }
+
+    private void addGlassMasterSliderRow(
+            LinearLayout card,
+            String label,
+            final String[] keys,
+            final int[] defs,
+            final List<Runnable> uiRefreshers
+    ) {
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(10);
+
+        TextView lblTv = new TextView(this);
+        lblTv.setText(label);
+        lblTv.setTextColor(mPal.textSecondary);
+        lblTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        top.addView(lblTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView valTv = new TextView(this);
+        valTv.setTextColor(mPal.textPrimary);
+        valTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        valTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        top.addView(valTv);
+        card.addView(top, tlp);
+
+        final SeekBar sb = new SeekBar(this);
+        sb.setMax(100);
+        sb.setProgressTintList(ColorStateList.valueOf(mPal.accent));
+        sb.setThumbTintList(ColorStateList.valueOf(mPal.accent));
+
+        final Runnable sync = new Runnable() {
+            @Override
+            public void run() {
+                int sum = 0;
+                int first = mPrefs.getInt(keys[0], defs[0]);
+                boolean allSame = true;
+                for (int i = 0; i < keys.length; i++) {
+                    int v = mPrefs.getInt(keys[i], defs[i]);
+                    sum += v;
+                    if (v != first) allSame = false;
+                }
+                int avg = Math.round(sum / (float) keys.length);
+                sb.setProgress(avg);
+                valTv.setText(allSame ? (avg + " %") : ("~" + avg + " %"));
+            }
+        };
+        sync.run();
+        uiRefreshers.add(sync);
+
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    valTv.setText(progress + " %");
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                int p = seekBar.getProgress();
+                SharedPreferences.Editor ed = mPrefs.edit();
+                for (String k : keys) ed.putInt(k, p);
+                ed.commit();
+                for (Runnable r : uiRefreshers) r.run();
+                BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
+            }
+        });
+        card.addView(sb, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
     private void addGlassSliderRow(
             LinearLayout card,
             String label,
@@ -3853,6 +4336,7 @@ public class SettingsActivity extends Activity {
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
                 mPrefs.edit().putInt(key, seekBar.getProgress()).commit();
+                for (Runnable r : refreshers) r.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }
         });
@@ -4005,6 +4489,7 @@ public class SettingsActivity extends Activity {
         s.add(BlurPrefs.KEY_GLASS_POWER_BORDER);
         s.add(BlurPrefs.KEY_GLASS_OVERLAY_BORDER);
         s.add(BlurPrefs.KEY_GLASS_DRAWER_BORDER);
+        s.add(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS);
         s.add(BlurPrefs.KEY_APP_THEME);
         s.add(BlurPrefs.KEY_DARK_AMOLED);
         s.add(BlurPrefs.KEY_MATERIAL_AMOLED);
@@ -4138,6 +4623,12 @@ public class SettingsActivity extends Activity {
                                 if (!BlurPrefs.LANG_SYSTEM.equals(sv) && !sv.matches("[a-z]{2}")) continue;
                             } else if (BlurPrefs.KEY_ICON_GEN_OVERRIDES.equals(k)) {
                                 sv = LiveIconGenerator.serializeOverrides(LiveIconGenerator.parseOverrides(sv));
+                            } else if (BlurPrefs.KEY_GLASS_CUSTOM_PRESETS.equals(k)) {
+                                try {
+                                    sv = new org.json.JSONArray(sv).toString();
+                                } catch (Throwable ignored) {
+                                    continue;
+                                }
                             } else {
                                 continue;
                             }
