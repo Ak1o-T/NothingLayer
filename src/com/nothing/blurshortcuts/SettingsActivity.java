@@ -3887,8 +3887,8 @@ public class SettingsActivity extends Activity {
                 s("glass_preset_clear"), s("glass_preset_balanced"),
                 s("glass_preset_frosted"), s("glass_preset_ultra")
         };
-        final int[] pBlurs = new int[]{25, 45, 75, 100};
-        final int[] pOpacs = new int[]{25, 50, 65, 80};
+        final int[] pBlurs = new int[]{15, 50, 75, 100};
+        final int[] pOpacs = new int[]{12, 50, 70, 90};
         for (int i = 0; i < pNames.length; i++) {
             final int bVal = pBlurs[i];
             final int oVal = pOpacs[i];

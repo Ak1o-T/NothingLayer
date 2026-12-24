@@ -53,12 +53,28 @@ public final class GlassStyleConfig {
     public static volatile int sDrawerOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
     public static volatile int sWidgetOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
 
+    /** Perceptual gamma (p^1.5) mapping 0..100% -> 0..64 dp so low values stay genuinely crisp & transparent. */
     public static int pctToDp(int pct) {
-        return Math.round(clamp(pct, 0, 100) * 0.64f);
+        int p = clamp(pct, 0, 100);
+        if (p == 0) return 0;
+        double norm = p / 100.0;
+        return Math.max(1, Math.min(64, (int) Math.round(Math.pow(norm, 1.5) * 64.0)));
     }
 
+    /** Perceptual gamma (p^1.5) mapping 0..100% -> 0..35f native FrostedBackdropConfig radius (1:1 with pctToDp). */
     public static float pctToWidgetRadius(int pct) {
-        return clamp(pct, 0, 100) * 0.35f;
+        int p = clamp(pct, 0, 100);
+        if (p == 0) return 0f;
+        double norm = p / 100.0;
+        return (float) (Math.pow(norm, 1.5) * 35.0);
+    }
+
+    /** Perceptual gamma (p^1.6) mapping 0..100% opacity -> 0..2.1x alpha scale so 10-20% is truly airy/clear. */
+    private static float opacityToScale(int opacityPct) {
+        int p = clamp(opacityPct, 0, 100);
+        if (p == 0) return 0f;
+        double norm = p / 100.0;
+        return (float) (Math.pow(norm, 1.6) * 2.1);
     }
 
     public static volatile boolean sHunBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
@@ -174,13 +190,7 @@ public final class GlassStyleConfig {
             } catch (Throwable ignored) {}
         }
 
-        int p = clamp(opacityPct, 0, 100);
-        float scale;
-        if (p <= 50) {
-            scale = p / 50.0f;
-        } else {
-            scale = 1.0f + ((p - 50) / 50.0f) * 0.85f;
-        }
+        float scale = opacityToScale(opacityPct);
         int newA = clamp(Math.round(a * scale), 0, 242);
         return Color.argb(newA, clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255));
     }
@@ -203,8 +213,7 @@ public final class GlassStyleConfig {
                 sAccentCacheTs = now;
                 accent = isDark ? sCachedAccentDark : sCachedAccentLight;
             }
-            int p = clamp(opacityPct, 0, 100);
-            float scale = (p <= 50) ? (p / 50.0f) : (1.0f + ((p - 50) / 50.0f) * 0.85f);
+            float scale = opacityToScale(opacityPct);
             int baseA = isDark ? 0x62 : 0x52;
             int newA = clamp(Math.round(baseA * scale), 0, 195);
             if (newA <= 0) return 0;
