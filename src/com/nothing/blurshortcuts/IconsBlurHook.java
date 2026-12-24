@@ -104,6 +104,16 @@ public class IconsBlurHook {
         }
     }
 
+    private static String sLastOverridesRaw = null;
+    private static boolean sPrefsInitialized = false;
+    private static final Handler sMainHandler = new Handler(Looper.getMainLooper());
+    private static final Runnable sRefreshIconsRunnable = new Runnable() {
+        @Override
+        public void run() {
+            forceRefreshAllLauncherIcons(getActiveLauncher());
+        }
+    };
+
     public static void updatePrefs(
             boolean workspaceBlur,
             boolean folderBlur,
@@ -115,40 +125,49 @@ public class IconsBlurHook {
             int iconGenContrast,
             String overridesRaw
     ) {
+        String normStyle = (iconGenStyle != null && !iconGenStyle.isEmpty())
+                ? iconGenStyle : BlurPrefs.ICON_STYLE_MONOCHROME;
+        String normOverrides = (overridesRaw != null) ? overridesRaw : "";
+        boolean changed = !sPrefsInitialized
+                || sPrefWorkspaceBlur != workspaceBlur
+                || sPrefFolderBlur != folderBlur
+                || sPrefDragBlur != dragBlur
+                || sPrefAllAppsMono != allAppsMono
+                || sPrefIconGenEnabled != iconGenEnabled
+                || !normStyle.equals(sPrefIconGenStyle)
+                || sPrefIconGenScale != iconGenScale
+                || sPrefIconGenContrast != iconGenContrast
+                || !normOverrides.equals(sLastOverridesRaw);
+
+        if (!changed) return;
+
+        sPrefsInitialized = true;
         sPrefWorkspaceBlur = workspaceBlur;
         sPrefFolderBlur = folderBlur;
         sPrefDragBlur = dragBlur;
         sPrefAllAppsMono = allAppsMono;
         sPrefIconGenEnabled = iconGenEnabled;
-        sPrefIconGenStyle = (iconGenStyle != null && !iconGenStyle.isEmpty())
-                ? iconGenStyle : BlurPrefs.ICON_STYLE_MONOCHROME;
+        sPrefIconGenStyle = normStyle;
         sPrefIconGenScale = iconGenScale;
         sPrefIconGenContrast = iconGenContrast;
-        sIconOverrides = LiveIconGenerator.parseOverrides(overridesRaw);
-        if (activeLauncherInstance != null) {
+        sLastOverridesRaw = normOverrides;
+        sIconOverrides = LiveIconGenerator.parseOverrides(normOverrides);
+        if (getActiveLauncher() != null) {
             sPendingIconRefresh = true;
         }
 
         clearIconCaches();
 
         try {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    forceRefreshAllLauncherIcons(activeLauncherInstance);
-                }
-            });
+            sMainHandler.removeCallbacks(sRefreshIconsRunnable);
+            sMainHandler.post(sRefreshIconsRunnable);
         } catch (Throwable ignored) {}
     }
 
     public static void invalidateAllAppsIcons() {
         try {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    forceRefreshAllLauncherIcons(activeLauncherInstance);
-                }
-            });
+            sMainHandler.removeCallbacks(sRefreshIconsRunnable);
+            sMainHandler.post(sRefreshIconsRunnable);
         } catch (Throwable ignored) {}
     }
 
@@ -296,7 +315,15 @@ public class IconsBlurHook {
         }
     }
     private static Class<?> providerClass;
-    private static Object providerInstance;
+    private static volatile java.lang.ref.WeakReference<Object> providerInstanceRef = new java.lang.ref.WeakReference<>(null);
+
+    private static Object getProviderInstance() {
+        return providerInstanceRef.get();
+    }
+
+    private static void setProviderInstance(Object obj) {
+        providerInstanceRef = new java.lang.ref.WeakReference<>(obj);
+    }
 
     private static Class<?> drawableClass;
     private static Method setClipRadiusMethod;
@@ -306,14 +333,32 @@ public class IconsBlurHook {
     private static Method onThemeChangedMethod;
     private static Method getWallpaperOffsetXPxMethod;
     private static Method getBlurredWallpaperMethod;
+    private static Method sLauncherGetWorkspaceMethod;
+    private static Method sLauncherGetHotseatMethod;
+    private static Method sFolderGetOpenMethod;
+    private static boolean sLauncherMethodsResolved = false;
 
     private static long lastFolderAnimInvalidateUptime = 0;
     private static long lastFolderScrollInvalidateUptime = 0;
     private static long lastWallpaperCheckUptime = -1;
+    private static volatile boolean sWallpaperCacheDirty = true;
+    private static volatile long sLastPopulateAttemptUptime = 0L;
+    private static volatile int sPendingThemeUiMode = -1;
+    private static volatile java.lang.ref.WeakReference<Context> sCachedAppContextRef = new java.lang.ref.WeakReference<>(null);
     private static float cachedWallpaperOffsetX = 0f;
     private static Bitmap cachedBlurredWallpaper = null;
     private static volatile int lastSeenUiMode = -1;
-    private static volatile Object activeLauncherInstance = null;
+    private static volatile java.lang.ref.WeakReference<Object> activeLauncherRef = new java.lang.ref.WeakReference<>(null);
+
+    private static Object getActiveLauncher() {
+        return activeLauncherRef.get();
+    }
+
+    private static void setActiveLauncher(Object obj) {
+        if (obj != null) {
+            activeLauncherRef = new java.lang.ref.WeakReference<>(obj);
+        }
+    }
 
     private static final int VIEW_TYPE_UNKNOWN = 0;
     private static final int VIEW_TYPE_ALL_APPS = 1;
@@ -427,7 +472,6 @@ public class IconsBlurHook {
 
     public static synchronized void initLauncher(ClassLoader cl) {
         if (sLauncherHooked || cl == null) return;
-        sLauncherHooked = true;
 
         launcherClassLoader = cl;
         Log.i(TAG, "Initializing Unified Nothing OS Icon Blur & Live Icon Generator in com.nothing.launcher");
@@ -437,15 +481,17 @@ public class IconsBlurHook {
             XposedBridge.hookAllConstructors(providerClass, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                    providerInstance = param.thisObject;
+                    setProviderInstance(param.thisObject);
+                    sWallpaperCacheDirty = true;
                 }
             });
             // Hook wallpaper & parallax offset updates to refresh icons immediately like native widgets
             XC_MethodHook wallpaperUpdateHook = new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                    sWallpaperCacheDirty = true;
                     long now = SystemClock.uptimeMillis();
-                    if (now - lastWorkspaceScrollInvalidateUptime >= 8) {
+                    if (now - lastWorkspaceScrollInvalidateUptime >= 16) {
                         lastWorkspaceScrollInvalidateUptime = now;
                         invalidateActiveLauncherDrawOnly();
                     }
@@ -465,6 +511,7 @@ public class IconsBlurHook {
 
         // Pre-cache reflection fields/methods for FastBitmapDrawable, BubbleTextView, and DragView
         initHotPathReflection(cl);
+        sLauncherHooked = true;
 
         try {
             drawableClass = XposedHelpers.findClass("com.nothing.commBase.frosted.stdview.FrostedBackdropDrawable", cl);
@@ -491,8 +538,8 @@ public class IconsBlurHook {
             XposedBridge.hookAllMethods(hostViewClass, "provideFrostedBackdrop", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                    if (param.getResult() != null && providerInstance == null) {
-                        providerInstance = param.getResult();
+                    if (param.getResult() != null && getProviderInstance() == null) {
+                        setProviderInstance(param.getResult());
                     }
                 }
             });
@@ -502,7 +549,7 @@ public class IconsBlurHook {
         XC_MethodHook configChangedHook = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                activeLauncherInstance = param.thisObject;
+                setActiveLauncher(param.thisObject);
                 if (param.args != null && param.args.length > 0 && param.args[0] instanceof Configuration) {
                     Configuration newConfig = (Configuration) param.args[0];
                     int newUiMode = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -514,7 +561,7 @@ public class IconsBlurHook {
         XC_MethodHook createHook = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                activeLauncherInstance = param.thisObject;
+                setActiveLauncher(param.thisObject);
                 if (param.thisObject instanceof Context) {
                     int currentUiMode = ((Context) param.thisObject).getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
                     lastSeenUiMode = currentUiMode;
@@ -525,7 +572,7 @@ public class IconsBlurHook {
         XC_MethodHook resumeHook = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                activeLauncherInstance = param.thisObject;
+                setActiveLauncher(param.thisObject);
                 if (param.thisObject instanceof Context) {
                     int currentUiMode = ((Context) param.thisObject).getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
                     handleThemeTransition(param.thisObject, currentUiMode);
@@ -533,14 +580,8 @@ public class IconsBlurHook {
                 if (sPendingIconRefresh) {
                     sPendingIconRefresh = false;
                     clearIconCaches();
-                    final Object launcherRef = param.thisObject;
-                    forceRefreshAllLauncherIcons(launcherRef);
-                    new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            forceRefreshAllLauncherIcons(launcherRef);
-                        }
-                    }, 80);
+                    sMainHandler.removeCallbacks(sRefreshIconsRunnable);
+                    sMainHandler.post(sRefreshIconsRunnable);
                 }
                 scheduleLauncherRefresh(param.thisObject);
             }
@@ -561,12 +602,13 @@ public class IconsBlurHook {
             XposedBridge.hookAllMethods(launcherClass, "onWindowFocusChanged", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                    activeLauncherInstance = param.thisObject;
+                    setActiveLauncher(param.thisObject);
                     if (param.args != null && param.args.length > 0 && Boolean.TRUE.equals(param.args[0])) {
                         if (sPendingIconRefresh) {
                             sPendingIconRefresh = false;
                             clearIconCaches();
-                            forceRefreshAllLauncherIcons(param.thisObject);
+                            sMainHandler.removeCallbacks(sRefreshIconsRunnable);
+                            sMainHandler.post(sRefreshIconsRunnable);
                         }
                         scheduleLauncherRefresh(param.thisObject);
                     }
@@ -1824,9 +1866,20 @@ public class IconsBlurHook {
                             if (state != null && state.drawable != null) {
                                 state.drawable.setCallback(null);
 
-                                int currentUiMode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                                final int currentUiMode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
                                 if (lastSeenUiMode != -1 && currentUiMode != lastSeenUiMode) {
-                                    handleThemeTransition(context, currentUiMode);
+                                    if (sPendingThemeUiMode != currentUiMode) {
+                                        sPendingThemeUiMode = currentUiMode;
+                                        final Context themeCtx = context.getApplicationContext() != null
+                                                ? context.getApplicationContext() : context;
+                                        sMainHandler.post(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                sPendingThemeUiMode = -1;
+                                                handleThemeTransition(themeCtx, currentUiMode);
+                                            }
+                                        });
+                                    }
                                 } else if (lastSeenUiMode == -1) {
                                     lastSeenUiMode = currentUiMode;
                                 }
@@ -2248,19 +2301,46 @@ public class IconsBlurHook {
         return ds;
     }
 
-    private static void invalidateActiveLauncherDrawOnly() {
-        Object target = activeLauncherInstance;
-        if (!(target instanceof Activity)) return;
+    private static void ensureLauncherMethodsResolved(Object target) {
+        if (sLauncherMethodsResolved || target == null) return;
+        sLauncherMethodsResolved = true;
+        Class<?> cls = target.getClass();
+        sLauncherGetWorkspaceMethod = HookUtils.findMethodSafe(cls, "getWorkspace");
+        sLauncherGetHotseatMethod = HookUtils.findMethodSafe(cls, "getHotseat");
         try {
-            ViewGroup workspace = (ViewGroup) XposedHelpers.callMethod(target, "getWorkspace");
-            if (workspace != null) {
-                invalidateIconsDrawOnly(workspace);
+            ClassLoader cl = (target instanceof Context) ? ((Context) target).getClassLoader() : launcherClassLoader;
+            if (cl != null) {
+                Class<?> folderClass = XposedHelpers.findClass("com.android.launcher3.folder.Folder", cl);
+                for (Method m : folderClass.getDeclaredMethods()) {
+                    if ("getOpen".equals(m.getName()) && m.getParameterTypes().length == 1
+                            && Modifier.isStatic(m.getModifiers())) {
+                        m.setAccessible(true);
+                        sFolderGetOpenMethod = m;
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void invalidateActiveLauncherDrawOnly() {
+        Object target = getActiveLauncher();
+        if (!(target instanceof Activity)) return;
+        ensureLauncherMethodsResolved(target);
+        try {
+            if (sLauncherGetWorkspaceMethod != null) {
+                Object ws = sLauncherGetWorkspaceMethod.invoke(target);
+                if (ws instanceof ViewGroup) {
+                    invalidateIconsDrawOnly((ViewGroup) ws);
+                }
             }
         } catch (Throwable ignored) {}
         try {
-            ViewGroup hotseat = (ViewGroup) XposedHelpers.callMethod(target, "getHotseat");
-            if (hotseat != null) {
-                invalidateIconsDrawOnly(hotseat);
+            if (sLauncherGetHotseatMethod != null) {
+                Object hs = sLauncherGetHotseatMethod.invoke(target);
+                if (hs instanceof ViewGroup) {
+                    invalidateIconsDrawOnly((ViewGroup) hs);
+                }
             }
         } catch (Throwable ignored) {}
     }
@@ -2497,6 +2577,7 @@ public class IconsBlurHook {
 
     private static void invalidateIconsInLayout(ViewGroup vg) {
         if (vg == null) return;
+        boolean shouldClean = sPrefWorkspaceBlur || sPrefFolderBlur || sPrefAllAppsMono || sPrefIconGenEnabled;
         try {
             int count = vg.getChildCount();
             for (int i = 0; i < count; i++) {
@@ -2505,17 +2586,19 @@ public class IconsBlurHook {
                     if (child.getClass().getName().contains("BubbleTextView")) {
                         try {
                             Object iconObj = null;
-                            try {
-                                iconObj = XposedHelpers.callMethod(child, "getIcon");
-                            } catch (Throwable ignored) {}
-                            if (iconObj instanceof Drawable) {
-                                cleanDrawableIcon(iconObj);
-                                ((Drawable) iconObj).invalidateSelf();
+                            if (shouldClean) {
+                                try {
+                                    iconObj = XposedHelpers.callMethod(child, "getIcon");
+                                } catch (Throwable ignored) {}
+                                if (iconObj instanceof Drawable) {
+                                    cleanDrawableIcon(iconObj);
+                                    ((Drawable) iconObj).invalidateSelf();
+                                }
                             }
                             if (child instanceof TextView) {
                                 Drawable[] cds = ((TextView) child).getCompoundDrawables();
                                 if (cds != null && cds.length > 1 && cds[1] != null && cds[1] != iconObj) {
-                                    cleanDrawableIcon(cds[1]);
+                                    if (shouldClean) cleanDrawableIcon(cds[1]);
                                     cds[1].invalidateSelf();
                                 }
                             }
@@ -2961,17 +3044,25 @@ public class IconsBlurHook {
     }
 
     private static void scheduleLauncherRefresh(final Object launcherObj) {
-        Object target = (launcherObj != null) ? launcherObj : activeLauncherInstance;
+        Object active = getActiveLauncher();
+        Object target = (launcherObj != null) ? launcherObj : active;
         if (target == null) return;
         try {
             ViewGroup workspace = null;
             ViewGroup hotseat = null;
             if (target instanceof Activity) {
+                ensureLauncherMethodsResolved(target);
                 try {
-                    workspace = (ViewGroup) XposedHelpers.callMethod(target, "getWorkspace");
+                    if (sLauncherGetWorkspaceMethod != null) {
+                        Object ws = sLauncherGetWorkspaceMethod.invoke(target);
+                        if (ws instanceof ViewGroup) workspace = (ViewGroup) ws;
+                    }
                 } catch (Throwable ignored) {}
                 try {
-                    hotseat = (ViewGroup) XposedHelpers.callMethod(target, "getHotseat");
+                    if (sLauncherGetHotseatMethod != null) {
+                        Object hs = sLauncherGetHotseatMethod.invoke(target);
+                        if (hs instanceof ViewGroup) hotseat = (ViewGroup) hs;
+                    }
                 } catch (Throwable ignored) {}
             } else if (target instanceof View) {
                 View v = (View) target;
@@ -2981,14 +3072,22 @@ public class IconsBlurHook {
                 }
             }
 
-            if (workspace == null && activeLauncherInstance != null && activeLauncherInstance != target) {
+            if (workspace == null && active != null && active != target) {
+                ensureLauncherMethodsResolved(active);
                 try {
-                    workspace = (ViewGroup) XposedHelpers.callMethod(activeLauncherInstance, "getWorkspace");
+                    if (sLauncherGetWorkspaceMethod != null) {
+                        Object ws = sLauncherGetWorkspaceMethod.invoke(active);
+                        if (ws instanceof ViewGroup) workspace = (ViewGroup) ws;
+                    }
                 } catch (Throwable ignored) {}
             }
-            if (hotseat == null && activeLauncherInstance != null && activeLauncherInstance != target) {
+            if (hotseat == null && active != null && active != target) {
+                ensureLauncherMethodsResolved(active);
                 try {
-                    hotseat = (ViewGroup) XposedHelpers.callMethod(activeLauncherInstance, "getHotseat");
+                    if (sLauncherGetHotseatMethod != null) {
+                        Object hs = sLauncherGetHotseatMethod.invoke(active);
+                        if (hs instanceof ViewGroup) hotseat = (ViewGroup) hs;
+                    }
                 } catch (Throwable ignored) {}
             }
 
@@ -3004,16 +3103,12 @@ public class IconsBlurHook {
 
             // Also check if a folder is currently open and refresh it
             try {
-                ClassLoader cl = (target instanceof Context) ? ((Context) target).getClassLoader() : launcherClassLoader;
-                if (cl != null) {
-                    Class<?> folderClass = XposedHelpers.findClass("com.android.launcher3.folder.Folder", cl);
-                    Object targetActivity = (target instanceof Activity) ? target : activeLauncherInstance;
-                    if (targetActivity != null) {
-                        View openFolder = (View) XposedHelpers.callStaticMethod(folderClass, "getOpen", targetActivity);
-                        if (openFolder instanceof ViewGroup) {
-                            resetFolderIconBackdrops((ViewGroup) openFolder);
-                            invalidateIconsDrawOnly((ViewGroup) openFolder);
-                        }
+                Object targetActivity = (target instanceof Activity) ? target : active;
+                if (targetActivity != null && sFolderGetOpenMethod != null) {
+                    View openFolder = (View) sFolderGetOpenMethod.invoke(null, targetActivity);
+                    if (openFolder instanceof ViewGroup) {
+                        resetFolderIconBackdrops((ViewGroup) openFolder);
+                        invalidateIconsDrawOnly((ViewGroup) openFolder);
                     }
                 }
             } catch (Throwable ignored) {}
@@ -3034,7 +3129,7 @@ public class IconsBlurHook {
         Log.i(TAG, "Theme transition detected! Switching to " + (isDark ? "DARK" : "LIGHT") + " mode");
 
         if (contextOrLauncher instanceof Activity) {
-            activeLauncherInstance = contextOrLauncher;
+            setActiveLauncher(contextOrLauncher);
         }
 
         // 1. Purge internal caches
@@ -3047,9 +3142,6 @@ public class IconsBlurHook {
         }
         synchronized (rawBitmaps) {
             rawBitmaps.clear();
-        }
-        synchronized (cleanedBitmapsLight) {
-            cleanedBitmapsLight.clear();
         }
         synchronized (processedDrawables) {
             processedDrawables.clear();
@@ -3088,10 +3180,11 @@ public class IconsBlurHook {
         // 3. Clear Launcher's in-memory IconCache and reload LauncherModel
         try {
             Context ctx = null;
+            Object activeLauncher = getActiveLauncher();
             if (contextOrLauncher instanceof Context) {
                 ctx = (Context) contextOrLauncher;
-            } else if (activeLauncherInstance instanceof Context) {
-                ctx = (Context) activeLauncherInstance;
+            } else if (activeLauncher instanceof Context) {
+                ctx = (Context) activeLauncher;
             } else {
                 ctx = getApplicationContext();
             }
@@ -3228,8 +3321,6 @@ public class IconsBlurHook {
                     cleanedBitmapsDark.put(swBitmap, new java.lang.ref.WeakReference<>(swBitmap));
                 }
                 return swBitmap;
-            } else if (swBitmap != null && swBitmap != icon) {
-                swBitmap.recycle();
             }
         } catch (Throwable ignored) {}
 
@@ -3669,10 +3760,14 @@ public class IconsBlurHook {
     private static void updateWallpaperCache(Object provider) {
         if (provider == null) return;
         long now = SystemClock.uptimeMillis();
-        if (now - lastWallpaperCheckUptime < 8) {
+        if (!sWallpaperCacheDirty && lastWallpaperCheckUptime >= 0 && (now - lastWallpaperCheckUptime < 250L)) {
+            return;
+        }
+        if (lastWallpaperCheckUptime >= 0 && (now - lastWallpaperCheckUptime < 16L)) {
             return;
         }
         lastWallpaperCheckUptime = now;
+        sWallpaperCacheDirty = false;
         if (getWallpaperOffsetXPxMethod == null || getBlurredWallpaperMethod == null) {
             initProviderMethods(provider.getClass());
         }
@@ -3692,8 +3787,9 @@ public class IconsBlurHook {
     }
 
     private static Object getFrostedProvider(Context context, ClassLoader cl) {
-        if (providerInstance != null) {
-            return providerInstance;
+        Object cached = getProviderInstance();
+        if (cached != null) {
+            return cached;
         }
 
         try {
@@ -3709,8 +3805,8 @@ public class IconsBlurHook {
                 fField.setAccessible(true);
                 Object obj = fField.get(null);
                 if (obj != null) {
-                    providerInstance = obj;
-                    return providerInstance;
+                    setProviderInstance(obj);
+                    return obj;
                 }
             } catch (Throwable ignored) {}
 
@@ -3719,8 +3815,8 @@ public class IconsBlurHook {
                     f.setAccessible(true);
                     Object obj = f.get(null);
                     if (obj != null) {
-                        providerInstance = obj;
-                        return providerInstance;
+                        setProviderInstance(obj);
+                        return obj;
                     }
                 }
             }
@@ -3730,8 +3826,8 @@ public class IconsBlurHook {
                     m.setAccessible(true);
                     Object obj = m.invoke(null);
                     if (obj != null) {
-                        providerInstance = obj;
-                        return providerInstance;
+                        setProviderInstance(obj);
+                        return obj;
                     }
                 }
             }
@@ -3794,9 +3890,15 @@ public class IconsBlurHook {
     }
 
     private static Context getApplicationContext() {
+        Context cached = sCachedAppContextRef.get();
+        if (cached != null) return cached;
         try {
             Class<?> atClass = XposedHelpers.findClass("android.app.ActivityThread", null);
-            return (Context) XposedHelpers.callStaticMethod(atClass, "currentApplication");
+            Context app = (Context) XposedHelpers.callStaticMethod(atClass, "currentApplication");
+            if (app != null) {
+                sCachedAppContextRef = new java.lang.ref.WeakReference<>(app);
+            }
+            return app;
         } catch (Throwable ignored) {
             return null;
         }
@@ -3912,6 +4014,9 @@ public class IconsBlurHook {
             c.drawBitmap(glyph, 0, 0, glyphPaint);
 
             synchronized (cache) {
+                if (cache.size() >= 128) {
+                    cache.clear();
+                }
                 cache.put(glyph, composite);
             }
             return composite;
@@ -4234,6 +4339,10 @@ public class IconsBlurHook {
     }
 
     private static void populateAppIconCacheOnDemand() {
+        long now = SystemClock.uptimeMillis();
+        if (now - sLastPopulateAttemptUptime < 3000L) return;
+        sLastPopulateAttemptUptime = now;
+
         if (allAppsStoreInstance != null) {
             populateFromAllAppsStore(allAppsStoreInstance);
             if (!appIconsByPackage.isEmpty()) return;
@@ -4241,8 +4350,7 @@ public class IconsBlurHook {
 
         if (launcherClassLoader == null) return;
         try {
-            Class<?> atClass = XposedHelpers.findClass("android.app.ActivityThread", null);
-            Context ctx = (Context) XposedHelpers.callStaticMethod(atClass, "currentApplication");
+            Context ctx = getApplicationContext();
             if (ctx != null) {
                 try {
                     Class<?> lasClass = XposedHelpers.findClass("com.android.launcher3.LauncherAppState", launcherClassLoader);
