@@ -693,26 +693,39 @@ public class XposedInit implements IXposedHookLoadPackage {
         synchronized (XposedInit.class) {
             if (sPrefsReceiverRegistered) return;
             try {
-                BroadcastReceiver rx = new BroadcastReceiver() {
+                BroadcastReceiver prefsRx = new BroadcastReceiver() {
                     @Override
                     public void onReceive(Context context, Intent intent) {
                         if (intent == null) return;
-                        String act = intent.getAction();
-                        if (!BlurPrefs.ACTION_PREFS_CHANGED.equals(act)
-                                && !Intent.ACTION_USER_UNLOCKED.equals(act)) {
-                            return;
-                        }
+                        if (!BlurPrefs.ACTION_PREFS_CHANGED.equals(intent.getAction())) return;
                         // Reload directly from XSharedPreferences / PrefsProvider (never trust broadcast extras)
                         boolean widgetBlurChanged = loadPrefsSmart(context);
                         triggerVisualPrefsRefresh(widgetBlurChanged);
                     }
                 };
-                IntentFilter filter = new IntentFilter(BlurPrefs.ACTION_PREFS_CHANGED);
-                filter.addAction(Intent.ACTION_USER_UNLOCKED);
+                IntentFilter prefsFilter = new IntentFilter(BlurPrefs.ACTION_PREFS_CHANGED);
                 if (Build.VERSION.SDK_INT >= 33) {
-                    appCtx.registerReceiver(rx, filter, Context.RECEIVER_EXPORTED);
+                    appCtx.registerReceiver(prefsRx, prefsFilter,
+                            BlurPrefs.PERMISSION_SYNC_PREFS, null, Context.RECEIVER_EXPORTED);
                 } else {
-                    appCtx.registerReceiver(rx, filter);
+                    appCtx.registerReceiver(prefsRx, prefsFilter,
+                            BlurPrefs.PERMISSION_SYNC_PREFS, null);
+                }
+
+                BroadcastReceiver unlockRx = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, Intent intent) {
+                        if (intent == null) return;
+                        if (!Intent.ACTION_USER_UNLOCKED.equals(intent.getAction())) return;
+                        boolean widgetBlurChanged = loadPrefsSmart(context);
+                        triggerVisualPrefsRefresh(widgetBlurChanged);
+                    }
+                };
+                IntentFilter unlockFilter = new IntentFilter(Intent.ACTION_USER_UNLOCKED);
+                if (Build.VERSION.SDK_INT >= 33) {
+                    appCtx.registerReceiver(unlockRx, unlockFilter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    appCtx.registerReceiver(unlockRx, unlockFilter);
                 }
                 sPrefsReceiverRegistered = true;
             } catch (Throwable t) {
@@ -751,6 +764,20 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         if ("space.linuxct.nothing.icongen".equals(lpparam.packageName)) {
+            loadPrefsFromXSharedPreferences();
+            try {
+                XposedBridge.hookAllMethods(Application.class, "onCreate", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        Application app = (Application) param.thisObject;
+                        if (app != null && "space.linuxct.nothing.icongen".equals(app.getPackageName())) {
+                            sAppContext = app;
+                            loadPrefsSmart(app);
+                            ensurePrefsReceiverRegistered(app);
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {}
             IconsBlurHook.hookIconGen(lpparam);
             return;
         }
@@ -2477,7 +2504,6 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                     Context ctx = bgView.getContext();
                     if (ctx == null) return;
-                    ensurePrefsReceiverRegistered(ctx);
 
                     Boolean cachedShelf = (Boolean) bgView.getTag(TAG_KEY_IS_SHELF);
                     boolean isShelf;

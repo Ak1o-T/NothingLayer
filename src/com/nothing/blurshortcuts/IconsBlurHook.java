@@ -4199,19 +4199,35 @@ public class IconsBlurHook {
         String[] parts = csvClasses.split(",");
         for (String raw : parts) {
             String clsName = raw.trim();
-            if (clsName.isEmpty() || !sHookedSearchIconClasses.add(clsName)) continue;
+            if (clsName.isEmpty() || sHookedSearchIconClasses.contains(clsName)) continue;
             try {
                 Class<?> cls = XposedHelpers.findClass(clsName, cl);
                 XposedBridge.hookAllMethods(cls, "getIcon", new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         if (!sPrefAllAppsMono || !sPrefIconGenEnabled) return;
-                        Bitmap themed = resolveSearchIconWithPlate(param.thisObject, getApplicationContext());
+                        Class<?> retType = (param.method instanceof Method)
+                                ? ((Method) param.method).getReturnType() : null;
+                        Object orig = param.getResult();
+                        boolean expectsBitmap = (retType != null && Bitmap.class.isAssignableFrom(retType))
+                                || (retType == null && orig instanceof Bitmap);
+                        boolean expectsDrawable = !expectsBitmap
+                                && ((retType != null && Drawable.class.isAssignableFrom(retType))
+                                || (retType == null && orig instanceof Drawable));
+                        if (!expectsBitmap && !expectsDrawable) return;
+
+                        Context ctx = getApplicationContext();
+                        Bitmap themed = resolveSearchIconWithPlate(param.thisObject, ctx);
                         if (themed != null) {
-                            param.setResult(themed);
+                            if (expectsBitmap) {
+                                param.setResult(themed);
+                            } else if (ctx != null) {
+                                param.setResult(new BitmapDrawable(ctx.getResources(), themed));
+                            }
                         }
                     }
                 });
+                sHookedSearchIconClasses.add(clsName);
                 Log.i(TAG, "Dynamic DexKit search icon class hooked: " + clsName);
             } catch (Throwable ignored) {}
         }
@@ -4264,14 +4280,26 @@ public class IconsBlurHook {
             Class<?> iconArtworkClass = XposedHelpers.findClass("space.linuxct.nothing.icongen.IconArtwork", lpparam.classLoader);
             XposedBridge.hookAllMethods(iconArtworkClass, "buildPlate", new XC_MethodHook() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                    // Return pure transparent ARGB_8888 bitmap without any circular plate
-                    param.setResult(Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888));
+                protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                    if (!sPrefIconGenEnabled) return;
+                    Object res = param.getResult();
+                    if (res instanceof Bitmap) {
+                        Bitmap orig = (Bitmap) res;
+                        if (orig.isMutable()) {
+                            orig.eraseColor(0);
+                        } else {
+                            Bitmap transparent = Bitmap.createBitmap(
+                                    orig.getWidth(), orig.getHeight(), Bitmap.Config.ARGB_8888);
+                            transparent.setDensity(orig.getDensity());
+                            param.setResult(transparent);
+                        }
+                    }
                 }
             });
             XposedBridge.hookAllMethods(iconArtworkClass, "buildIcon", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                    if (!sPrefIconGenEnabled) return;
                     Object res = param.getResult();
                     if (res instanceof Bitmap) {
                         Bitmap scaled = scaleGlyphBitmap((Bitmap) res);
@@ -4292,6 +4320,7 @@ public class IconsBlurHook {
             XposedBridge.hookAllConstructors(paletteClass, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+                    if (!sPrefIconGenEnabled) return;
                     if (param.args != null && param.args.length >= 2) {
                         param.args[1] = 0; // force background = Color.TRANSPARENT
                     }
@@ -4300,6 +4329,7 @@ public class IconsBlurHook {
             XposedBridge.hookAllMethods(paletteClass, "getBackground", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+                    if (!sPrefIconGenEnabled) return;
                     param.setResult(0);
                 }
             });

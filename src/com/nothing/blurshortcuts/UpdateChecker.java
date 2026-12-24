@@ -3,7 +3,11 @@ package com.nothing.blurshortcuts;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.os.Build;
 
 import org.json.JSONArray;
@@ -18,6 +22,10 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Checks GitHub Releases for Ak1o-T/NothingLayer, downloads the latest APK
@@ -317,8 +325,9 @@ public final class UpdateChecker {
                         try { in.close(); } catch (Throwable ignored) {}
                     }
 
-                    if (!outFile.exists() || outFile.length() < 1024L) {
-                        cb.onError("Downloaded APK is empty");
+                    String validationErr = validateDownloadedApk(ctx, outFile);
+                    if (validationErr != null) {
+                        cb.onError(validationErr);
                         return;
                     }
 
@@ -383,6 +392,88 @@ public final class UpdateChecker {
         throw new java.io.IOException("Too many redirects");
     }
 
+    private static final long MAX_UPDATE_APK_BYTES = 50L * 1024L * 1024L;
+
+    /**
+     * Validates that the downloaded APK is a genuine newer build of this package
+     * signed by the exact same signing certificate(s) as the currently installed app.
+     * Returns null if valid, or an error description on failure.
+     */
+    @SuppressWarnings("deprecation")
+    private static String validateDownloadedApk(Context ctx, File apkFile) {
+        if (apkFile == null || !apkFile.exists() || apkFile.length() < 1024L) {
+            return "Downloaded APK is empty";
+        }
+        if (apkFile.length() > MAX_UPDATE_APK_BYTES) {
+            return "Downloaded APK exceeds maximum allowed size";
+        }
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            int flags = (Build.VERSION.SDK_INT >= 28)
+                    ? PackageManager.GET_SIGNING_CERTIFICATES
+                    : PackageManager.GET_SIGNATURES;
+            PackageInfo archiveInfo = pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), flags);
+            if (archiveInfo == null) {
+                return "Invalid APK archive";
+            }
+            String expectedPkg = ctx.getPackageName();
+            if (!expectedPkg.equals(archiveInfo.packageName)) {
+                return "APK package mismatch: " + archiveInfo.packageName;
+            }
+            PackageInfo installedInfo = pm.getPackageInfo(expectedPkg, flags);
+            long archiveVc = (Build.VERSION.SDK_INT >= 28)
+                    ? archiveInfo.getLongVersionCode()
+                    : archiveInfo.versionCode;
+            long installedVc = (Build.VERSION.SDK_INT >= 28)
+                    ? installedInfo.getLongVersionCode()
+                    : installedInfo.versionCode;
+            if (archiveVc <= installedVc) {
+                return "APK version (" + archiveVc + ") is not newer than installed (" + installedVc + ")";
+            }
+            if (!signaturesMatch(installedInfo, archiveInfo)) {
+                return "APK signature does not match installed app";
+            }
+            return null;
+        } catch (Throwable t) {
+            String msg = t.getMessage();
+            return "APK verification failed: " + ((msg != null && !msg.isEmpty()) ? msg : t.getClass().getSimpleName());
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean signaturesMatch(PackageInfo installedInfo, PackageInfo archiveInfo) {
+        Signature[] installedSigs = extractSigners(installedInfo);
+        Signature[] archiveSigs = extractSigners(archiveInfo);
+        if (installedSigs == null || installedSigs.length == 0
+                || archiveSigs == null || archiveSigs.length == 0
+                || installedSigs.length != archiveSigs.length) {
+            return false;
+        }
+        Set<String> installedSet = new HashSet<>();
+        for (Signature s : installedSigs) {
+            if (s == null) return false;
+            installedSet.add(Arrays.toString(s.toByteArray()));
+        }
+        for (Signature s : archiveSigs) {
+            if (s == null || !installedSet.contains(Arrays.toString(s.toByteArray()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Signature[] extractSigners(PackageInfo info) {
+        if (info == null) return null;
+        if (Build.VERSION.SDK_INT >= 28) {
+            SigningInfo si = info.signingInfo;
+            if (si != null) {
+                return si.hasMultipleSigners() ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
+            }
+        }
+        return info.signatures;
+    }
+
     /** Returns null on success, or an error string on failure. */
     private static String installViaRoot(File apkFile) {
         try {
@@ -399,7 +490,12 @@ public final class UpdateChecker {
                 String line;
                 while ((line = br.readLine()) != null) out.append(line).append('\n');
             }
-            int rc = p.waitFor();
+            boolean finished = p.waitFor(60, TimeUnit.SECONDS);
+            if (!finished) {
+                p.destroyForcibly();
+                return "Root installer timed out";
+            }
+            int rc = p.exitValue();
             if (rc == 0) return null;
             String msg = out.toString().trim();
             return msg.isEmpty() ? ("exit " + rc) : msg;

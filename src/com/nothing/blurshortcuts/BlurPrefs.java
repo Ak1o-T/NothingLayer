@@ -12,6 +12,7 @@ public final class BlurPrefs {
     public static final String PACKAGE_NAME = "com.nothing.blurshortcuts";
     public static final String PREFS_NAME = "blur_prefs";
     public static final String ACTION_PREFS_CHANGED = "com.nothing.blurshortcuts.ACTION_PREFS_CHANGED";
+    public static final String PERMISSION_SYNC_PREFS = "com.nothing.blurshortcuts.permission.SYNC_PREFS";
 
     // Lockscreen
     public static final String KEY_LOCKSCREEN_SHORTCUTS = "lockscreen_shortcuts";

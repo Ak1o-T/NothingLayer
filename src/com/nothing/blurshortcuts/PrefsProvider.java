@@ -1,14 +1,21 @@
 package com.nothing.blurshortcuts;
 
+import android.content.ComponentName;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Bundle;
+import android.os.Process;
+import android.provider.Settings;
 
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Read-only ContentProvider exposing NothingLayer preferences via Binder call()
@@ -21,6 +28,41 @@ public final class PrefsProvider extends ContentProvider {
     public static final Uri CONTENT_URI = Uri.parse("content://" + AUTHORITY);
     public static final String METHOD_GET_PREFS = "get_prefs";
 
+    private static final Set<String> ALLOWED_PACKAGES = new HashSet<>(Arrays.asList(
+            BlurPrefs.PACKAGE_NAME,
+            "com.android.systemui",
+            "com.nothing.launcher",
+            "com.google.android.inputmethod.latin",
+            "space.linuxct.nothing.icongen"
+    ));
+
+    private static boolean isCallerAllowed(Context ctx) {
+        int callingUid = Binder.getCallingUid();
+        if (callingUid == Process.myUid()
+                || callingUid == Process.SYSTEM_UID
+                || callingUid == 0) {
+            return true;
+        }
+        try {
+            String[] pkgs = ctx.getPackageManager().getPackagesForUid(callingUid);
+            if (pkgs == null || pkgs.length == 0) return false;
+            String defaultImePkg = null;
+            try {
+                String imeId = Settings.Secure.getString(
+                        ctx.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+                if (imeId != null && !imeId.isEmpty()) {
+                    ComponentName cn = ComponentName.unflattenFromString(imeId);
+                    if (cn != null) defaultImePkg = cn.getPackageName();
+                }
+            } catch (Throwable ignored) {}
+            for (String pkg : pkgs) {
+                if (ALLOWED_PACKAGES.contains(pkg)) return true;
+                if (defaultImePkg != null && defaultImePkg.equals(pkg)) return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     @Override
     public boolean onCreate() {
         return true;
@@ -31,6 +73,9 @@ public final class PrefsProvider extends ContentProvider {
         if (!METHOD_GET_PREFS.equals(method)) return null;
         Context ctx = getContext();
         if (ctx == null) return null;
+        if (!isCallerAllowed(ctx)) {
+            throw new SecurityException("Unauthorized PrefsProvider caller uid=" + Binder.getCallingUid());
+        }
         try {
             SharedPreferences sp = BlurPrefs.openPrefs(ctx, null);
             Map<String, ?> all = sp.getAll();
