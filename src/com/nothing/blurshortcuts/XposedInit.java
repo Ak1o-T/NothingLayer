@@ -85,6 +85,9 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static volatile int sStatusBarState = 1; // 1 = KEYGUARD, 0 = SHADE, 2 = SHADE_LOCKED
     private static volatile boolean sStatusBarStateResolved = false;
     private static volatile int sHunStateGen = 1;
+    private static volatile int sGroupStateGen = 1;
+    private static volatile boolean sShadeExpandedCached = false;
+    private static volatile long sShadeExpandedCheckUptime = 0L;
     private static volatile float sLsToShadeProgress = 0.0f;
     private static volatile float sFractionToShade = 0.0f;
     private static volatile boolean sScreenAwake = true;
@@ -272,6 +275,9 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final int TAG_KEY_BG_REGISTERED = 0x7e0b911d;
     private static final int TAG_KEY_VOL_STYLE_SIG = 0x7e0b911e;
     private static final int TAG_KEY_HUN_CACHE_STAMP = 0x7e0b911f;
+    private static final int TAG_KEY_ROW_GROUP_CACHE = 0x7e0b9120;
+    private static final int TAG_KEY_IS_NORMAL_BG = 0x7e0b9121;
+    private static final int TAG_KEY_SHOW_NO_BG = 0x7e0b9122;
     private static final Object NO_RIPPLE_SENTINEL = new Object();
     private static volatile boolean sLauncherInitialized = false;
     private static volatile boolean sLauncherInitializing = false;
@@ -2345,18 +2351,43 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 if (bgDimmed != null) bgDimmed.invalidate();
                             } catch (Throwable ignored) {}
                         }
+                        sGroupStateGen++;
                     }
                 }
             };
             try { XposedBridge.hookAllMethods(notifRowClass, "setUserExpanded", rowExpansionHook); } catch (Throwable ignored) {}
             try { XposedBridge.hookAllMethods(notifRowClass, "setShowingExpanded", rowExpansionHook); } catch (Throwable ignored) {}
             try { XposedBridge.hookAllMethods(notifRowClass, "setGroupExpanded", rowExpansionHook); } catch (Throwable ignored) {}
+            try {
+                XC_MethodHook groupAttachHook = new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof View) {
+                            ((View) param.thisObject).setTag(TAG_KEY_ROW_GROUP_CACHE, null);
+                        }
+                        sGroupStateGen++;
+                    }
+                };
+                try { XposedBridge.hookAllMethods(notifRowClass, "setIsChildInGroup", groupAttachHook); } catch (Throwable ignored) {}
+                try { XposedBridge.hookAllMethods(notifRowClass, "setNotificationParent", groupAttachHook); } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {}
+            try {
+                XposedBridge.hookAllMethods(notifRowClass, "setShowNoBackground", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof View && param.args.length > 0 && param.args[0] instanceof Boolean) {
+                            ((View) param.thisObject).setTag(TAG_KEY_SHOW_NO_BG, param.args[0]);
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {}
 
             XC_MethodHook hunStateHook = new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                     if (param.thisObject instanceof View) {
                         View row = (View) param.thisObject;
+                        row.setTag(TAG_KEY_HUN_CACHE_STAMP, null);
                         if (sBackgroundNormalField != null) {
                             try {
                                 View bgNormal = (View) sBackgroundNormalField.get(row);
@@ -2443,6 +2474,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                         View row = (View) param.thisObject;
                         if (row != null) {
                             row.setTag(TAG_KEY_WAS_HUN, null);
+                            row.setTag(TAG_KEY_HUN_CACHE_STAMP, null);
+                            row.setTag(TAG_KEY_ROW_GROUP_CACHE, null);
+                            row.setTag(TAG_KEY_SHOW_NO_BG, null);
                             if (sBackgroundNormalField != null) {
                                 try {
                                     View bgNormal = (View) sBackgroundNormalField.get(row);
@@ -2611,90 +2645,110 @@ public class XposedInit implements IXposedHookLoadPackage {
                             if (sIdChildrenContainer <= 0) sIdChildrenContainer = ctx.getResources().getIdentifier("notification_children_container", "id", "com.android.systemui");
                         }
 
-                        // Fast check via row.isChildInGroup() method first; only walk hierarchy if reflection unavailable
-                        boolean childChecked = false;
-                        if (row != null && sIsChildInGroupMethod != null) {
-                            try {
-                                isChildOfGroup = (Boolean) sIsChildInGroupMethod.invoke(row);
-                                childChecked = true;
-                            } catch (Throwable ignored) {}
+                        boolean groupExpanded = false;
+                        int groupCacheHit = -1;
+                        if (row != null) {
+                            Object gTag = row.getTag(TAG_KEY_ROW_GROUP_CACHE);
+                            if (gTag instanceof Integer) {
+                                int packedG = (Integer) gTag;
+                                if ((packedG >>> 2) == (sGroupStateGen & 0x3FFFFFFF)) {
+                                    groupCacheHit = packedG & 3;
+                                    isChildOfGroup = (groupCacheHit & 2) != 0;
+                                    groupExpanded = (groupCacheHit & 1) != 0;
+                                }
+                            }
                         }
-                        if (!childChecked) {
-                            ViewParent pWalker = (row != null) ? row.getParent() : bgView.getParent();
-                            while (pWalker != null) {
-                                if (pWalker instanceof View) {
-                                    int pid = ((View) pWalker).getId();
-                                    if (pid > 0 && pid == sIdChildrenContainer) {
+
+                        if (groupCacheHit < 0) {
+                            boolean childChecked = false;
+                            if (row != null && sIsChildInGroupMethod != null) {
+                                try {
+                                    isChildOfGroup = (Boolean) sIsChildInGroupMethod.invoke(row);
+                                    childChecked = true;
+                                } catch (Throwable ignored) {}
+                            }
+                            if (!childChecked) {
+                                ViewParent pWalker = (row != null) ? row.getParent() : bgView.getParent();
+                                while (pWalker != null) {
+                                    if (pWalker instanceof View) {
+                                        int pid = ((View) pWalker).getId();
+                                        if (pid > 0 && pid == sIdChildrenContainer) {
+                                            isChildOfGroup = true;
+                                            break;
+                                        }
+                                    }
+                                    String pName = pWalker.getClass().getName();
+                                    if (pName.contains("ChildrenContainer")) {
                                         isChildOfGroup = true;
                                         break;
                                     }
+                                    pWalker = pWalker.getParent();
                                 }
-                                String pName = pWalker.getClass().getName();
-                                if (pName.contains("ChildrenContainer")) {
-                                    isChildOfGroup = true;
-                                    break;
+                            }
+
+                            if (isChildOfGroup) {
+                                if (row != null) {
+                                    try {
+                                        if (sIsGroupExpandedMethod != null) {
+                                            groupExpanded = (Boolean) sIsGroupExpandedMethod.invoke(row);
+                                        } else {
+                                            groupExpanded = (Boolean) XposedHelpers.callMethod(row, "isGroupExpanded");
+                                        }
+                                    } catch (Throwable ignored) {}
+                                    if (!groupExpanded) {
+                                        try {
+                                            if (!sNotifParentLookedUp) {
+                                                sNotifParentField = HookUtils.findFieldSafe(row.getClass(), "mNotificationParent");
+                                                sNotifParentLookedUp = true;
+                                            }
+                                            Object parentRow = (sNotifParentField != null)
+                                                    ? sNotifParentField.get(row)
+                                                    : null;
+                                            if (parentRow != null) {
+                                                if (sIsGroupExpandedMethod != null) {
+                                                    groupExpanded = (Boolean) sIsGroupExpandedMethod.invoke(parentRow);
+                                                } else {
+                                                    groupExpanded = (Boolean) XposedHelpers.callMethod(parentRow, "isGroupExpanded");
+                                                }
+                                            }
+                                        } catch (Throwable ignored) {}
+                                    }
                                 }
-                                pWalker = pWalker.getParent();
+                                if (!groupExpanded) {
+                                    ViewParent vp = (row != null) ? row.getParent() : bgView.getParent();
+                                    while (vp != null) {
+                                        if (vp.getClass().getName().contains("ChildrenContainer")) {
+                                            try {
+                                                if (!sContainingNotifLookedUp) {
+                                                    sContainingNotifField = HookUtils.findFieldSafe(vp.getClass(), "mContainingNotification");
+                                                    sContainingNotifLookedUp = true;
+                                                }
+                                                Object contNotif = (sContainingNotifField != null)
+                                                        ? sContainingNotifField.get(vp)
+                                                        : null;
+                                                if (contNotif != null) {
+                                                    if (sIsGroupExpandedMethod != null) {
+                                                        groupExpanded = (Boolean) sIsGroupExpandedMethod.invoke(contNotif);
+                                                    } else {
+                                                        groupExpanded = (Boolean) XposedHelpers.callMethod(contNotif, "isGroupExpanded");
+                                                    }
+                                                }
+                                            } catch (Throwable ignored) {}
+                                            break;
+                                        }
+                                        vp = vp.getParent();
+                                    }
+                                }
+                            }
+                            if (row != null) {
+                                int packedG = ((sGroupStateGen & 0x3FFFFFFF) << 2)
+                                        | (isChildOfGroup ? 2 : 0)
+                                        | (groupExpanded ? 1 : 0);
+                                row.setTag(TAG_KEY_ROW_GROUP_CACHE, packedG);
                             }
                         }
 
                         if (isChildOfGroup) {
-                            boolean groupExpanded = false;
-                            if (row != null) {
-                                try {
-                                    if (sIsGroupExpandedMethod != null) {
-                                        groupExpanded = (Boolean) sIsGroupExpandedMethod.invoke(row);
-                                    } else {
-                                        groupExpanded = (Boolean) XposedHelpers.callMethod(row, "isGroupExpanded");
-                                    }
-                                } catch (Throwable ignored) {}
-                                if (!groupExpanded) {
-                                    try {
-                                        if (!sNotifParentLookedUp) {
-                                            sNotifParentField = HookUtils.findFieldSafe(row.getClass(), "mNotificationParent");
-                                            sNotifParentLookedUp = true;
-                                        }
-                                        Object parentRow = (sNotifParentField != null)
-                                                ? sNotifParentField.get(row)
-                                                : null;
-                                        if (parentRow != null) {
-                                            if (sIsGroupExpandedMethod != null) {
-                                                groupExpanded = (Boolean) sIsGroupExpandedMethod.invoke(parentRow);
-                                            } else {
-                                                groupExpanded = (Boolean) XposedHelpers.callMethod(parentRow, "isGroupExpanded");
-                                            }
-                                        }
-                                    } catch (Throwable ignored) {}
-                                }
-                            }
-                            if (!groupExpanded) {
-                                ViewParent vp = (row != null) ? row.getParent() : bgView.getParent();
-                                while (vp != null) {
-                                    if (vp.getClass().getName().contains("ChildrenContainer")) {
-                                        try {
-                                            if (!sContainingNotifLookedUp) {
-                                                sContainingNotifField = HookUtils.findFieldSafe(vp.getClass(), "mContainingNotification");
-                                                sContainingNotifLookedUp = true;
-                                            }
-                                            Object contNotif = (sContainingNotifField != null)
-                                                    ? sContainingNotifField.get(vp)
-                                                    : null;
-                                            if (contNotif != null) {
-                                                if (sIsGroupExpandedMethod != null) {
-                                                    groupExpanded = (Boolean) sIsGroupExpandedMethod.invoke(contNotif);
-                                                } else {
-                                                    groupExpanded = (Boolean) XposedHelpers.callMethod(contNotif, "isGroupExpanded");
-                                                }
-                                            }
-                                        } catch (Throwable ignored) {}
-                                        break;
-                                    }
-                                    vp = vp.getParent();
-                                }
-                            }
-
-                            // When group is collapsed, child rows MUST NOT draw (prevents stacked darker layers).
-                            // When group is expanded, child rows MUST draw their individual card backgrounds!
                             if (!groupExpanded) {
                                 cleanupBlur(bgView);
                                 param.setResult(null);
@@ -2710,15 +2764,26 @@ public class XposedInit implements IXposedHookLoadPackage {
                         }
 
                         if (row != null) {
-                            try {
-                                Object normalBg = (sBackgroundNormalField != null) ? sBackgroundNormalField.get(row)
-                                        : XposedHelpers.getObjectField(row, "mBackgroundNormal");
-                                if (normalBg != null && bgView != normalBg) {
-                                    cleanupBlur(bgView);
-                                    param.setResult(null);
-                                    return;
-                                }
-                            } catch (Throwable ignored) {}
+                            Boolean cachedIsNormal = (Boolean) bgView.getTag(TAG_KEY_IS_NORMAL_BG);
+                            boolean isNormalBg;
+                            if (cachedIsNormal != null) {
+                                isNormalBg = cachedIsNormal;
+                            } else {
+                                isNormalBg = true;
+                                try {
+                                    Object normalBg = (sBackgroundNormalField != null) ? sBackgroundNormalField.get(row)
+                                            : XposedHelpers.getObjectField(row, "mBackgroundNormal");
+                                    if (normalBg != null) {
+                                        isNormalBg = (bgView == normalBg);
+                                        bgView.setTag(TAG_KEY_IS_NORMAL_BG, isNormalBg ? Boolean.TRUE : Boolean.FALSE);
+                                    }
+                                } catch (Throwable ignored) {}
+                            }
+                            if (!isNormalBg) {
+                                cleanupBlur(bgView);
+                                param.setResult(null);
+                                return;
+                            }
                         }
                     }
 
@@ -2812,10 +2877,16 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                     boolean showNoBg = false;
                     if (row != null && !isShelf) {
-                        if (sIsShowNoBackgroundMethod != null) {
-                            try { showNoBg = (Boolean) sIsShowNoBackgroundMethod.invoke(row); } catch (Throwable ignored) {}
-                        } else if (sShowNoBackgroundField != null) {
-                            try { showNoBg = sShowNoBackgroundField.getBoolean(row); } catch (Throwable ignored) {}
+                        Object noBgTag = row.getTag(TAG_KEY_SHOW_NO_BG);
+                        if (noBgTag instanceof Boolean) {
+                            showNoBg = (Boolean) noBgTag;
+                        } else {
+                            if (sIsShowNoBackgroundMethod != null) {
+                                try { showNoBg = (Boolean) sIsShowNoBackgroundMethod.invoke(row); } catch (Throwable ignored) {}
+                            } else if (sShowNoBackgroundField != null) {
+                                try { showNoBg = sShowNoBackgroundField.getBoolean(row); } catch (Throwable ignored) {}
+                            }
+                            row.setTag(TAG_KEY_SHOW_NO_BG, showNoBg ? Boolean.TRUE : Boolean.FALSE);
                         }
                     }
                     if (showNoBg && !isShelf && !sGoingToSleep) {
@@ -4259,12 +4330,19 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static boolean isShadeExpanded() {
         if (sStatusBarState == 2) return true;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - sShadeExpandedCheckUptime < 16L) {
+            return sShadeExpandedCached;
+        }
+        sShadeExpandedCheckUptime = now;
+        boolean expanded = false;
         if (sNsslView != null && sNsslIsExpandedMethod != null) {
             try {
-                return Boolean.TRUE.equals(sNsslIsExpandedMethod.invoke(sNsslView));
+                expanded = Boolean.TRUE.equals(sNsslIsExpandedMethod.invoke(sNsslView));
             } catch (Throwable ignored) {}
         }
-        return false;
+        sShadeExpandedCached = expanded;
+        return expanded;
     }
 
     private static Rect getRowOutlineRect(View row) {
@@ -4290,22 +4368,17 @@ public class XposedInit implements IXposedHookLoadPackage {
         if (sStatusBarStateResolved && sStatusBarState == 1 && !Boolean.TRUE.equals(row.getTag(TAG_KEY_WAS_HUN))) {
             return false;
         }
-        // Short per-row cache (24ms + invalidated on status bar state transitions) eliminates repeated
-        // per-frame reflection between HunPreDrawListener.onPreDraw and notifDrawHook.onDraw
-        long nowMs = android.os.SystemClock.uptimeMillis();
+        // Pure event-driven cache (no TTL): invalidated immediately by setPinned/setHeadsUp/
+        // setHeadsUpAnimatingAway hooks on the row and by sHunStateGen on status bar state transitions.
         Object stampObj = row.getTag(TAG_KEY_HUN_CACHE_STAMP);
-        if (stampObj instanceof Long) {
-            long packed = (Long) stampObj;
-            int cachedGen = (int) ((packed >>> 48) & 0x7FFFL);
-            long cachedTime = packed & 0x0000FFFFFFFFFFFFL;
-            if (cachedGen == (sHunStateGen & 0x7FFF) && (nowMs - cachedTime) < 24L) {
-                return (packed < 0L);
+        if (stampObj instanceof Integer) {
+            int packed = (Integer) stampObj;
+            if ((packed & 0x7FFFFFFF) == (sHunStateGen & 0x7FFFFFFF)) {
+                return (packed < 0);
             }
         }
         boolean result = computeRowHunUncached(row);
-        long packed = (result ? Long.MIN_VALUE : 0L)
-                | (((long) (sHunStateGen & 0x7FFF)) << 48)
-                | (nowMs & 0x0000FFFFFFFFFFFFL);
+        int packed = (result ? Integer.MIN_VALUE : 0) | (sHunStateGen & 0x7FFFFFFF);
         row.setTag(TAG_KEY_HUN_CACHE_STAMP, packed);
         return result;
     }
@@ -4446,14 +4519,14 @@ public class XposedInit implements IXposedHookLoadPackage {
                 float scaleY = row.getScaleY();
 
                 int h = 0;
-                if (sGetActualHeightMethod != null) {
+                if (sActualHeightField != null) {
+                    try { h = sActualHeightField.getInt(bgView); } catch (Throwable ignored) {}
+                }
+                if (h <= 0 && sGetActualHeightMethod != null) {
                     try {
                         Integer rh = (Integer) sGetActualHeightMethod.invoke(row);
                         if (rh != null && rh > 0) h = rh;
                     } catch (Throwable ignored) {}
-                }
-                if (h <= 0 && sActualHeightField != null) {
-                    try { h = sActualHeightField.getInt(bgView); } catch (Throwable ignored) {}
                 }
                 if (h <= 0) h = bgView.getHeight();
 
@@ -4668,14 +4741,14 @@ public class XposedInit implements IXposedHookLoadPackage {
             float ls = sLsToShadeProgress;
 
             int h = 0;
-            if (row != null && sGetActualHeightMethod != null) {
+            if (sActualHeightField != null) {
+                try { h = sActualHeightField.getInt(bgView); } catch (Throwable ignored) {}
+            }
+            if (h <= 0 && row != null && sGetActualHeightMethod != null) {
                 try {
                     Integer rh = (Integer) sGetActualHeightMethod.invoke(row);
                     if (rh != null && rh > 0) h = rh;
                 } catch (Throwable ignored) {}
-            }
-            if (h <= 0 && sActualHeightField != null) {
-                try { h = sActualHeightField.getInt(bgView); } catch (Throwable ignored) {}
             }
             if (h <= 0) h = bgView.getHeight();
 
@@ -4969,6 +5042,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                 if (sAllNotificationBackgrounds.isEmpty()) return;
                 snapshot = new java.util.ArrayList<>(sAllNotificationBackgrounds);
             }
+            int cleared = 0;
+            boolean morePending = false;
             for (View bgView : snapshot) {
                 if (bgView == null) continue;
                 if (!Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) continue;
@@ -4976,7 +5051,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                 if (row != null && isRowHun(row)) {
                     continue;
                 }
+                if (cleared >= 12) {
+                    morePending = true;
+                    break;
+                }
                 cleanupBlur(bgView);
+                cleared++;
                 try {
                     if (bgView.isAttachedToWindow()) bgView.invalidate();
                 } catch (Throwable ignored) {}
@@ -4985,6 +5065,10 @@ public class XposedInit implements IXposedHookLoadPackage {
                 try {
                     sNsslView.invalidate();
                 } catch (Throwable ignored) {}
+            }
+            if (morePending) {
+                Handler h = getMainHandler();
+                if (h != null) h.post(this);
             }
         }
     };
