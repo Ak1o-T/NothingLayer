@@ -281,8 +281,8 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final Object NO_RIPPLE_SENTINEL = new Object();
     private static volatile boolean sLauncherInitialized = false;
     private static volatile boolean sLauncherInitializing = false;
-    private static final Set<ValueAnimator> sHookedRevealAnimators =
-            Collections.newSetFromMap(new WeakHashMap<ValueAnimator, Boolean>());
+    private static final Map<ValueAnimator, boolean[]> sHookedRevealAnimators =
+            Collections.synchronizedMap(new WeakHashMap<ValueAnimator, boolean[]>());
 
     private static final ConcurrentHashMap<Class<?>, Field> sVolDialogFieldCache = new ConcurrentHashMap<>();
     private static Method sTaskCornerRadiusGetMethod = null;
@@ -6613,8 +6613,15 @@ public class XposedInit implements IXposedHookLoadPackage {
             try { animObj = XposedHelpers.getObjectField(menuView, "revealAnimator"); } catch (Throwable ignored) {}
             if (animObj instanceof ValueAnimator) {
                 ValueAnimator va = (ValueAnimator) animObj;
+                final boolean[] closingBox;
                 synchronized (sHookedRevealAnimators) {
-                    if (!sHookedRevealAnimators.add(va)) return;
+                    boolean[] existing = sHookedRevealAnimators.get(va);
+                    if (existing != null) {
+                        existing[0] = closing;
+                        return;
+                    }
+                    closingBox = new boolean[]{closing};
+                    sHookedRevealAnimators.put(va, closingBox);
                 }
                 final android.graphics.Outline tmpOutline = new android.graphics.Outline();
                 final Rect tmpRect = new Rect();
@@ -6633,7 +6640,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                             }
                             if (relBottom < 0 && target.getHeight() > 0) {
                                 float frac = animation.getAnimatedFraction();
-                                float revealFrac = closing ? (1.0f - frac) : frac;
+                                float revealFrac = closingBox[0] ? (1.0f - frac) : frac;
                                 relBottom = Math.round(target.getHeight() * revealFrac);
                             }
                             if (relBottom >= 0) {
@@ -6646,8 +6653,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                 va.addListener(new android.animation.AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(android.animation.Animator animation) {
-                        rfd.setRevealBottom(closing ? 0 : -1);
-                        if (closing) {
+                        boolean isClosing = closingBox[0];
+                        rfd.setRevealBottom(isClosing ? 0 : -1);
+                        if (isClosing) {
                             rfd.hideWindowBlur();
                         }
                         target.invalidate();

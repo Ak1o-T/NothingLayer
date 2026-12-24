@@ -178,6 +178,8 @@ public class SettingsActivity extends Activity {
 
     private final java.util.concurrent.ExecutorService mBgExecutor =
             java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService mIoExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     @Override
     protected void onPause() {
@@ -189,6 +191,7 @@ public class SettingsActivity extends Activity {
     protected void onDestroy() {
         mPerAppLoadGen.incrementAndGet();
         mBgExecutor.shutdownNow();
+        mIoExecutor.shutdownNow();
         if (mLangDialog != null && mLangDialog.isShowing()) {
             mLangDialog.dismiss();
             mLangDialog = null;
@@ -1447,7 +1450,7 @@ public class SettingsActivity extends Activity {
         final int contrast = mPrefs.getInt(BlurPrefs.KEY_ICON_GEN_CONTRAST, BlurPrefs.DEFAULT_ICON_GEN_CONTRAST);
         final List<AppEntry> allApps = new ArrayList<>();
 
-        new Thread(new Runnable() {
+        mBgExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 try {
@@ -1503,7 +1506,7 @@ public class SettingsActivity extends Activity {
                     }
                 });
             }
-        }).start();
+        });
     }
 
     private final java.util.concurrent.atomic.AtomicInteger mPerAppLoadGen = new java.util.concurrent.atomic.AtomicInteger(0);
@@ -3054,41 +3057,47 @@ public class SettingsActivity extends Activity {
             ed.putBoolean(e.getKey(), enabled);
             e.getValue().setChecked(enabled);
         }
-        ed.commit();
         mSuppressListeners = false;
         refreshAllCategorySummaries();
-        BlurPrefs.broadcastAll(this, mPrefs);
         Toast.makeText(this, enabled ? s("toast_all_on") : s("toast_all_off"), Toast.LENGTH_SHORT).show();
+        final SharedPreferences.Editor commitEd = ed;
+        mIoExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                commitEd.commit();
+                BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
+            }
+        });
     }
 
     private void restartSystemUiAndLauncher() {
         Toast.makeText(this, s("toast_restarting"), Toast.LENGTH_SHORT).show();
-        new Thread(new Runnable() {
+        mIoExecutor.execute(new Runnable() {
             @Override
             public void run() {
+                boolean ok = false;
                 try {
                     Process p = Runtime.getRuntime().exec(new String[]{
-                            "su", "-c", "killall com.android.systemui; am force-stop com.nothing.launcher"
+                            "su", "-c", "pkill -TERM -x com.android.systemui; am force-stop com.nothing.launcher"
                     });
-                    final int code = p.waitFor();
-                    if (code != 0) {
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                Toast.makeText(SettingsActivity.this, s("toast_restart_fail"), Toast.LENGTH_SHORT).show();
-                            }
-                        });
+                    if (p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                        ok = (p.exitValue() == 0);
+                    } else {
+                        p.destroyForcibly();
                     }
-                } catch (Throwable t) {
+                } catch (Throwable ignored) {}
+                if (!ok) {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            Toast.makeText(SettingsActivity.this, s("toast_restart_fail"), Toast.LENGTH_SHORT).show();
+                            if (!isFinishing() && !isDestroyed()) {
+                                Toast.makeText(SettingsActivity.this, s("toast_restart_fail"), Toast.LENGTH_SHORT).show();
+                            }
                         }
                     });
                 }
             }
-        }).start();
+        });
     }
 
     private void openGlassCustomizerSheet() {
@@ -3726,24 +3735,30 @@ public class SettingsActivity extends Activity {
     }
 
     private void runRootKeyevent(final String keyArg) {
-        new Thread(new Runnable() {
+        mIoExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 boolean ok = false;
                 try {
                     Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", "input keyevent " + keyArg});
-                    ok = (p.waitFor() == 0);
+                    if (p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                        ok = (p.exitValue() == 0);
+                    } else {
+                        p.destroyForcibly();
+                    }
                 } catch (Throwable ignored) {}
                 if (!ok) {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            Toast.makeText(SettingsActivity.this, "Root (su) required", Toast.LENGTH_SHORT).show();
+                            if (!isFinishing() && !isDestroyed()) {
+                                Toast.makeText(SettingsActivity.this, "Root (su) required", Toast.LENGTH_SHORT).show();
+                            }
                         }
                     });
                 }
             }
-        }).start();
+        });
     }
 
     private void addGlassSliderRow(
@@ -3920,71 +3935,113 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private void exportBackupToUri(Uri uri) {
-        try {
-            JSONObject root = new JSONObject();
-            root.put("app", "NothingLayer");
-            root.put("version", getVersionName());
-            root.put("exported_at", System.currentTimeMillis());
+    private static final java.util.Set<String> ALLOWED_BACKUP_KEYS = buildAllowedBackupKeys();
 
-            JSONObject prefsJson = new JSONObject();
-            Map<String, ?> all = mPrefs.getAll();
-            for (Map.Entry<String, ?> e : all.entrySet()) {
-                String k = e.getKey();
-                Object v = e.getValue();
-                if (k == null || v == null || k.startsWith("_internal_")) continue;
-                JSONObject item = new JSONObject();
-                if (v instanceof Boolean) {
-                    item.put("t", "b");
-                    item.put("v", v);
-                } else if (v instanceof Integer) {
-                    item.put("t", "i");
-                    item.put("v", v);
-                } else if (v instanceof Long) {
-                    item.put("t", "l");
-                    item.put("v", v);
-                } else if (v instanceof Float) {
-                    item.put("t", "f");
-                    item.put("v", ((Float) v).doubleValue());
-                } else if (v instanceof String) {
-                    item.put("t", "s");
-                    item.put("v", v);
-                } else {
-                    continue;
-                }
-                prefsJson.put(k, item);
-            }
-            root.put("prefs", prefsJson);
+    private static java.util.Set<String> buildAllowedBackupKeys() {
+        java.util.Set<String> s = new java.util.HashSet<>(java.util.Arrays.asList(BlurPrefs.ALL_KEYS));
+        s.add(BlurPrefs.KEY_ICON_GEN_ENABLED);
+        s.add(BlurPrefs.KEY_ICON_GEN_STYLE);
+        s.add(BlurPrefs.KEY_ICON_GEN_SCALE);
+        s.add(BlurPrefs.KEY_ICON_GEN_CONTRAST);
+        s.add(BlurPrefs.KEY_ICON_GEN_OVERRIDES);
+        s.add(BlurPrefs.KEY_GLASS_TINT_MODE);
+        s.add(BlurPrefs.KEY_GLASS_HUN_BLUR);
+        s.add(BlurPrefs.KEY_GLASS_HUN_OPACITY);
+        s.add(BlurPrefs.KEY_GLASS_VOL_BLUR);
+        s.add(BlurPrefs.KEY_GLASS_VOL_OPACITY);
+        s.add(BlurPrefs.KEY_GLASS_RECENTS_BLUR);
+        s.add(BlurPrefs.KEY_GLASS_RECENTS_OPACITY);
+        s.add(BlurPrefs.KEY_GLASS_WIDGET_BLUR);
+        s.add(BlurPrefs.KEY_GLASS_WIDGET_OPACITY);
+        s.add(BlurPrefs.KEY_GLASS_TOAST_BLUR);
+        s.add(BlurPrefs.KEY_GLASS_TOAST_OPACITY);
+        s.add(BlurPrefs.KEY_GLASS_POWER_BLUR);
+        s.add(BlurPrefs.KEY_GLASS_POWER_OPACITY);
+        s.add(BlurPrefs.KEY_GLASS_OVERLAY_BLUR);
+        s.add(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY);
+        s.add(BlurPrefs.KEY_GLASS_DRAWER_BLUR);
+        s.add(BlurPrefs.KEY_GLASS_DRAWER_OPACITY);
+        s.add(BlurPrefs.KEY_GLASS_HUN_BORDER);
+        s.add(BlurPrefs.KEY_GLASS_VOL_BORDER);
+        s.add(BlurPrefs.KEY_GLASS_RECENTS_BORDER);
+        s.add(BlurPrefs.KEY_GLASS_WIDGET_BORDER);
+        s.add(BlurPrefs.KEY_GLASS_TOAST_BORDER);
+        s.add(BlurPrefs.KEY_GLASS_POWER_BORDER);
+        s.add(BlurPrefs.KEY_GLASS_OVERLAY_BORDER);
+        s.add(BlurPrefs.KEY_GLASS_DRAWER_BORDER);
+        s.add(BlurPrefs.KEY_APP_THEME);
+        s.add(BlurPrefs.KEY_DARK_AMOLED);
+        s.add(BlurPrefs.KEY_MATERIAL_AMOLED);
+        s.add(BlurPrefs.KEY_APP_LANGUAGE);
+        return s;
+    }
 
-            final byte[] bytes = root.toString(2).getBytes(StandardCharsets.UTF_8);
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    boolean ok = false;
+    private void exportBackupToUri(final Uri uri) {
+        final String verName = getVersionName();
+        mIoExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = false;
+                try {
+                    JSONObject root = new JSONObject();
+                    root.put("app", "NothingLayer");
+                    root.put("version", verName);
+                    root.put("exported_at", System.currentTimeMillis());
+
+                    JSONObject prefsJson = new JSONObject();
+                    Map<String, ?> all = mPrefs.getAll();
+                    for (Map.Entry<String, ?> e : all.entrySet()) {
+                        String k = e.getKey();
+                        Object v = e.getValue();
+                        if (k == null || v == null || !ALLOWED_BACKUP_KEYS.contains(k)) continue;
+                        JSONObject item = new JSONObject();
+                        if (v instanceof Boolean) {
+                            item.put("t", "b");
+                            item.put("v", v);
+                        } else if (v instanceof Integer) {
+                            item.put("t", "i");
+                            item.put("v", v);
+                        } else if (v instanceof Long) {
+                            item.put("t", "l");
+                            item.put("v", v);
+                        } else if (v instanceof Float) {
+                            item.put("t", "f");
+                            item.put("v", ((Float) v).doubleValue());
+                        } else if (v instanceof String) {
+                            item.put("t", "s");
+                            item.put("v", v);
+                        } else {
+                            continue;
+                        }
+                        prefsJson.put(k, item);
+                    }
+                    root.put("prefs", prefsJson);
+
+                    byte[] bytes = root.toString(2).getBytes(StandardCharsets.UTF_8);
                     try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                         if (os == null) throw new IllegalStateException("null stream");
                         os.write(bytes);
                         os.flush();
                         ok = true;
-                    } catch (Throwable ignored) {}
-                    final boolean success = ok;
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
+                    }
+                } catch (Throwable ignored) {}
+                final boolean success = ok;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!isFinishing() && !isDestroyed()) {
                             Toast.makeText(SettingsActivity.this,
                                     s(success ? "backup_export_ok" : "backup_error"),
                                     Toast.LENGTH_SHORT).show();
                         }
-                    });
-                }
-            }).start();
-        } catch (Throwable t) {
-            Toast.makeText(this, s("backup_error"), Toast.LENGTH_SHORT).show();
-        }
+                    }
+                });
+            }
+        });
     }
 
     private void importBackupFromUri(final Uri uri) {
-        new Thread(new Runnable() {
+        mIoExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 try {
@@ -4015,8 +4072,7 @@ public class SettingsActivity extends Activity {
                     Iterator<String> keys = prefsJson.keys();
                     while (keys.hasNext()) {
                         String k = keys.next();
-                        if (k == null || k.isEmpty() || k.length() > 64 || k.startsWith("_internal_")) continue;
-                        if (!k.matches("[a-zA-Z0-9_]+")) continue;
+                        if (k == null || !ALLOWED_BACKUP_KEYS.contains(k)) continue;
                         JSONObject item = prefsJson.optJSONObject(k);
                         if (item == null) continue;
                         String t = item.optString("t");
@@ -4026,23 +4082,41 @@ public class SettingsActivity extends Activity {
                             int iv = item.optInt("v");
                             if (BlurPrefs.KEY_ICON_GEN_SCALE.equals(k)) iv = Math.max(70, Math.min(130, iv));
                             else if (BlurPrefs.KEY_ICON_GEN_CONTRAST.equals(k) || k.endsWith("_opacity")) iv = Math.max(0, Math.min(100, iv));
+                            else if (BlurPrefs.KEY_GLASS_WIDGET_BLUR.equals(k)) iv = Math.max(0, Math.min(35, iv));
                             else if (k.startsWith("glass_") && k.endsWith("_blur")) iv = Math.max(0, Math.min(64, iv));
+                            else continue;
                             ed.putInt(k, iv);
-                        } else if ("l".equals(t)) {
-                            ed.putLong(k, item.optLong("v"));
-                        } else if ("f".equals(t)) {
-                            float fv = (float) item.optDouble("v");
-                            if (!Float.isNaN(fv) && !Float.isInfinite(fv)) ed.putFloat(k, fv);
                         } else if ("s".equals(t)) {
                             String sv = item.optString("v", "");
-                            if (sv.length() <= 16384) ed.putString(k, sv);
+                            if (sv.length() > 16384) continue;
+                            if (BlurPrefs.KEY_GLASS_TINT_MODE.equals(k)) {
+                                if (!BlurPrefs.GLASS_TINT_NOTHING.equals(sv) && !BlurPrefs.GLASS_TINT_MATERIAL.equals(sv)) continue;
+                            } else if (BlurPrefs.KEY_ICON_GEN_STYLE.equals(k)) {
+                                if (!BlurPrefs.ICON_STYLE_MONOCHROME.equals(sv)
+                                        && !BlurPrefs.ICON_STYLE_COLOR_GLASS.equals(sv)
+                                        && !BlurPrefs.ICON_STYLE_SYSTEM.equals(sv)) continue;
+                            } else if (BlurPrefs.KEY_APP_THEME.equals(k)) {
+                                if (!BlurPrefs.THEME_SYSTEM.equals(sv) && !BlurPrefs.THEME_LIGHT.equals(sv)
+                                        && !BlurPrefs.THEME_DARK.equals(sv) && !BlurPrefs.THEME_MATERIAL.equals(sv)) continue;
+                            } else if (BlurPrefs.KEY_APP_LANGUAGE.equals(k)) {
+                                if (!BlurPrefs.LANG_SYSTEM.equals(sv) && !sv.matches("[a-z]{2}")) continue;
+                            } else if (BlurPrefs.KEY_ICON_GEN_OVERRIDES.equals(k)) {
+                                sv = LiveIconGenerator.serializeOverrides(LiveIconGenerator.parseOverrides(sv));
+                            } else {
+                                continue;
+                            }
+                            ed.putString(k, sv);
                         }
                     }
-                    ed.commit();
+                    final boolean committed = ed.commit();
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             if (isFinishing() || isDestroyed()) return;
+                            if (!committed) {
+                                Toast.makeText(SettingsActivity.this, s("backup_error"), Toast.LENGTH_SHORT).show();
+                                return;
+                            }
                             try {
                                 LiveIconGenerator.clearCache();
                                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
@@ -4057,12 +4131,14 @@ public class SettingsActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            Toast.makeText(SettingsActivity.this, s("backup_error"), Toast.LENGTH_SHORT).show();
+                            if (!isFinishing() && !isDestroyed()) {
+                                Toast.makeText(SettingsActivity.this, s("backup_error"), Toast.LENGTH_SHORT).show();
+                            }
                         }
                     });
                 }
             }
-        }).start();
+        });
     }
 
     private GradientDrawable makeRoundedBg(int fillColor, int strokeColor, int radiusPx) {

@@ -104,28 +104,40 @@ public final class PrefsProvider extends ContentProvider {
         }
     }
 
+    private void enforceCallerAllowed() {
+        Context ctx = getContext();
+        if (ctx == null || !isCallerAllowed(ctx)) {
+            throw new SecurityException("Unauthorized PrefsProvider caller uid=" + Binder.getCallingUid());
+        }
+    }
+
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+        enforceCallerAllowed();
         return null;
     }
 
     @Override
     public String getType(Uri uri) {
+        enforceCallerAllowed();
         return null;
     }
 
     @Override
     public Uri insert(Uri uri, ContentValues values) {
+        enforceCallerAllowed();
         return null;
     }
 
     @Override
     public int delete(Uri uri, String selection, String[] selectionArgs) {
+        enforceCallerAllowed();
         return 0;
     }
 
     @Override
     public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
+        enforceCallerAllowed();
         return 0;
     }
 }

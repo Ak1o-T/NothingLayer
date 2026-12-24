@@ -252,12 +252,8 @@ public class IconsBlurHook {
         try { dragStates.clear(); } catch (Throwable ignored) {}
         try { floatingAnimStates.clear(); } catch (Throwable ignored) {}
         try { floatingFrostedDrawables.clear(); } catch (Throwable ignored) {}
-        synchronized (compositePlateCacheLight) {
-            compositePlateCacheLight.clear();
-        }
-        synchronized (compositePlateCacheDark) {
-            compositePlateCacheDark.clear();
-        }
+        compositePlateCacheLight.evictAll();
+        compositePlateCacheDark.evictAll();
         synchronized (cleanedBitmapsDark) {
             cleanedBitmapsDark.clear();
         }
@@ -464,8 +460,9 @@ public class IconsBlurHook {
     private static final Map<String, Bitmap> appIconsByComponent = new ConcurrentHashMap<>();
     private static final Map<String, Bitmap> appIconsByPackage = new ConcurrentHashMap<>();
     private static final Map<String, Bitmap> appIconsByTitle = new ConcurrentHashMap<>();
-    private static final Map<Bitmap, Bitmap> compositePlateCacheLight = Collections.synchronizedMap(new WeakHashMap<Bitmap, Bitmap>());
-    private static final Map<Bitmap, Bitmap> compositePlateCacheDark = Collections.synchronizedMap(new WeakHashMap<Bitmap, Bitmap>());
+    private static final android.util.LruCache<Bitmap, Bitmap> compositePlateCacheLight = new android.util.LruCache<>(64);
+    private static final android.util.LruCache<Bitmap, Bitmap> compositePlateCacheDark = new android.util.LruCache<>(64);
+    private static volatile int sThemeTransitionGen = 0;
     private static ClassLoader launcherClassLoader;
     private static volatile Object allAppsStoreInstance;
 
@@ -3148,11 +3145,13 @@ public class IconsBlurHook {
         if (newUiMode != Configuration.UI_MODE_NIGHT_YES && newUiMode != Configuration.UI_MODE_NIGHT_NO) {
             return;
         }
+        final int myGen;
         synchronized (sThemeTransitionLock) {
             if (lastSeenUiMode == newUiMode) {
                 return;
             }
             lastSeenUiMode = newUiMode;
+            myGen = ++sThemeTransitionGen;
         }
         boolean isDark = (newUiMode == Configuration.UI_MODE_NIGHT_YES);
         Log.i(TAG, "Theme transition detected! Switching to " + (isDark ? "DARK" : "LIGHT") + " mode");
@@ -3185,8 +3184,8 @@ public class IconsBlurHook {
         appIconsByComponent.clear();
         appIconsByPackage.clear();
         appIconsByTitle.clear();
-        synchronized (compositePlateCacheLight) { compositePlateCacheLight.clear(); }
-        synchronized (compositePlateCacheDark) { compositePlateCacheDark.clear(); }
+        compositePlateCacheLight.evictAll();
+        compositePlateCacheDark.evictAll();
 
         // 2. Invalidate all frosted backdrop states
         synchronized (backdropStates) {
@@ -3199,7 +3198,8 @@ public class IconsBlurHook {
             }
         }
 
-        // 3. Clear Launcher's in-memory IconCache and reload LauncherModel
+        // 3. Clear Launcher's in-memory IconCache and reload LauncherModel (skip if superseded by newer transition)
+        if (sThemeTransitionGen != myGen) return;
         try {
             Context ctx = null;
             Object activeLauncher = getActiveLauncher();
@@ -4000,12 +4000,10 @@ public class IconsBlurHook {
                 : ((ctx != null) ? (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) : Configuration.UI_MODE_NIGHT_NO);
         boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
 
-        Map<Bitmap, Bitmap> cache = isDark ? compositePlateCacheDark : compositePlateCacheLight;
-        synchronized (cache) {
-            Bitmap cached = cache.get(glyph);
-            if (cached != null && !cached.isRecycled()) {
-                return cached;
-            }
+        android.util.LruCache<Bitmap, Bitmap> cache = isDark ? compositePlateCacheDark : compositePlateCacheLight;
+        Bitmap cached = cache.get(glyph);
+        if (cached != null && !cached.isRecycled()) {
+            return cached;
         }
 
         try {
@@ -4040,12 +4038,7 @@ public class IconsBlurHook {
             }
             c.drawBitmap(glyph, 0, 0, glyphPaint);
 
-            synchronized (cache) {
-                if (cache.size() >= 128) {
-                    cache.clear();
-                }
-                cache.put(glyph, composite);
-            }
+            cache.put(glyph, composite);
             return composite;
         } catch (Throwable t) {
             return glyph;

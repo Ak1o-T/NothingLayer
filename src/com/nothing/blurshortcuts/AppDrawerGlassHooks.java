@@ -128,9 +128,17 @@ public final class AppDrawerGlassHooks {
     private static volatile View sCurrentSearchListComposeView = null;
     private static volatile int sDrawerSearchBarId = -1;
     private static volatile int sDrawerSearchListId = -1;
-    private static int sSearchListCardIdx = 0;
-    private static final float[] sDrawnCardRects = new float[64]; // up to 16 cards * 4 (l,t,r,b)
-    private static int sDrawnCardRectCount = 0;
+    private static final class DrawnCardState {
+        final float[] rects = new float[64]; // up to 16 cards * 4 (l,t,r,b)
+        int count = 0;
+        int cardIdx = 0;
+    }
+    private static final ThreadLocal<DrawnCardState> sDrawnCardStateTl = new ThreadLocal<DrawnCardState>() {
+        @Override
+        protected DrawnCardState initialValue() {
+            return new DrawnCardState();
+        }
+    };
     private static volatile int sLastSearchListCardCount = 0;
     private static volatile long sLastSearchListDrawUptime = 0L;
     private static volatile long sLastDrawerRvDrawUptime = 0L;
@@ -1614,8 +1622,9 @@ public final class AppDrawerGlassHooks {
                             }
                         }
                         sCurrentSearchListComposeView = acv;
-                        sSearchListCardIdx = 0;
-                        sDrawnCardRectCount = 0;
+                        DrawnCardState dcs = sDrawnCardStateTl.get();
+                        dcs.cardIdx = 0;
+                        dcs.count = 0;
                         sInDrawerSearchListDraw.set(Boolean.TRUE);
                     }
                 }
@@ -1628,9 +1637,10 @@ public final class AppDrawerGlassHooks {
                     }
                     if (Boolean.TRUE.equals(sInDrawerSearchListDraw.get())) {
                         if (!isRecordingSearchBlur()) {
-                            boolean countChanged = (sDrawnCardRectCount != sLastSearchListCardCount);
-                            sLastSearchListCardCount = sDrawnCardRectCount;
-                            if (sDrawnCardRectCount > 0) {
+                            int drawnCount = sDrawnCardStateTl.get().count;
+                            boolean countChanged = (drawnCount != sLastSearchListCardCount);
+                            sLastSearchListCardCount = drawnCount;
+                            if (drawnCount > 0) {
                                 sLastSearchListDrawUptime = android.os.SystemClock.uptimeMillis();
                             }
                             if (countChanged) {
@@ -2147,12 +2157,13 @@ public final class AppDrawerGlassHooks {
                 float bottom = screenY + h;
 
                 // Skip drawing a second frosted card/border for nested containers with identical bounds
-                for (int i = 0; i < sDrawnCardRectCount; i++) {
+                DrawnCardState dcs = sDrawnCardStateTl.get();
+                for (int i = 0; i < dcs.count; i++) {
                     int base = i * 4;
-                    if (screenX >= sDrawnCardRects[base] - 2f
-                            && screenY >= sDrawnCardRects[base + 1] - 2f
-                            && right <= sDrawnCardRects[base + 2] + 2f
-                            && bottom <= sDrawnCardRects[base + 3] + 2f) {
+                    if (screenX >= dcs.rects[base] - 2f
+                            && screenY >= dcs.rects[base + 1] - 2f
+                            && right <= dcs.rects[base + 2] + 2f
+                            && bottom <= dcs.rects[base + 3] + 2f) {
                         param.setResult(null);
                         return;
                     }
@@ -2161,14 +2172,16 @@ public final class AppDrawerGlassHooks {
                 int uiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
                 Integer prevUi = sCardLastUiMode.get(acv);
                 boolean themeChanged = (prevUi != null && prevUi != uiMode);
-                sCardLastUiMode.put(acv, uiMode);
+                if (prevUi == null || themeChanged) {
+                    sCardLastUiMode.put(acv, uiMode);
+                }
 
                 List<Drawable> pool = sRvPanelDrawables.get(acv);
                 if (pool == null) {
                     pool = new ArrayList<>();
                     sRvPanelDrawables.put(acv, pool);
                 }
-                int idx = sSearchListCardIdx++;
+                int idx = dcs.cardIdx++;
                 while (pool.size() <= idx) {
                     Drawable created = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
                     if (created == null) return;
@@ -2183,13 +2196,13 @@ public final class AppDrawerGlassHooks {
                 d.setBounds(0, 0, Math.round(w), Math.round(h));
                 d.draw(nativeCanvas);
 
-                if (sDrawnCardRectCount < 16) {
-                    int base = sDrawnCardRectCount * 4;
-                    sDrawnCardRects[base] = screenX;
-                    sDrawnCardRects[base + 1] = screenY;
-                    sDrawnCardRects[base + 2] = right;
-                    sDrawnCardRects[base + 3] = bottom;
-                    sDrawnCardRectCount++;
+                if (dcs.count < 16) {
+                    int base = dcs.count * 4;
+                    dcs.rects[base] = screenX;
+                    dcs.rects[base + 1] = screenY;
+                    dcs.rects[base + 2] = right;
+                    dcs.rects[base + 3] = bottom;
+                    dcs.count++;
                 }
                 param.setResult(null);
                 return;
