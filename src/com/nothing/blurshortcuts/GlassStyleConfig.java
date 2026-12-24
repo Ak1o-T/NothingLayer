@@ -33,23 +33,33 @@ public final class GlassStyleConfig {
     public static final int[] RECENTS_BORDER_COLORS_LIGHT = new int[]{0x90FFFFFF, 0x38FFFFFF, 0x52FFFFFF};
 
     // Live per-surface Glass Customizer parameters (updated from XSharedPreferences & Broadcast)
+    // Stored in prefs as unified 0..100% scale; mapped here 1:1 to exact optical dp (0..64) / widget radius (0..35f)
     public static volatile String sTintMode = BlurPrefs.GLASS_TINT_NOTHING;
-    public static volatile int sHunBlurDp = BlurPrefs.DEFAULT_GLASS_HUN_BLUR;
+    public static volatile int sHunBlurDp = pctToDp(BlurPrefs.DEFAULT_GLASS_HUN_BLUR);
     public static volatile int sHunOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
-    public static volatile int sVolBlurDp = BlurPrefs.DEFAULT_GLASS_VOL_BLUR;
+    public static volatile int sVolBlurDp = pctToDp(BlurPrefs.DEFAULT_GLASS_VOL_BLUR);
     public static volatile int sVolOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
-    public static volatile int sRecentsBlurDp = BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR;
+    public static volatile int sRecentsBlurDp = pctToDp(BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR);
     public static volatile int sRecentsOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
-    public static volatile int sWidgetBlurRadius = BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR;
-    public static volatile int sWidgetOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
-    public static volatile int sToastBlurDp = BlurPrefs.DEFAULT_GLASS_TOAST_BLUR;
+    public static volatile int sWidgetBlurPct = BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR;
+    public static volatile float sWidgetBlurRadiusF = pctToWidgetRadius(BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR);
+    public static volatile int sToastBlurDp = pctToDp(BlurPrefs.DEFAULT_GLASS_TOAST_BLUR);
     public static volatile int sToastOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
-    public static volatile int sPowerBlurDp = BlurPrefs.DEFAULT_GLASS_POWER_BLUR;
+    public static volatile int sPowerBlurDp = pctToDp(BlurPrefs.DEFAULT_GLASS_POWER_BLUR);
     public static volatile int sPowerOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
-    public static volatile int sOverlayBlurDp = BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR;
+    public static volatile int sOverlayBlurDp = pctToDp(BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR);
     public static volatile int sOverlayOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
-    public static volatile int sDrawerBlurDp = BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR;
+    public static volatile int sDrawerBlurDp = pctToDp(BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR);
     public static volatile int sDrawerOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
+    public static volatile int sWidgetOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
+
+    public static int pctToDp(int pct) {
+        return Math.round(clamp(pct, 0, 100) * 0.64f);
+    }
+
+    public static float pctToWidgetRadius(int pct) {
+        return clamp(pct, 0, 100) * 0.35f;
+    }
 
     public static volatile boolean sHunBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
     public static volatile boolean sVolBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
@@ -73,36 +83,37 @@ public final class GlassStyleConfig {
      */
     public static boolean updateLive(
             String tintMode,
-            int hunBlurDp, int hunOpacity,
-            int volBlurDp, int volOpacity,
-            int recentsBlurDp, int recentsOpacity,
-            int widgetBlurRadius, int widgetOpacity
+            int hunBlurPct, int hunOpacity,
+            int volBlurPct, int volOpacity,
+            int recentsBlurPct, int recentsOpacity,
+            int widgetBlurPct, int widgetOpacity
     ) {
-        int prevWidgetBlur = sWidgetBlurRadius;
+        int prevWidgetBlur = sWidgetBlurPct;
         sTintMode = BlurPrefs.GLASS_TINT_MATERIAL.equals(tintMode)
                 ? BlurPrefs.GLASS_TINT_MATERIAL
                 : BlurPrefs.GLASS_TINT_NOTHING;
-        sHunBlurDp = clamp(hunBlurDp, 0, 64);
+        sHunBlurDp = pctToDp(hunBlurPct);
         sHunOpacity = clamp(hunOpacity, 0, 100);
-        sVolBlurDp = clamp(volBlurDp, 0, 64);
+        sVolBlurDp = pctToDp(volBlurPct);
         sVolOpacity = clamp(volOpacity, 0, 100);
-        sRecentsBlurDp = clamp(recentsBlurDp, 0, 64);
+        sRecentsBlurDp = pctToDp(recentsBlurPct);
         sRecentsOpacity = clamp(recentsOpacity, 0, 100);
-        sWidgetBlurRadius = clamp(widgetBlurRadius, 0, 35);
+        sWidgetBlurPct = clamp(widgetBlurPct, 0, 100);
+        sWidgetBlurRadiusF = pctToWidgetRadius(sWidgetBlurPct);
         sWidgetOpacity = clamp(widgetOpacity, 0, 100);
-        return sWidgetBlurRadius != prevWidgetBlur;
+        return sWidgetBlurPct != prevWidgetBlur;
     }
 
     public static void updateSystemGlass(
-            int toastBlurDp, int toastOpacity,
-            int powerBlurDp, int powerOpacity,
-            int overlayBlurDp, int overlayOpacity
+            int toastBlurPct, int toastOpacity,
+            int powerBlurPct, int powerOpacity,
+            int overlayBlurPct, int overlayOpacity
     ) {
-        sToastBlurDp = clamp(toastBlurDp, 0, 64);
+        sToastBlurDp = pctToDp(toastBlurPct);
         sToastOpacity = clamp(toastOpacity, 0, 100);
-        sPowerBlurDp = clamp(powerBlurDp, 0, 64);
+        sPowerBlurDp = pctToDp(powerBlurPct);
         sPowerOpacity = clamp(powerOpacity, 0, 100);
-        sOverlayBlurDp = clamp(overlayBlurDp, 0, 64);
+        sOverlayBlurDp = pctToDp(overlayBlurPct);
         sOverlayOpacity = clamp(overlayOpacity, 0, 100);
     }
 
@@ -126,8 +137,8 @@ public final class GlassStyleConfig {
         return sWidgetBorder != prevWidgetBorder;
     }
 
-    public static void updateDrawerGlass(int drawerBlurDp, int drawerOpacity, boolean drawerBorder) {
-        sDrawerBlurDp = clamp(drawerBlurDp, 0, 64);
+    public static void updateDrawerGlass(int drawerBlurPct, int drawerOpacity, boolean drawerBorder) {
+        sDrawerBlurDp = pctToDp(drawerBlurPct);
         sDrawerOpacity = clamp(drawerOpacity, 0, 100);
         sDrawerBorder = drawerBorder;
     }
@@ -203,9 +214,9 @@ public final class GlassStyleConfig {
         }
     }
 
-    /** Returns true if the user customized widget blur radius away from stock (15). */
+    /** Returns true if the user customized widget blur radius away from stock (43% = 15.05). */
     public static boolean isCustomWidgetBlur() {
-        return sWidgetBlurRadius != BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR;
+        return sWidgetBlurPct != BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR;
     }
 
     /** Returns true if the user customized widget tint opacity or Material You tint mode. */

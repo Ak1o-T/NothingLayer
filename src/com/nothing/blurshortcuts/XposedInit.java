@@ -709,9 +709,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                     int halfW = v.getWidth() / 2;
                                     if (halfW > 0 && halfW <= cornerRadius * 2) cornerRadius = halfW;
                                 }
-                                int blurRadius = (GlassStyleConfig.sVolBlurDp == BlurPrefs.DEFAULT_GLASS_VOL_BLUR)
-                                        ? sVolBlurRadiusPx
-                                        : Math.round(GlassStyleConfig.sVolBlurDp * vctx.getResources().getDisplayMetrics().density);
+                                int blurRadius = Math.round(GlassStyleConfig.sVolBlurDp * vctx.getResources().getDisplayMetrics().density);
                                 BlurredCapsuleDrawable bcd = (BlurredCapsuleDrawable) bg;
                                 bcd.updateBlur(blurRadius, cornerRadius);
                                 bcd.setColor(tintColor);
@@ -3446,9 +3444,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         } catch (Throwable ignored) {}
                     }
                     int cornerRadius = sVolCornerRadiusPx;
-                    int blurRadius = (GlassStyleConfig.sVolBlurDp == BlurPrefs.DEFAULT_GLASS_VOL_BLUR)
-                            ? sVolBlurRadiusPx
-                            : Math.round(GlassStyleConfig.sVolBlurDp * res.getDisplayMetrics().density);
+                    int blurRadius = Math.round(GlassStyleConfig.sVolBlurDp * res.getDisplayMetrics().density);
 
                     if (capsuleView.getWidth() > 0) {
                         int halfW = capsuleView.getWidth() / 2;
@@ -5670,7 +5666,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (GlassStyleConfig.isCustomWidgetBlur()) {
-                            param.setResult((float) GlassStyleConfig.sWidgetBlurRadius);
+                            param.setResult(GlassStyleConfig.sWidgetBlurRadiusF);
                         }
                     }
                 });

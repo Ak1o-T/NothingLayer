@@ -123,14 +123,17 @@ public final class BlurPrefs {
     public static final String KEY_GLASS_OVERLAY_BORDER = "glass_overlay_border";
     public static final String KEY_GLASS_DRAWER_BORDER = "glass_drawer_border";
 
-    public static final int DEFAULT_GLASS_HUN_BLUR = 32;      // 0..64 dp
-    public static final int DEFAULT_GLASS_VOL_BLUR = 28;      // 0..64 dp
-    public static final int DEFAULT_GLASS_RECENTS_BLUR = 22;  // 0..64 dp
-    public static final int DEFAULT_GLASS_WIDGET_BLUR = 15;   // 0..35 (15 = stock)
-    public static final int DEFAULT_GLASS_TOAST_BLUR = 28;    // 0..64 dp
-    public static final int DEFAULT_GLASS_POWER_BLUR = 28;    // 0..64 dp
-    public static final int DEFAULT_GLASS_OVERLAY_BLUR = 28;  // 0..64 dp
-    public static final int DEFAULT_GLASS_DRAWER_BLUR = 32;   // 0..64 dp
+    public static final String KEY_GLASS_BLUR_SCALE_V2 = "_internal_glass_blur_pct_v2";
+
+    // Unified 0..100% blur & opacity scale across all 8 glass zones
+    public static final int DEFAULT_GLASS_HUN_BLUR = 50;      // 0..100% (50% = 32 dp)
+    public static final int DEFAULT_GLASS_VOL_BLUR = 44;      // 0..100% (44% = 28 dp)
+    public static final int DEFAULT_GLASS_RECENTS_BLUR = 34;  // 0..100% (34% = 22 dp)
+    public static final int DEFAULT_GLASS_WIDGET_BLUR = 43;   // 0..100% (43% = 15.05 native radius)
+    public static final int DEFAULT_GLASS_TOAST_BLUR = 44;    // 0..100% (44% = 28 dp)
+    public static final int DEFAULT_GLASS_POWER_BLUR = 44;    // 0..100% (44% = 28 dp)
+    public static final int DEFAULT_GLASS_OVERLAY_BLUR = 44;  // 0..100% (44% = 28 dp)
+    public static final int DEFAULT_GLASS_DRAWER_BLUR = 50;   // 0..100% (50% = 32 dp)
     public static final int DEFAULT_GLASS_OPACITY = 50;       // 0..100% (50 = stock)
     public static final boolean DEFAULT_GLASS_BORDER = true;
 

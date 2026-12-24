@@ -1793,7 +1793,7 @@ public final class AppDrawerGlassHooks {
                                         sSearchBlurNode.endRecording();
                                     }
                                     if (geomChanged || !hasDisplayList) {
-                                        float blurPx = Math.max(0f, Math.min(42f, GlassStyleConfig.sDrawerBlurDp * density * 0.38f));
+                                        float blurPx = Math.max(0f, GlassStyleConfig.sDrawerBlurDp * density);
                                         RenderEffect eff = (blurPx >= 1.0f)
                                                 ? GlassStyleConfig.createRecentsBlurEffect(blurPx)
                                                 : null;

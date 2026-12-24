@@ -155,6 +155,7 @@ public class SettingsActivity extends Activity {
         boolean[] wr = new boolean[1];
         mPrefs = BlurPrefs.openPrefs(this, wr);
         mWorldReadable = wr[0];
+        migrateGlassBlurToPercentIfNeeded();
 
         if (savedInstanceState != null) {
             mCurrentTab = savedInstanceState.getInt("tab", TAB_BLUR);
@@ -163,6 +164,41 @@ public class SettingsActivity extends Activity {
         rebuildUi();
         handleInstallerIntent(getIntent());
         maybeRunSilentUpdateCheck();
+    }
+
+    /**
+     * One-time migration from legacy per-zone blur scales (0..64 dp and 0..35 widget radius)
+     * to the unified 0..100% optical blur scale across all 8 Glass Customizer zones.
+     */
+    private void migrateGlassBlurToPercentIfNeeded() {
+        if (mPrefs == null || mPrefs.getBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V2, false)) return;
+        SharedPreferences.Editor ed = mPrefs.edit();
+        String[] dpKeys = new String[]{
+                BlurPrefs.KEY_GLASS_HUN_BLUR,
+                BlurPrefs.KEY_GLASS_VOL_BLUR,
+                BlurPrefs.KEY_GLASS_RECENTS_BLUR,
+                BlurPrefs.KEY_GLASS_TOAST_BLUR,
+                BlurPrefs.KEY_GLASS_POWER_BLUR,
+                BlurPrefs.KEY_GLASS_OVERLAY_BLUR,
+                BlurPrefs.KEY_GLASS_DRAWER_BLUR
+        };
+        for (String k : dpKeys) {
+            if (mPrefs.contains(k)) {
+                int oldDp = mPrefs.getInt(k, -1);
+                if (oldDp >= 0 && oldDp <= 64) {
+                    ed.putInt(k, Math.max(0, Math.min(100, Math.round(oldDp * 100f / 64f))));
+                }
+            }
+        }
+        if (mPrefs.contains(BlurPrefs.KEY_GLASS_WIDGET_BLUR)) {
+            int oldWid = mPrefs.getInt(BlurPrefs.KEY_GLASS_WIDGET_BLUR, -1);
+            if (oldWid >= 0 && oldWid <= 35) {
+                ed.putInt(BlurPrefs.KEY_GLASS_WIDGET_BLUR, Math.max(0, Math.min(100, Math.round(oldWid * 100f / 35f))));
+            }
+        }
+        ed.putBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V2, true);
+        ed.commit();
+        BlurPrefs.broadcastAll(this, mPrefs);
     }
 
     @Override
@@ -3280,16 +3316,16 @@ public class SettingsActivity extends Activity {
         uiRefreshers.add(refreshTintButtons);
         body.addView(tintCard);
 
-        // 2. Per-surface blur, density, border & enable toggles (each with a live preview trigger button)
+        // 2. Per-surface blur (unified 0..100% optical scale), density (0..100%), border & enable toggles
         addGlassZoneCard(body, s("glass_zone_hun"),
                 BlurPrefs.KEY_HUN_BLUR, null,
-                BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.DEFAULT_GLASS_HUN_BLUR, 64, "dp",
+                BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.DEFAULT_GLASS_HUN_BLUR, 100, "%",
                 BlurPrefs.KEY_GLASS_HUN_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_HUN_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewHunNotification(); } });
         addGlassZoneCard(body, s("glass_zone_vol"),
                 BlurPrefs.KEY_VOLUME_BLUR, null,
-                BlurPrefs.KEY_GLASS_VOL_BLUR, BlurPrefs.DEFAULT_GLASS_VOL_BLUR, 64, "dp",
+                BlurPrefs.KEY_GLASS_VOL_BLUR, BlurPrefs.DEFAULT_GLASS_VOL_BLUR, 100, "%",
                 BlurPrefs.KEY_GLASS_VOL_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_VOL_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewVolumePanel(); } });
@@ -3301,7 +3337,7 @@ public class SettingsActivity extends Activity {
                         new ToggleItem(BlurPrefs.KEY_RECENTS_CLEAR_ALL, s("rec_clear_t"), null),
                         new ToggleItem(BlurPrefs.KEY_APP_TRANSITION_BLUR, s("app_trans_blur_t"), null)
                 },
-                BlurPrefs.KEY_GLASS_RECENTS_BLUR, BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR, 64, "dp",
+                BlurPrefs.KEY_GLASS_RECENTS_BLUR, BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR, 100, "%",
                 BlurPrefs.KEY_GLASS_RECENTS_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_RECENTS_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { runRootKeyevent("KEYCODE_APP_SWITCH"); } });
@@ -3314,31 +3350,31 @@ public class SettingsActivity extends Activity {
                         new ToggleItem(BlurPrefs.KEY_ICONS_FOLDER_BLUR, s("ic_folder_t"), null),
                         new ToggleItem(BlurPrefs.KEY_ICONS_DRAG_BLUR, s("ic_drag_t"), null)
                 },
-                BlurPrefs.KEY_GLASS_WIDGET_BLUR, BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR, 35, "",
+                BlurPrefs.KEY_GLASS_WIDGET_BLUR, BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR, 100, "%",
                 BlurPrefs.KEY_GLASS_WIDGET_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_WIDGET_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewHomeScreen(); } });
         addGlassZoneCard(body, s("glass_zone_toast"),
                 BlurPrefs.KEY_TOAST_BLUR, null,
-                BlurPrefs.KEY_GLASS_TOAST_BLUR, BlurPrefs.DEFAULT_GLASS_TOAST_BLUR, 64, "dp",
+                BlurPrefs.KEY_GLASS_TOAST_BLUR, BlurPrefs.DEFAULT_GLASS_TOAST_BLUR, 100, "%",
                 BlurPrefs.KEY_GLASS_TOAST_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_TOAST_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewToast(); } });
         addGlassZoneCard(body, s("glass_zone_power"),
                 BlurPrefs.KEY_POWER_MENU_BLUR, null,
-                BlurPrefs.KEY_GLASS_POWER_BLUR, BlurPrefs.DEFAULT_GLASS_POWER_BLUR, 64, "dp",
+                BlurPrefs.KEY_GLASS_POWER_BLUR, BlurPrefs.DEFAULT_GLASS_POWER_BLUR, 100, "%",
                 BlurPrefs.KEY_GLASS_POWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_POWER_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { runRootKeyevent("--longpress 26"); } });
         addGlassZoneCard(body, s("glass_zone_overlay"),
                 BlurPrefs.KEY_OVERLAY_BLUR, null,
-                BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR, 64, "dp",
+                BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR, 100, "%",
                 BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_OVERLAY_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { runRootKeyevent("120"); } });
         addGlassZoneCard(body, s("glass_zone_drawer"),
                 BlurPrefs.KEY_APP_DRAWER_BLUR, null,
-                BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR, 64, "dp",
+                BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR, 100, "%",
                 BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_DRAWER_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewAppDrawer(); } });
@@ -4081,9 +4117,9 @@ public class SettingsActivity extends Activity {
                         } else if ("i".equals(t)) {
                             int iv = item.optInt("v");
                             if (BlurPrefs.KEY_ICON_GEN_SCALE.equals(k)) iv = Math.max(70, Math.min(130, iv));
-                            else if (BlurPrefs.KEY_ICON_GEN_CONTRAST.equals(k) || k.endsWith("_opacity")) iv = Math.max(0, Math.min(100, iv));
-                            else if (BlurPrefs.KEY_GLASS_WIDGET_BLUR.equals(k)) iv = Math.max(0, Math.min(35, iv));
-                            else if (k.startsWith("glass_") && k.endsWith("_blur")) iv = Math.max(0, Math.min(64, iv));
+                            else if (BlurPrefs.KEY_ICON_GEN_CONTRAST.equals(k)
+                                    || k.endsWith("_opacity")
+                                    || (k.startsWith("glass_") && k.endsWith("_blur"))) iv = Math.max(0, Math.min(100, iv));
                             else continue;
                             ed.putInt(k, iv);
                         } else if ("s".equals(t)) {
