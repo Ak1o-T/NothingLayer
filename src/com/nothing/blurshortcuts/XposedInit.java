@@ -19,7 +19,6 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
-import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -334,27 +333,8 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final Paint glassTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint glassBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint solidBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Paint sHunGlassPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint sHunBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    // AGSL RuntimeShader for authentic Nothing OS frosted glass micro-grain & specular sheen
-    private static final String HUN_FROSTED_AGSL =
-            "uniform float2 uOrigin;\n" +
-            "uniform float2 uSize;\n" +
-            "uniform float uAlpha;\n" +
-            "uniform float uIsDark;\n" +
-            "half4 main(float2 fragCoord) {\n" +
-            "    float2 uv = clamp((fragCoord - uOrigin) / max(uSize, float2(1.0)), 0.0, 1.0);\n" +
-            "    float sheen = smoothstep(0.30, 0.0, uv.y) * mix(0.085, 0.055, uIsDark);\n" +
-            "    float n = fract(sin(dot(floor(fragCoord), float2(12.9898, 78.233))) * 43758.5453);\n" +
-            "    float grain = n - 0.5;\n" +
-            "    float whiteA = (sheen + max(0.0, grain) * mix(0.048, 0.036, uIsDark)) * uAlpha;\n" +
-            "    float darkA = max(0.0, -grain) * mix(0.018, 0.030, uIsDark) * uAlpha;\n" +
-            "    float outA = clamp(whiteA + darkA, 0.0, 1.0);\n" +
-            "    return half4(half3(clamp(whiteA, 0.0, 1.0)), half(outA));\n" +
-            "}\n";
-    private static Object sHunFrostedShader = null;
-    private static boolean sHunShaderInitFailed = false;
     private static LinearGradient sCachedHunBorderGrad = null;
     private static int sCachedBorderL = -1, sCachedBorderT = -1, sCachedBorderR = -1, sCachedBorderB = -1;
     private static boolean sCachedBorderDark = false;
@@ -364,7 +344,6 @@ public class XposedInit implements IXposedHookLoadPackage {
         glassBorderPaint.setStyle(Paint.Style.STROKE);
         glassBorderPaint.setStrokeWidth(2.0f); // 2px crisp specular border
         solidBgPaint.setStyle(Paint.Style.FILL);
-        sHunGlassPaint.setStyle(Paint.Style.FILL);
         sHunBorderPaint.setStyle(Paint.Style.STROKE);
     }
 
@@ -4516,25 +4495,6 @@ public class XposedInit implements IXposedHookLoadPackage {
             canvas.drawPath(clipPath, glassTintPaint);
         }
 
-        // 4b. AGSL Frosted Glass micro-grain & subtle top specular sheen (Android 13+)
-        if (Build.VERSION.SDK_INT >= 33 && combinedAlpha > 0.01f && !sHunShaderInitFailed) {
-            try {
-                if (sHunFrostedShader == null) {
-                    sHunFrostedShader = new RuntimeShader(HUN_FROSTED_AGSL);
-                    sHunGlassPaint.setShader((Shader) sHunFrostedShader);
-                }
-                RuntimeShader shader = (RuntimeShader) sHunFrostedShader;
-                shader.setFloatUniform("uOrigin", (float) drawLeft, (float) drawTop);
-                shader.setFloatUniform("uSize", (float) Math.max(1, drawRight - drawLeft), (float) Math.max(1, drawBottom - drawTop));
-                shader.setFloatUniform("uAlpha", combinedAlpha);
-                shader.setFloatUniform("uIsDark", isDark ? 1.0f : 0.0f);
-                canvas.drawPath(clipPath, sHunGlassPaint);
-            } catch (Throwable t) {
-                sHunShaderInitFailed = true;
-                Log.e(TAG, "AGSL frosted shader unavailable: " + t);
-            }
-        }
-
         // 5. Crisp directional specular glass border highlight (per-view cached LinearGradient)
         if (alpha255 > 0 && GlassStyleConfig.sHunBorder) {
             HunBorderCache bc = (HunBorderCache) bgView.getTag(TAG_KEY_HUN_BORDER_CACHE);
@@ -7082,7 +7042,6 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
         }
         private final Paint mTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint mGlassPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private LinearGradient mBorderGrad = null;
         private int mGradW = -1, mGradH = -1;
@@ -7499,7 +7458,6 @@ public class XposedInit implements IXposedHookLoadPackage {
             mStockBg = stockBg;
             mKind = kind;
             mTintPaint.setStyle(Paint.Style.FILL);
-            mGlassPaint.setStyle(Paint.Style.FILL);
             mBorderPaint.setStyle(Paint.Style.STROKE);
         }
 
@@ -7786,27 +7744,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 canvas.drawPath(mPath, mTintPaint);
                             }
 
-                            // 3. AGSL Frosted Glass micro-grain & subtle top specular sheen
-                            if (Build.VERSION.SDK_INT >= 33 && combinedAlpha > 0.01f && !sHunShaderInitFailed) {
-                                try {
-                                    if (sHunFrostedShader == null) {
-                                        sHunFrostedShader = new RuntimeShader(HUN_FROSTED_AGSL);
-                                    }
-                                    if (mGlassPaint.getShader() != sHunFrostedShader) {
-                                        mGlassPaint.setShader((Shader) sHunFrostedShader);
-                                    }
-                                    RuntimeShader shader = (RuntimeShader) sHunFrostedShader;
-                                    shader.setFloatUniform("uOrigin", (float) b.left, (float) b.top);
-                                    shader.setFloatUniform("uSize", (float) Math.max(1, w), (float) Math.max(1, h));
-                                    shader.setFloatUniform("uAlpha", combinedAlpha);
-                                    shader.setFloatUniform("uIsDark", isDark ? 1.0f : 0.0f);
-                                    canvas.drawPath(mPath, mGlassPaint);
-                                } catch (Throwable t) {
-                                    sHunShaderInitFailed = true;
-                                }
-                            }
-
-                            // 4. Directional specular glass border highlight
+                            // 3. Directional specular glass border highlight
                             if (GlassStyleConfig.sRecentsBorder) {
                                 if (mBorderGrad == null || mGradW != w || mGradH != h || mGradDark != isDark) {
                                     mBorderGrad = new LinearGradient(
@@ -7859,26 +7797,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                 if (tintA > 0) {
                     mTintPaint.setColor((baseGlass & 0x00FFFFFF) | (tintA << 24));
                     canvas.drawPath(mPath, mTintPaint);
-                }
-
-                // AGSL Frosted Glass micro-grain & subtle top specular sheen
-                if (Build.VERSION.SDK_INT >= 33 && combinedAlpha > 0.01f && !sHunShaderInitFailed) {
-                    try {
-                        if (sHunFrostedShader == null) {
-                            sHunFrostedShader = new RuntimeShader(HUN_FROSTED_AGSL);
-                        }
-                        if (mGlassPaint.getShader() != sHunFrostedShader) {
-                            mGlassPaint.setShader((Shader) sHunFrostedShader);
-                        }
-                        RuntimeShader shader = (RuntimeShader) sHunFrostedShader;
-                        shader.setFloatUniform("uOrigin", (float) b.left, (float) b.top);
-                        shader.setFloatUniform("uSize", (float) Math.max(1, w), (float) Math.max(1, h));
-                        shader.setFloatUniform("uAlpha", combinedAlpha);
-                        shader.setFloatUniform("uIsDark", isDark ? 1.0f : 0.0f);
-                        canvas.drawPath(mPath, mGlassPaint);
-                    } catch (Throwable t) {
-                        sHunShaderInitFailed = true;
-                    }
                 }
 
                 // Directional specular glass border highlight
@@ -7977,27 +7895,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 canvas.drawPath(mPath, mTintPaint);
             }
 
-            // 3. AGSL Frosted Glass micro-grain & subtle top specular sheen
-            if (Build.VERSION.SDK_INT >= 33 && drawAlphaF > 0.01f && !sHunShaderInitFailed) {
-                try {
-                    if (sHunFrostedShader == null) {
-                        sHunFrostedShader = new RuntimeShader(HUN_FROSTED_AGSL);
-                    }
-                    if (mGlassPaint.getShader() != sHunFrostedShader) {
-                        mGlassPaint.setShader((Shader) sHunFrostedShader);
-                    }
-                    RuntimeShader shader = (RuntimeShader) sHunFrostedShader;
-                    shader.setFloatUniform("uOrigin", (float) b.left, (float) b.top);
-                    shader.setFloatUniform("uSize", (float) Math.max(1, w), (float) Math.max(1, drawH));
-                    shader.setFloatUniform("uAlpha", drawAlphaF);
-                    shader.setFloatUniform("uIsDark", isDark ? 1.0f : 0.0f);
-                    canvas.drawPath(mPath, mGlassPaint);
-                } catch (Throwable t) {
-                    sHunShaderInitFailed = true;
-                }
-            }
-
-            // 4. Directional specular glass border highlight
+            // 3. Directional specular glass border highlight
             if (GlassStyleConfig.sRecentsBorder) {
                 if (mBorderGrad == null || mGradW != w || mGradH != drawH || mGradDark != isDark) {
                     mBorderGrad = new LinearGradient(

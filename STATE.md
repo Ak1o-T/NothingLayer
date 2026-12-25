@@ -6,9 +6,9 @@
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `cd08e4415ee7…e07a4746`).
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `ecbf4d4b6380…bb569c45`).
 - **Безопасность и надёжность (P0):** валидация APK + потоковый лимит 50 МиБ и реальный 60с таймаут `su` (отдельный reader-поток) в `UpdateChecker`; `sPrefIconGenEnabled`-гард; `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` (UID 2000 → `SecurityException`, подтверждено); актуальные `DisplayMetrics` при повороте в `NavigationHooks`; main-looper гард `refreshLive()` в `AppDrawerGlassHooks`.
-- **Пресеты и плоский блюр (`SettingsActivity.java`, `BlurPrefs.java`, `GlassStyleConfig.java`):** 4 встроенных пресета выровнены по всем 8 зонам (`35/25`, `58/58`, `78/75`, `100/90`) и не перезаписывают `border`/`tint`; `DEFAULT_GLASS_BORDER = false` (везде плоский блюр по умолчанию, тумблеры обводок сохранены); в Recents убран `1.18×` буст насыщенности (чистый Gaussian blur).
+- **Пресеты и плоский блюр (`SettingsActivity.java`, `BlurPrefs.java`, `GlassStyleConfig.java`, `XposedInit.java`):** 4 встроенных пресета выровнены по всем 8 зонам (`35/25`, `58/58`, `78/75`, `100/90`) и не перезаписывают `border`/`tint`; `DEFAULT_GLASS_BORDER = false`; в Recents убран `1.18×` буст насыщенности; полностью удалён AGSL-шейдер `HUN_FROSTED_AGSL` (верхний блик + зерно) в HUN и Recents — везде чистый плоский блюр.
 - **Калибровка и миграция (`BlurPrefs.java`, `XposedInit.java`, `PrefsProvider.java`):**
   - Идемпотентная V2+V3 миграция в `BlurPrefs.openPrefs()` + in-memory fallback: `normalizePrefsMap()` и `PrefsProvider` сохраняют `_internal_glass_blur_pct_v2/v3`; fallback в `applyPrefsMap()` зеркалит дисковую миграцию (V2 dp→pct в диапазоне, затем V3 gamma).
   - После перезапуска SystemUI и Launcher на устройстве в их `nothing_layer_prefs_cache.xml` присутствуют V2=true/V3=true, значения в `blur_prefs.xml` остаются `63/58/49/57/58/58/58/63`, opacity `63`; повторной миграции нет (`32/28/22/15 dp` для HUN/Volume/Recents/Widget).
