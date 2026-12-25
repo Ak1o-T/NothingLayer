@@ -828,58 +828,105 @@ public final class LauncherUxHooks {
             if (optionsPopupCls != null && optionsPopupCls != targetCls) {
                 XposedBridge.hookAllMethods(optionsPopupCls, "show", afterApplyHook);
             }
+
+            // Also hook DeepShortcutView directly so async-loaded & multi-page shortcut pills always get styled
+            Class<?> deepShortcutCls = findClassSafe("com.android.launcher3.shortcuts.DeepShortcutView", cl);
+            if (deepShortcutCls != null) {
+                XC_MethodHook shortcutHook = new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (!(param.thisObject instanceof View)) return;
+                        View dsv = (View) param.thisObject;
+                        applyGlassToViewIfEligible(dsv, sPrefIconPopupBlur);
+                    }
+                };
+                XposedBridge.hookAllMethods(deepShortcutCls, "applyShortcutInfo", shortcutHook);
+                XposedBridge.hookAllMethods(deepShortcutCls, "onAttachedToWindow", shortcutHook);
+                XposedBridge.hookAllMethods(deepShortcutCls, "onFinishInflate", shortcutHook);
+            }
             Log.i(TAG, "Home screen OptionsPopupView & PopupContainerWithArrow frosted blur hook installed");
         } catch (Throwable t) {
             Log.e(TAG, "installHomeMenuBlur failed: " + t.getMessage());
         }
     }
 
-    private static void applyHomePopupGlassIfMatched(ViewGroup popup) {
+    private static void applyHomePopupGlassIfMatched(final ViewGroup popup) {
         if (popup == null) return;
         String cn = popup.getClass().getName();
         boolean isOptions = cn.contains("OptionsPopup");
         boolean isIconPopup = !isOptions && cn.contains("PopupContainer");
         if (!isOptions && !isIconPopup) return;
-        boolean enabled = isOptions ? sPrefHomeMenuBlur : sPrefIconPopupBlur;
+        final boolean enabled = isOptions ? sPrefHomeMenuBlur : sPrefIconPopupBlur;
         styleHomeOptionChildren(popup, popup, 0, enabled);
+        if (isIconPopup) {
+            popup.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (popup.isAttachedToWindow()) {
+                        styleHomeOptionChildren(popup, popup, 0, sPrefIconPopupBlur);
+                    }
+                }
+            });
+            popup.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (popup.isAttachedToWindow()) {
+                        styleHomeOptionChildren(popup, popup, 0, sPrefIconPopupBlur);
+                    }
+                }
+            }, 80L);
+        }
+    }
+
+    private static boolean applyGlassToViewIfEligible(View c, boolean enabled) {
+        if (c == null || c.getVisibility() != View.VISIBLE) return false;
+        if (c instanceof android.widget.ImageView) return false;
+        Drawable bg = c.getBackground();
+        if (bg == null) return false;
+        String cn = c.getClass().getName();
+        boolean isLeafCard = cn.contains("DeepShortcut") || cn.contains("Option");
+        if (!isLeafCard) {
+            float density = c.getResources().getDisplayMetrics().density;
+            int h = c.getHeight();
+            int w = c.getWidth();
+            if (h > 0 && w > 0) {
+                if (h < Math.round(34f * density) || w < Math.round(80f * density)) {
+                    return false;
+                }
+            }
+        }
+        if (enabled) {
+            if (!(bg instanceof HomeOptionGlassDrawable)) {
+                c.setTag(TAG_HOME_OPT_ORIG_BG, bg);
+                RippleDrawable ripple = (bg instanceof RippleDrawable) ? (RippleDrawable) bg : null;
+                c.setBackground(new HomeOptionGlassDrawable(c, ripple));
+            }
+            c.invalidate();
+        } else if (bg instanceof HomeOptionGlassDrawable) {
+            Object orig = c.getTag(TAG_HOME_OPT_ORIG_BG);
+            if (orig instanceof Drawable) {
+                c.setBackground((Drawable) orig);
+            }
+        }
+        return true;
     }
 
     private static void styleHomeOptionChildren(ViewGroup rootPopup, ViewGroup vg, int depth, boolean enabled) {
-        if (vg == null || depth > 3) return;
+        if (vg == null || depth > 6) return;
         int n = vg.getChildCount();
         for (int i = 0; i < n; i++) {
             View c = vg.getChildAt(i);
             if (c == null || c.getVisibility() != View.VISIBLE) continue;
             if (c instanceof android.widget.ImageView) continue;
-            Drawable bg = c.getBackground();
             String cn = c.getClass().getName();
-            boolean isOptionRow = (bg != null) && (cn.contains("DeepShortcut")
-                    || cn.contains("Option")
-                    || cn.contains("Shortcut")
-                    || depth == 0);
-            if (!isOptionRow && bg != null && depth <= 2) {
-                float density = c.getResources().getDisplayMetrics().density;
-                int h = c.getHeight();
-                int w = c.getWidth();
-                if ((h == 0 && w == 0) || (h >= Math.round(34f * density) && w >= Math.round(80f * density))) {
-                    isOptionRow = true;
-                }
+            boolean isLeafShortcut = cn.contains("DeepShortcut");
+            Drawable bg = c.getBackground();
+            if (bg != null) {
+                applyGlassToViewIfEligible(c, enabled);
             }
-            if (isOptionRow) {
-                if (enabled) {
-                    if (!(bg instanceof HomeOptionGlassDrawable)) {
-                        c.setTag(TAG_HOME_OPT_ORIG_BG, bg);
-                        RippleDrawable ripple = (bg instanceof RippleDrawable) ? (RippleDrawable) bg : null;
-                        c.setBackground(new HomeOptionGlassDrawable(c, ripple));
-                    }
-                    c.invalidate();
-                } else if (bg instanceof HomeOptionGlassDrawable) {
-                    Object orig = c.getTag(TAG_HOME_OPT_ORIG_BG);
-                    if (orig instanceof Drawable) {
-                        c.setBackground((Drawable) orig);
-                    }
-                }
-            } else if (c instanceof ViewGroup) {
+            // Always recurse into wrapper containers (LinearLayout, FrameLayout, ViewPager, RecyclerView, etc.)
+            // so nested DeepShortcutViews inside pagers/rows get styled too.
+            if (c instanceof ViewGroup && !isLeafShortcut) {
                 styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled);
             }
         }
@@ -934,7 +981,7 @@ public final class LauncherUxHooks {
             boolean themeChanged = (mLastUiMode != -1 && mLastUiMode != uiMode);
             mLastUiMode = uiMode;
             float density = ctx.getResources().getDisplayMetrics().density;
-            float radius = Math.min(28f * density, h * 0.5f);
+            float radius = h * 0.5f;
 
             mRectF.set(b);
             mPath.reset();
