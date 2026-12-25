@@ -2,8 +2,6 @@ package com.nothing.blurshortcuts;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.ColorMatrix;
-import android.graphics.ColorMatrixColorFilter;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.os.Build;
@@ -31,7 +29,6 @@ public final class GlassStyleConfig {
 
     public static final float SNAPSHOT_BLUR_DOWNSCALE = 0.25f;
     public static final float SNAPSHOT_BLUR_UPSCALE = 4.0f;
-    public static final float RECENTS_SATURATION_FACTOR = 1.18f;
     public static final int[] RECENTS_BORDER_COLORS_DARK = new int[]{0x64FFFFFF, 0x20FFFFFF, 0x36FFFFFF};
     public static final int[] RECENTS_BORDER_COLORS_LIGHT = new int[]{0x90FFFFFF, 0x38FFFFFF, 0x52FFFFFF};
 
@@ -89,7 +86,6 @@ public final class GlassStyleConfig {
     public static volatile boolean sOverlayBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
     public static volatile boolean sDrawerBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
 
-    private static ColorMatrixColorFilter sRecentsSaturationFilter;
     private static volatile int sCachedAccentDark = 0;
     private static volatile int sCachedAccentLight = 0;
     private static volatile long sAccentCacheTs = 0L;
@@ -295,23 +291,12 @@ public final class GlassStyleConfig {
     }
 
     /**
-     * Builds a chained GPU RenderEffect for Recents glass: Gaussian blur + subtle Lucent
-     * saturation boost so blurred app cards keep vibrant color depth instead of graying out.
+     * Builds a clean flat GPU Gaussian blur RenderEffect for Recents surfaces
+     * (matching the flat frosted blur on icons without extra saturation/specular filters).
      */
     public static RenderEffect createRecentsBlurEffect(float scaledBlurPx) {
         if (Build.VERSION.SDK_INT < 31) return null;
         if (scaledBlurPx < 0.5f) return null;
-        RenderEffect blur = RenderEffect.createBlurEffect(scaledBlurPx, scaledBlurPx, Shader.TileMode.CLAMP);
-        try {
-            if (sRecentsSaturationFilter == null) {
-                ColorMatrix cm = new ColorMatrix();
-                cm.setSaturation(RECENTS_SATURATION_FACTOR);
-                sRecentsSaturationFilter = new ColorMatrixColorFilter(cm);
-            }
-            RenderEffect sat = RenderEffect.createColorFilterEffect(sRecentsSaturationFilter);
-            return RenderEffect.createChainEffect(sat, blur);
-        } catch (Throwable ignored) {
-            return blur;
-        }
+        return RenderEffect.createBlurEffect(scaledBlurPx, scaledBlurPx, Shader.TileMode.CLAMP);
     }
 }

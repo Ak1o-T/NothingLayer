@@ -138,7 +138,7 @@ public final class BlurPrefs {
     public static final int DEFAULT_GLASS_OVERLAY_BLUR = 58;  // 0..100% (58% ≈ 28 dp)
     public static final int DEFAULT_GLASS_DRAWER_BLUR = 63;   // 0..100% (63% ≈ 32 dp)
     public static final int DEFAULT_GLASS_OPACITY = 63;       // 0..100% (63% ≈ 1.0x stock alpha)
-    public static final boolean DEFAULT_GLASS_BORDER = true;
+    public static final boolean DEFAULT_GLASS_BORDER = false;
 
     // App UI appearance & localization
     public static final String KEY_APP_THEME = "app_theme";
