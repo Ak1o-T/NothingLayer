@@ -476,7 +476,8 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         MotionHooks.updatePrefs(sPrefAppTransitionBlur, sPrefHunFly, sPrefVolumeMotion, sPrefGlassCornerRadius,
                 sPrefNotifPopupExpo, sPrefShadeQsExpo, sPrefHapticNoThrottle);
-        LauncherUxHooks.updatePrefs(sPrefDrawerBack, sPrefThumbReach);
+        boolean homeMenuBlur = getBool(map, BlurPrefs.KEY_HOME_MENU_BLUR, true);
+        LauncherUxHooks.updatePrefs(sPrefDrawerBack, sPrefThumbReach, homeMenuBlur);
         LauncherPerfAndAnimHooks.updatePrefs(sPrefLauncherGestureLean, sPrefLauncherAnimExpo);
         NavigationHooks.updatePrefs(sPrefNavHandleWidth, sPrefNavHandleFollow, sPrefBackGestureAosp, sPrefImeHideButton);
         LockscreenHooks.updatePrefs(sPrefLsShortcutSpacing, sPrefLsHideNavHandle, sPrefLsUnlockSoundOnce,
@@ -518,6 +519,8 @@ public class XposedInit implements IXposedHookLoadPackage {
         int gDrawerO = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         int gBackB = getInt(map, BlurPrefs.KEY_GLASS_BACK_BLUR, BlurPrefs.DEFAULT_GLASS_BACK_BLUR);
         int gBackO = getInt(map, BlurPrefs.KEY_GLASS_BACK_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        int gHomeMenuB = getInt(map, BlurPrefs.KEY_GLASS_HOME_MENU_BLUR, BlurPrefs.DEFAULT_GLASS_HOME_MENU_BLUR);
+        int gHomeMenuO = getInt(map, BlurPrefs.KEY_GLASS_HOME_MENU_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         if (needsV2ToV3) {
             if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_BLUR)) gHunB = migrateV2V3Blur(gHunB, 64);
             if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_BLUR)) gVolB = migrateV2V3Blur(gVolB, 64);
@@ -567,6 +570,8 @@ public class XposedInit implements IXposedHookLoadPackage {
         GlassStyleConfig.updateDrawerGlass(gDrawerB, gDrawerO, gDrawerBorder);
         boolean gBackBorder = getBool(map, BlurPrefs.KEY_GLASS_BACK_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
         GlassStyleConfig.updateBackGlass(gBackB, gBackO, gBackBorder);
+        boolean gHomeMenuBorder = getBool(map, BlurPrefs.KEY_GLASS_HOME_MENU_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        GlassStyleConfig.updateHomeMenuGlass(gHomeMenuB, gHomeMenuO, gHomeMenuBorder);
         return widgetBlurChanged;
     }
 

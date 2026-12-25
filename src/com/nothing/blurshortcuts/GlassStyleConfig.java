@@ -53,6 +53,8 @@ public final class GlassStyleConfig {
     public static volatile int sDrawerOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
     public static volatile int sBackBlurDp = pctToDp(BlurPrefs.DEFAULT_GLASS_BACK_BLUR);
     public static volatile int sBackOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
+    public static volatile int sHomeMenuBlurDp = pctToDp(BlurPrefs.DEFAULT_GLASS_HOME_MENU_BLUR);
+    public static volatile int sHomeMenuOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
     public static volatile int sWidgetOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
 
     /** Perceptual gamma (p^1.5) mapping 0..100% -> 0..64 dp so low values stay genuinely crisp & transparent. */
@@ -88,6 +90,7 @@ public final class GlassStyleConfig {
     public static volatile boolean sOverlayBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
     public static volatile boolean sDrawerBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
     public static volatile boolean sBackBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
+    public static volatile boolean sHomeMenuBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
 
     private static volatile int sCachedAccentDark = 0;
     private static volatile int sCachedAccentLight = 0;
@@ -165,6 +168,12 @@ public final class GlassStyleConfig {
         sBackBlurDp = pctToDp(backBlurPct);
         sBackOpacity = clamp(backOpacity, 0, 100);
         sBackBorder = backBorder;
+    }
+
+    public static void updateHomeMenuGlass(int blurPct, int opacityPct, boolean border) {
+        sHomeMenuBlurDp = pctToDp(blurPct);
+        sHomeMenuOpacity = clamp(opacityPct, 0, 100);
+        sHomeMenuBorder = border;
     }
 
     private static int clamp(int v, int min, int max) {

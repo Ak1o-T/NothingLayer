@@ -51,6 +51,7 @@ public final class BlurPrefs {
     public static final String KEY_RECENTS_CLEAR_ALL = "recents_clear_all";
     public static final String KEY_RECENTS_NO_MENU_DIM = "recents_no_menu_dim";
     public static final String KEY_APP_DRAWER_BLUR = "app_drawer_blur";
+    public static final String KEY_HOME_MENU_BLUR = "home_menu_blur";
 
     // Home Screen & Folder Icons Blur (Nothing Launcher)
     public static final String KEY_ICONS_WORKSPACE_BLUR = "icons_workspace_blur";
@@ -115,6 +116,8 @@ public final class BlurPrefs {
     public static final String KEY_GLASS_DRAWER_OPACITY = "glass_drawer_opacity";
     public static final String KEY_GLASS_BACK_BLUR = "glass_back_blur";
     public static final String KEY_GLASS_BACK_OPACITY = "glass_back_opacity";
+    public static final String KEY_GLASS_HOME_MENU_BLUR = "glass_home_menu_blur";
+    public static final String KEY_GLASS_HOME_MENU_OPACITY = "glass_home_menu_opacity";
 
     public static final String KEY_GLASS_HUN_BORDER = "glass_hun_border";
     public static final String KEY_GLASS_VOL_BORDER = "glass_vol_border";
@@ -125,6 +128,7 @@ public final class BlurPrefs {
     public static final String KEY_GLASS_OVERLAY_BORDER = "glass_overlay_border";
     public static final String KEY_GLASS_DRAWER_BORDER = "glass_drawer_border";
     public static final String KEY_GLASS_BACK_BORDER = "glass_back_border";
+    public static final String KEY_GLASS_HOME_MENU_BORDER = "glass_home_menu_border";
 
     public static final String KEY_GLASS_BLUR_SCALE_V2 = "_internal_glass_blur_pct_v2";
     public static final String KEY_GLASS_BLUR_SCALE_V3 = "_internal_glass_blur_pct_v3";
@@ -141,6 +145,7 @@ public final class BlurPrefs {
     public static final int DEFAULT_GLASS_OVERLAY_BLUR = 58;  // 0..100% (58% ≈ 28 dp)
     public static final int DEFAULT_GLASS_DRAWER_BLUR = 63;   // 0..100% (63% ≈ 32 dp)
     public static final int DEFAULT_GLASS_BACK_BLUR = 58;     // 0..100% (58% ≈ 28 dp)
+    public static final int DEFAULT_GLASS_HOME_MENU_BLUR = 58;// 0..100% (58% ≈ 28 dp)
     public static final int DEFAULT_GLASS_OPACITY = 63;       // 0..100% (63% ≈ 1.0x stock alpha)
     public static final boolean DEFAULT_GLASS_BORDER = false;
 
@@ -182,6 +187,7 @@ public final class BlurPrefs {
             KEY_RECENTS_CLEAR_ALL,
             KEY_RECENTS_NO_MENU_DIM,
             KEY_APP_DRAWER_BLUR,
+            KEY_HOME_MENU_BLUR,
             KEY_ICONS_WORKSPACE_BLUR,
             KEY_ICONS_FOLDER_BLUR,
             KEY_ICONS_DRAG_BLUR,
@@ -212,7 +218,8 @@ public final class BlurPrefs {
             KEY_GLASS_POWER_BLUR,
             KEY_GLASS_OVERLAY_BLUR,
             KEY_GLASS_DRAWER_BLUR,
-            KEY_GLASS_BACK_BLUR
+            KEY_GLASS_BACK_BLUR,
+            KEY_GLASS_HOME_MENU_BLUR
     };
 
     public static final String[] ALL_GLASS_OPACITY_KEYS = {
@@ -224,7 +231,8 @@ public final class BlurPrefs {
             KEY_GLASS_POWER_OPACITY,
             KEY_GLASS_OVERLAY_OPACITY,
             KEY_GLASS_DRAWER_OPACITY,
-            KEY_GLASS_BACK_OPACITY
+            KEY_GLASS_BACK_OPACITY,
+            KEY_GLASS_HOME_MENU_OPACITY
     };
 
     private BlurPrefs() {}
