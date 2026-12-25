@@ -197,10 +197,6 @@ public final class NavigationHooks {
             final Method isFull = taskbarCls.getMethod("isTaskbarWindowFullscreen");
             final Field winParamsF = findFieldSafe(taskbarCls, "mWindowLayoutParams");
 
-            final DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
-            final float density = metrics.density;
-            final int extraPx = (int) (WINDOW_EXTRA_DP * density);
-
             XposedBridge.hookMethod(taskbarCls.getMethod("getDefaultTaskbarWindowSize"), new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
@@ -209,6 +205,7 @@ public final class NavigationHooks {
                         int size = (Integer) param.getResult();
                         if (size > 0 && Boolean.TRUE.equals(isPhoneMode.invoke(param.thisObject))
                                 && !Boolean.TRUE.equals(isThreeBtn.invoke(param.thisObject))) {
+                            int extraPx = (int) (WINDOW_EXTRA_DP * Resources.getSystem().getDisplayMetrics().density);
                             sTaskbarWindowGrown = true;
                             param.setResult(size + extraPx);
                         }
@@ -262,6 +259,7 @@ public final class NavigationHooks {
                                     && !Boolean.TRUE.equals(isThreeBtn.invoke(ctxObj));
                             if (grows && !Boolean.TRUE.equals(isFull.invoke(ctxObj))) {
                                 WindowManager.LayoutParams lp = (WindowManager.LayoutParams) winParamsF.get(ctxObj);
+                                int extraPx = (int) (WINDOW_EXTRA_DP * Resources.getSystem().getDisplayMetrics().density);
                                 if (lp != null && lp.height > extraPx) {
                                     Object info = param.args[0];
                                     stockRect.set(0, extraPx, Integer.MAX_VALUE / 2, lp.height);
@@ -331,8 +329,10 @@ public final class NavigationHooks {
                     MotionEvent ev = (MotionEvent) param.args[0];
                     try {
                         int action = ev.getActionMasked();
-                        float wPx = Math.max(1, metrics.widthPixels);
-                        float hPx = Math.max(1, metrics.heightPixels);
+                        DisplayMetrics dm = Resources.getSystem().getDisplayMetrics();
+                        float density = dm.density;
+                        float wPx = Math.max(1, dm.widthPixels);
+                        float hPx = Math.max(1, dm.heightPixels);
                         if (action == MotionEvent.ACTION_DOWN) {
                             Object res = getInputRes.invoke(param.thisObject, getDisplayId.invoke(ev));
                             Object cons = (res != null && consumerF != null) ? consumerF.get(res) : null;

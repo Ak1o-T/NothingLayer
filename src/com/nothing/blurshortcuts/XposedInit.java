@@ -538,55 +538,39 @@ public class XposedInit implements IXposedHookLoadPackage {
         int gDrawerB = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR);
         int gDrawerO = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         if (needsV2ToV3) {
-            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_BLUR) && gHunB >= 0 && gHunB <= 64) {
-                gHunB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gHunB * 100f / 64f))));
-            }
-            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_BLUR) && gVolB >= 0 && gVolB <= 64) {
-                gVolB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gVolB * 100f / 64f))));
-            }
-            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_BLUR) && gRecB >= 0 && gRecB <= 64) {
-                gRecB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gRecB * 100f / 64f))));
-            }
-            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_BLUR) && gWidB >= 0 && gWidB <= 35) {
-                gWidB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gWidB * 100f / 35f))));
-            }
-            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_BLUR) && gToastB >= 0 && gToastB <= 64) {
-                gToastB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gToastB * 100f / 64f))));
-            }
-            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_BLUR) && gPowerB >= 0 && gPowerB <= 64) {
-                gPowerB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gPowerB * 100f / 64f))));
-            }
-            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_BLUR) && gOverB >= 0 && gOverB <= 64) {
-                gOverB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gOverB * 100f / 64f))));
-            }
-            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_BLUR) && gDrawerB >= 0 && gDrawerB <= 64) {
-                gDrawerB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gDrawerB * 100f / 64f))));
-            }
-            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_OPACITY)) gHunO = BlurPrefs.migrateLinearOpacityPctToGamma(gHunO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_OPACITY)) gVolO = BlurPrefs.migrateLinearOpacityPctToGamma(gVolO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_OPACITY)) gRecO = BlurPrefs.migrateLinearOpacityPctToGamma(gRecO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_OPACITY)) gWidO = BlurPrefs.migrateLinearOpacityPctToGamma(gWidO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_OPACITY)) gToastO = BlurPrefs.migrateLinearOpacityPctToGamma(gToastO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_OPACITY)) gPowerO = BlurPrefs.migrateLinearOpacityPctToGamma(gPowerO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY)) gOverO = BlurPrefs.migrateLinearOpacityPctToGamma(gOverO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_OPACITY)) gDrawerO = BlurPrefs.migrateLinearOpacityPctToGamma(gDrawerO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_BLUR)) gHunB = migrateV2V3Blur(gHunB, 64);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_BLUR)) gVolB = migrateV2V3Blur(gVolB, 64);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_BLUR)) gRecB = migrateV2V3Blur(gRecB, 64);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_BLUR)) gWidB = migrateV2V3Blur(gWidB, 35);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_BLUR)) gToastB = migrateV2V3Blur(gToastB, 64);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_BLUR)) gPowerB = migrateV2V3Blur(gPowerB, 64);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_BLUR)) gOverB = migrateV2V3Blur(gOverB, 64);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_BLUR)) gDrawerB = migrateV2V3Blur(gDrawerB, 64);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_OPACITY)) gHunO = migrateV3Opacity(gHunO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_OPACITY)) gVolO = migrateV3Opacity(gVolO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_OPACITY)) gRecO = migrateV3Opacity(gRecO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_OPACITY)) gWidO = migrateV3Opacity(gWidO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_OPACITY)) gToastO = migrateV3Opacity(gToastO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_OPACITY)) gPowerO = migrateV3Opacity(gPowerO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY)) gOverO = migrateV3Opacity(gOverO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_OPACITY)) gDrawerO = migrateV3Opacity(gDrawerO);
         } else if (needsV3Only) {
-            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_BLUR)) gHunB = BlurPrefs.migrateLinearBlurPctToGamma(gHunB);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_OPACITY)) gHunO = BlurPrefs.migrateLinearOpacityPctToGamma(gHunO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_BLUR)) gVolB = BlurPrefs.migrateLinearBlurPctToGamma(gVolB);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_OPACITY)) gVolO = BlurPrefs.migrateLinearOpacityPctToGamma(gVolO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_BLUR)) gRecB = BlurPrefs.migrateLinearBlurPctToGamma(gRecB);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_OPACITY)) gRecO = BlurPrefs.migrateLinearOpacityPctToGamma(gRecO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_BLUR)) gWidB = BlurPrefs.migrateLinearBlurPctToGamma(gWidB);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_OPACITY)) gWidO = BlurPrefs.migrateLinearOpacityPctToGamma(gWidO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_BLUR)) gToastB = BlurPrefs.migrateLinearBlurPctToGamma(gToastB);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_OPACITY)) gToastO = BlurPrefs.migrateLinearOpacityPctToGamma(gToastO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_BLUR)) gPowerB = BlurPrefs.migrateLinearBlurPctToGamma(gPowerB);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_OPACITY)) gPowerO = BlurPrefs.migrateLinearOpacityPctToGamma(gPowerO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_BLUR)) gOverB = BlurPrefs.migrateLinearBlurPctToGamma(gOverB);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY)) gOverO = BlurPrefs.migrateLinearOpacityPctToGamma(gOverO);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_BLUR)) gDrawerB = BlurPrefs.migrateLinearBlurPctToGamma(gDrawerB);
-            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_OPACITY)) gDrawerO = BlurPrefs.migrateLinearOpacityPctToGamma(gDrawerO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_BLUR)) gHunB = migrateV3Blur(gHunB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_OPACITY)) gHunO = migrateV3Opacity(gHunO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_BLUR)) gVolB = migrateV3Blur(gVolB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_OPACITY)) gVolO = migrateV3Opacity(gVolO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_BLUR)) gRecB = migrateV3Blur(gRecB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_OPACITY)) gRecO = migrateV3Opacity(gRecO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_BLUR)) gWidB = migrateV3Blur(gWidB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_OPACITY)) gWidO = migrateV3Opacity(gWidO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_BLUR)) gToastB = migrateV3Blur(gToastB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_OPACITY)) gToastO = migrateV3Opacity(gToastO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_BLUR)) gPowerB = migrateV3Blur(gPowerB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_OPACITY)) gPowerO = migrateV3Opacity(gPowerO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_BLUR)) gOverB = migrateV3Blur(gOverB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY)) gOverO = migrateV3Opacity(gOverO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_BLUR)) gDrawerB = migrateV3Blur(gDrawerB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_OPACITY)) gDrawerO = migrateV3Opacity(gDrawerO);
         }
         boolean widgetBlurChanged = GlassStyleConfig.updateLive(gTint, gHunB, gHunO, gVolB, gVolO, gRecB, gRecO, gWidB, gWidO);
         GlassStyleConfig.updateSystemGlass(gToastB, gToastO, gPowerB, gPowerO, gOverB, gOverO);
@@ -603,14 +587,37 @@ public class XposedInit implements IXposedHookLoadPackage {
         return widgetBlurChanged;
     }
 
+    /** Mirrors BlurPrefs.migrateGlassPrefsIfNeeded(): V2 dp->pct (only in range) then V3 gamma (only 0..100). */
+    private static int migrateV2V3Blur(int value, int maxDp) {
+        int v = value;
+        if (v >= 0 && v <= maxDp) {
+            v = Math.max(0, Math.min(100, Math.round(v * 100f / maxDp)));
+        }
+        return migrateV3Blur(v);
+    }
+
+    private static int migrateV3Blur(int value) {
+        return (value >= 0 && value <= 100) ? BlurPrefs.migrateLinearBlurPctToGamma(value) : value;
+    }
+
+    private static int migrateV3Opacity(int value) {
+        return (value >= 0 && value <= 100) ? BlurPrefs.migrateLinearOpacityPctToGamma(value) : value;
+    }
+
     private static volatile Map<String, Object> sLastSavedPrefsCache = null;
+
+    private static boolean isPreservedMigrationFlag(String key) {
+        return BlurPrefs.KEY_GLASS_BLUR_SCALE_V2.equals(key)
+                || BlurPrefs.KEY_GLASS_BLUR_SCALE_V3.equals(key);
+    }
 
     private static Map<String, Object> normalizePrefsMap(Map<String, ?> map) {
         Map<String, Object> out = new java.util.HashMap<>(map.size());
         for (Map.Entry<String, ?> e : map.entrySet()) {
             String k = e.getKey();
             Object v = e.getValue();
-            if (k == null || v == null || k.startsWith("_internal_")) continue;
+            if (k == null || v == null) continue;
+            if (k.startsWith("_internal_") && !isPreservedMigrationFlag(k)) continue;
             out.put(k, v);
         }
         return out;

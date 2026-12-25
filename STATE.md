@@ -6,12 +6,13 @@
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `f386f0731d1d…a2b6e0b7c`).
-- **Безопасность (P0):** валидация APK + 60с таймаут `su` в `UpdateChecker`; `sPrefIconGenEnabled`-гард; `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` (UID 2000 → `SecurityException`, подтверждено).
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `d590cecc5c0b…40536a2`).
+- **Безопасность и надёжность (P0):** валидация APK + потоковый лимит 50 МиБ и реальный 60с таймаут `su` (отдельный reader-поток) в `UpdateChecker`; `sPrefIconGenEnabled`-гард; `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` (UID 2000 → `SecurityException`, подтверждено); актуальные `DisplayMetrics` при повороте в `NavigationHooks`; main-looper гард `refreshLive()` в `AppDrawerGlassHooks`.
 - **Пресеты стекла (`SettingsActivity.java`):** 4 встроенных пресета выровнены по всем 8 зонам (`35/25`, `58/58`, `78/75`, `100/90`) и больше не перезаписывают обводки (`border`) и `tint`. Дефолты сброса (`BlurPrefs.DEFAULT_GLASS_*`) без изменений.
 - **Калибровка и миграция (`BlurPrefs.java`, `XposedInit.java`, `PrefsProvider.java`):**
   - Идемпотентная V2+V3 миграция в `BlurPrefs.openPrefs()` + in-memory fallback: `normalizePrefsMap()` и `PrefsProvider` сохраняют `_internal_glass_blur_pct_v2/v3`; fallback в `applyPrefsMap()` зеркалит дисковую миграцию (V2 dp→pct в диапазоне, затем V3 gamma).
   - После перезапуска SystemUI и Launcher на устройстве в их `nothing_layer_prefs_cache.xml` присутствуют V2=true/V3=true, значения в `blur_prefs.xml` остаются `63/58/49/57/58/58/58/63`, opacity `63`; повторной миграции нет (`32/28/22/15 dp` для HUN/Volume/Recents/Widget).
+- **Оптимизации (P1):** `LockscreenHooks` кэширует `navigation_mode` через `ContentObserver`; `HookUtils` кэширует промахи (`NOT_FOUND`); в `LauncherPerfAndAnimHooks` убран лишний `synchronized` вокруг `ConcurrentHashMap`; в `IconsBlurHook` удалён мёртвый `cleanedBitmapsLight`.
 - **SurfaceLumaSampler / Volume / App Drawer / IconsBlurHook:**
   - `SurfaceLumaSampler`: `registerGen++` в `unregisterInternal()` + проверка `state.listener == this` в callback.
   - `XposedInit.triggerVisualPrefsRefresh()`: слайдеры Volume без своего сэмплера наследуют `mainVolHasSample` от `sIdVolumeBg`.

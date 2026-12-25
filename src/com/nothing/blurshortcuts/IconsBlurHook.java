@@ -147,6 +147,26 @@ public class IconsBlurHook {
         }
     }
 
+    /** Re-schedules a rejected clean task on the main looper until it is accepted or its generation expires. */
+    private static void scheduleCleanRetry(final CleanBitmapTask task) {
+        final int nextRetry = Math.min(task.retryCount + 1, 1000);
+        long delayMs = Math.min(800L, 150L * nextRetry);
+        sMainHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (sThemeTransitionGen != task.startGen || task.icon.isRecycled()) return;
+                if (sAlreadyCleanedBitmaps.contains(task.icon)) return;
+                if (sCleaningInFlight.add(task.icon)) {
+                    try {
+                        sBgWorkerExecutor.execute(new CleanBitmapTask(task.icon, task.startGen, nextRetry));
+                    } catch (Throwable t) {
+                        sCleaningInFlight.remove(task.icon);
+                    }
+                }
+            }
+        }, delayMs);
+    }
+
     private static final ThreadPoolExecutor sBgWorkerExecutor = new ThreadPoolExecutor(
             1, 1, 30L, TimeUnit.SECONDS,
             new ArrayBlockingQueue<Runnable>(128),
@@ -165,17 +185,8 @@ public class IconsBlurHook {
                     if (r instanceof CleanBitmapTask) {
                         final CleanBitmapTask task = (CleanBitmapTask) r;
                         sCleaningInFlight.remove(task.icon);
-                        if (task.retryCount < 2 && sThemeTransitionGen == task.startGen && !task.icon.isRecycled()) {
-                            sMainHandler.postDelayed(new Runnable() {
-                                @Override
-                                public void run() {
-                                    if (sThemeTransitionGen != task.startGen || task.icon.isRecycled()) return;
-                                    if (sAlreadyCleanedBitmaps.contains(task.icon)) return;
-                                    if (sCleaningInFlight.add(task.icon)) {
-                                        sBgWorkerExecutor.execute(new CleanBitmapTask(task.icon, task.startGen, task.retryCount + 1));
-                                    }
-                                }
-                            }, 150L);
+                        if (sThemeTransitionGen == task.startGen && !task.icon.isRecycled()) {
+                            scheduleCleanRetry(task);
                         }
                     }
                 }
@@ -369,6 +380,9 @@ public class IconsBlurHook {
     }
 
     private static void clearIconCaches() {
+        synchronized (sThemeTransitionLock) {
+            sThemeTransitionGen++;
+        }
         LiveIconGenerator.clearCache();
         try { cleanedDrawableUiMode.clear(); } catch (Throwable ignored) {}
         try { processedDrawables.clear(); } catch (Throwable ignored) {}
@@ -385,9 +399,6 @@ public class IconsBlurHook {
         }
         sCleanedBitmapLru.evictAll();
         sAlreadyCleanedBitmaps.clear();
-        synchronized (cleanedBitmapsLight) {
-            cleanedBitmapsLight.clear();
-        }
         synchronized (rawBitmaps) {
             rawBitmaps.clear();
         }
@@ -581,7 +592,6 @@ public class IconsBlurHook {
     private static final Map<View, CachedIconBounds> iconBoundsCache = Collections.synchronizedMap(new WeakHashMap<View, CachedIconBounds>());
     private static final Map<Bitmap, Bitmap> rawBitmaps = Collections.synchronizedMap(new WeakHashMap<Bitmap, Bitmap>());
     private static final Map<Bitmap, java.lang.ref.WeakReference<Bitmap>> cleanedBitmapsDark = Collections.synchronizedMap(new WeakHashMap<Bitmap, java.lang.ref.WeakReference<Bitmap>>());
-    private static final Map<Bitmap, Bitmap> cleanedBitmapsLight = Collections.synchronizedMap(new WeakHashMap<Bitmap, Bitmap>());
     private static final Set<Object> processedDrawables = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
     private static final Map<View, float[]> cachedRestOffsets = Collections.synchronizedMap(new WeakHashMap<View, float[]>());
 
@@ -3345,7 +3355,6 @@ public class IconsBlurHook {
         synchronized (cleanedBitmapsDark) { cleanedBitmapsDark.clear(); }
         sCleanedBitmapLru.evictAll();
         sAlreadyCleanedBitmaps.clear();
-        synchronized (cleanedBitmapsLight) { cleanedBitmapsLight.clear(); }
         synchronized (rawBitmaps) { rawBitmaps.clear(); }
         synchronized (processedDrawables) { processedDrawables.clear(); }
         synchronized (cleanedDrawableUiMode) { cleanedDrawableUiMode.clear(); }
@@ -3468,10 +3477,14 @@ public class IconsBlurHook {
                 int a2 = (icon.getPixel(w / 6, h / 2) >>> 24);
                 if (a1 == 0 && a2 == 0) {
                     if (sThemeTransitionGen == startGen && !icon.isRecycled()) {
-                        synchronized (cleanedBitmapsDark) {
-                            cleanedBitmapsDark.put(icon, new java.lang.ref.WeakReference<>(icon));
+                        synchronized (sThemeTransitionLock) {
+                            if (sThemeTransitionGen == startGen && !icon.isRecycled()) {
+                                synchronized (cleanedBitmapsDark) {
+                                    cleanedBitmapsDark.put(icon, new java.lang.ref.WeakReference<>(icon));
+                                }
+                                sAlreadyCleanedBitmaps.add(icon);
+                            }
                         }
-                        sAlreadyCleanedBitmaps.add(icon);
                     }
                     return icon;
                 }
@@ -3569,23 +3582,27 @@ public class IconsBlurHook {
                 }
                 swBitmap.setPixels(pixels, 0, w, 0, 0, w, h);
 
-                if (sThemeTransitionGen == expectedGen && !icon.isRecycled() && !swBitmap.isRecycled()) {
-                    synchronized (cleanedBitmapsDark) {
-                        cleanedBitmapsDark.put(icon, new java.lang.ref.WeakReference<>(swBitmap));
-                        cleanedBitmapsDark.put(swBitmap, new java.lang.ref.WeakReference<>(swBitmap));
+                synchronized (sThemeTransitionLock) {
+                    if (sThemeTransitionGen == expectedGen && !icon.isRecycled() && !swBitmap.isRecycled()) {
+                        synchronized (cleanedBitmapsDark) {
+                            cleanedBitmapsDark.put(icon, new java.lang.ref.WeakReference<>(swBitmap));
+                            cleanedBitmapsDark.put(swBitmap, new java.lang.ref.WeakReference<>(swBitmap));
+                        }
+                        sAlreadyCleanedBitmaps.add(swBitmap);
+                        sCleanedBitmapLru.put(icon, swBitmap);
                     }
-                    sAlreadyCleanedBitmaps.add(swBitmap);
-                    sCleanedBitmapLru.put(icon, swBitmap);
                 }
                 return swBitmap;
             }
         } catch (Throwable ignored) {}
 
-        if (sThemeTransitionGen == expectedGen && !icon.isRecycled()) {
-            synchronized (cleanedBitmapsDark) {
-                cleanedBitmapsDark.put(icon, new java.lang.ref.WeakReference<>(icon));
+        synchronized (sThemeTransitionLock) {
+            if (sThemeTransitionGen == expectedGen && !icon.isRecycled()) {
+                synchronized (cleanedBitmapsDark) {
+                    cleanedBitmapsDark.put(icon, new java.lang.ref.WeakReference<>(icon));
+                }
+                sAlreadyCleanedBitmaps.add(icon);
             }
-            sAlreadyCleanedBitmaps.add(icon);
         }
         return icon;
     }

@@ -84,7 +84,10 @@ public final class PrefsProvider extends ContentProvider {
                 for (Map.Entry<String, ?> e : all.entrySet()) {
                     String k = e.getKey();
                     Object v = e.getValue();
-                    if (k == null || v == null || k.startsWith("_internal_")) continue;
+                    if (k == null || v == null) continue;
+                    if (k.startsWith("_internal_")
+                            && !BlurPrefs.KEY_GLASS_BLUR_SCALE_V2.equals(k)
+                            && !BlurPrefs.KEY_GLASS_BLUR_SCALE_V3.equals(k)) continue;
                     if (v instanceof Boolean) {
                         out.putBoolean(k, (Boolean) v);
                     } else if (v instanceof Integer) {

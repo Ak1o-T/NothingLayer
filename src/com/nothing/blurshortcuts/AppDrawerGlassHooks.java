@@ -2980,6 +2980,11 @@ public final class AppDrawerGlassHooks {
     }
 
     private static void refreshLive() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            sMainHandler.removeCallbacks(sRefreshLiveRunnable);
+            sMainHandler.post(sRefreshLiveRunnable);
+            return;
+        }
         sDrawerVisualGen++;
         sSearchBlurNodeDirty = true;
         sLastAllAppsActiveUptime = 0L;

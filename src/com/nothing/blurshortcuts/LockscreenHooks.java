@@ -174,6 +174,36 @@ public final class LockscreenHooks {
     // =========================================================================
     private static volatile boolean sUnlockSoundPlayed = false;
     private static volatile int sUnlockHideSeq = 0;
+    private static volatile int sCachedNavMode = -1;
+    private static volatile boolean sNavModeObserverRegistered = false;
+
+    private static int getNavigationModeCached(Context ctx) {
+        if (sNavModeObserverRegistered && sCachedNavMode >= 0) {
+            return sCachedNavMode;
+        }
+        if (ctx == null) return 0;
+        synchronized (LockscreenHooks.class) {
+            if (!sNavModeObserverRegistered) {
+                try {
+                    final android.content.ContentResolver cr = ctx.getContentResolver();
+                    sCachedNavMode = Settings.Secure.getInt(cr, "navigation_mode", 0);
+                    cr.registerContentObserver(
+                            Settings.Secure.getUriFor("navigation_mode"),
+                            false,
+                            new android.database.ContentObserver(new Handler(Looper.getMainLooper())) {
+                                @Override
+                                public void onChange(boolean selfChange) {
+                                    try {
+                                        sCachedNavMode = Settings.Secure.getInt(cr, "navigation_mode", 0);
+                                    } catch (Throwable ignored) {}
+                                }
+                            });
+                    sNavModeObserverRegistered = true;
+                } catch (Throwable ignored) {}
+            }
+        }
+        return (sCachedNavMode >= 0) ? sCachedNavMode : 0;
+    }
 
     public static synchronized void initSystemUI(final ClassLoader cl, final Context appCtx) {
         if (sSystemUiInstalled || cl == null) return;
@@ -255,7 +285,7 @@ public final class LockscreenHooks {
                     } else if (sPrefHideNavHandle && key.equals(indicationKey)) {
                         try {
                             Context c = (appCtx != null) ? appCtx : XposedInit.sAppContext;
-                            if (c != null && Settings.Secure.getInt(c.getContentResolver(), "navigation_mode", 0) == 2) {
+                            if (c != null && getNavigationModeCached(c) == 2) {
                                 param.args[1] = compose.offset(modifier, 0f, 16f / 3f);
                             }
                         } catch (Throwable ignored) {}

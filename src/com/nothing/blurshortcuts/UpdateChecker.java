@@ -300,6 +300,10 @@ public final class UpdateChecker {
 
                     long total = conn.getContentLengthLong();
                     if (total <= 0L) total = info.apkSize;
+                    if (total > MAX_UPDATE_APK_BYTES) {
+                        cb.onError("Downloaded APK exceeds maximum allowed size");
+                        return;
+                    }
 
                     InputStream in = conn.getInputStream();
                     FileOutputStream fos = new FileOutputStream(outFile);
@@ -309,8 +313,11 @@ public final class UpdateChecker {
                         int lastPct = -1;
                         int read;
                         while ((read = in.read(buf)) != -1) {
-                            fos.write(buf, 0, read);
                             downloaded += read;
+                            if (downloaded > MAX_UPDATE_APK_BYTES) {
+                                throw new java.io.IOException("Downloaded APK exceeds maximum allowed size");
+                            }
+                            fos.write(buf, 0, read);
                             int pct = (total > 0L)
                                     ? (int) Math.min(100L, (downloaded * 100L) / total)
                                     : -1;
@@ -484,20 +491,36 @@ public final class UpdateChecker {
                     + "rc=$?; rm -f /data/local/tmp/nbs_update.apk; exit $rc";
             ProcessBuilder pb = new ProcessBuilder("su", "-c", cmd);
             pb.redirectErrorStream(true);
-            Process p = pb.start();
-            StringBuilder out = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = br.readLine()) != null) out.append(line).append('\n');
-            }
+            final Process p = pb.start();
+            final StringBuilder out = new StringBuilder();
+            Thread reader = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            synchronized (out) {
+                                if (out.length() < 8192) out.append(line).append('\n');
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }, "NothingBlurRootInstallReader");
+            reader.setDaemon(true);
+            reader.start();
             boolean finished = p.waitFor(60, TimeUnit.SECONDS);
             if (!finished) {
                 p.destroyForcibly();
+                try { reader.join(500); } catch (InterruptedException ignored) {}
                 return "Root installer timed out";
             }
+            try { reader.join(2000); } catch (InterruptedException ignored) {}
             int rc = p.exitValue();
             if (rc == 0) return null;
-            String msg = out.toString().trim();
+            String msg;
+            synchronized (out) {
+                msg = out.toString().trim();
+            }
             return msg.isEmpty() ? ("exit " + rc) : msg;
         } catch (Throwable t) {
             return t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();

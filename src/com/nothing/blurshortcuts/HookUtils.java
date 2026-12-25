@@ -17,9 +17,10 @@ public final class HookUtils {
 
     private static final float EXPO_NORM = 1f - (float) Math.pow(2.0, -10.0);
     private static final int MAX_CACHE_ENTRIES = 512;
-    private static final ConcurrentHashMap<String, Field> sFieldCache = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, Method> sMethodCache = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, Method> sPrefixedMethodCache = new ConcurrentHashMap<>();
+    private static final Object NOT_FOUND = new Object();
+    private static final ConcurrentHashMap<String, Object> sFieldCache = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Object> sMethodCache = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Object> sPrefixedMethodCache = new ConcurrentHashMap<>();
 
     public static final Interpolator EASE_OUT_EXPO = new Interpolator() {
         @Override
@@ -69,8 +70,8 @@ public final class HookUtils {
     public static Field findFieldSafe(Class<?> cls, String name) {
         if (cls == null || name == null) return null;
         String key = cls.getName() + "#" + System.identityHashCode(cls) + ":" + name;
-        Field cached = sFieldCache.get(key);
-        if (cached != null) return cached;
+        Object cached = sFieldCache.get(key);
+        if (cached != null) return (cached == NOT_FOUND) ? null : (Field) cached;
         Class<?> cur = cls;
         while (cur != null && cur != Object.class) {
             try {
@@ -83,6 +84,8 @@ public final class HookUtils {
                 cur = cur.getSuperclass();
             }
         }
+        if (sFieldCache.size() >= MAX_CACHE_ENTRIES) sFieldCache.clear();
+        sFieldCache.put(key, NOT_FOUND);
         return null;
     }
 
@@ -102,8 +105,8 @@ public final class HookUtils {
     public static Method findMethodSafe(Class<?> cls, String name, Class<?>... params) {
         if (cls == null || name == null) return null;
         String key = buildMethodKey(cls, name, params);
-        Method cached = sMethodCache.get(key);
-        if (cached != null) return cached;
+        Object cached = sMethodCache.get(key);
+        if (cached != null) return (cached == NOT_FOUND) ? null : (Method) cached;
         Class<?> cur = cls;
         while (cur != null && cur != Object.class) {
             try {
@@ -123,6 +126,8 @@ public final class HookUtils {
             sMethodCache.put(key, m);
             return m;
         } catch (Throwable ignored) {
+            if (sMethodCache.size() >= MAX_CACHE_ENTRIES) sMethodCache.clear();
+            sMethodCache.put(key, NOT_FOUND);
             return null;
         }
     }
@@ -130,8 +135,8 @@ public final class HookUtils {
     public static Method findPrefixedMethod(Class<?> cls, String prefix, String preferredName, Class<?>... params) {
         if (cls == null || prefix == null) return null;
         String key = buildMethodKey(cls, prefix + "|" + (preferredName != null ? preferredName : ""), params);
-        Method cached = sPrefixedMethodCache.get(key);
-        if (cached != null) return cached;
+        Object cached = sPrefixedMethodCache.get(key);
+        if (cached != null) return (cached == NOT_FOUND) ? null : (Method) cached;
         Method fallback = null;
         for (Method m : cls.getMethods()) {
             String n = m.getName();
@@ -145,10 +150,12 @@ public final class HookUtils {
             }
             if (fallback == null) fallback = m;
         }
+        if (sPrefixedMethodCache.size() >= MAX_CACHE_ENTRIES) sPrefixedMethodCache.clear();
         if (fallback != null) {
             fallback.setAccessible(true);
-            if (sPrefixedMethodCache.size() >= MAX_CACHE_ENTRIES) sPrefixedMethodCache.clear();
             sPrefixedMethodCache.put(key, fallback);
+        } else {
+            sPrefixedMethodCache.put(key, NOT_FOUND);
         }
         return fallback;
     }

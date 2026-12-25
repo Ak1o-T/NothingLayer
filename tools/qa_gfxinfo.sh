@@ -30,6 +30,25 @@ is_recents_open() {
     ${ADB} shell dumpsys activity top | grep -qE "mCurrentStableState:Overview|mState:Overview"
 }
 
+is_launcher_home() {
+    ${ADB} shell dumpsys activity top | grep -qE "mCurrentStableState:Normal|mState:Normal"
+}
+
+wait_volume_hidden() {
+    local tries="${1:-6}"
+    local k
+    for k in $(seq 1 "${tries}"); do
+        if ! is_volume_visible; then
+            return 0
+        fi
+        if [ "${k}" -eq 1 ]; then
+            ${ADB} shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+        fi
+        sleep 1.0
+    done
+    ! is_volume_visible
+}
+
 parse_and_record() {
     local group="$1"
     local label="$2"
@@ -170,6 +189,12 @@ for i in 1 2; do
     for attempt in 1 2 3; do
         ${ADB} shell input keyevent KEYCODE_HOME
         sleep 1.2
+        if ! is_launcher_home; then
+            INVALID_COUNT=$((INVALID_COUNT + 1))
+            RETRY_COUNT=$((RETRY_COUNT + 1))
+            echo "[AppDrawer Open #${i} attempt ${attempt}] INVALID: launcher not in Normal before open"
+            continue
+        fi
         ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
         ${ADB} shell input swipe 630 2200 630 700 250
         sleep 1.8
@@ -179,7 +204,7 @@ for i in 1 2; do
             echo "[AppDrawer Open #${i} attempt ${attempt}] INVALID: state drawer_open=false"
             continue
         fi
-        echo "[AppDrawer Open #${i} attempt ${attempt}] state: drawer_open=true"
+        echo "[AppDrawer Open #${i} attempt ${attempt}] state: launcher_home=true drawer_open=true"
         open_rc=0
         parse_and_record "AppDrawerOpen" "AppDrawer Open #${i}" com.nothing.launcher 1.5 24 0 150 || open_rc=$?
         if [ "${open_rc}" -ne 2 ]; then
@@ -207,7 +232,13 @@ for i in 1 2; do
         ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
         ${ADB} shell input swipe 630 1800 630 500 220
         sleep 1.8
-        echo "[AppDrawer Scroll #${i} attempt ${attempt}] state: drawer_open=true"
+        if ! is_drawer_open; then
+            INVALID_COUNT=$((INVALID_COUNT + 1))
+            RETRY_COUNT=$((RETRY_COUNT + 1))
+            echo "[AppDrawer Scroll #${i} attempt ${attempt}] INVALID: state drawer_open=false after scroll"
+            continue
+        fi
+        echo "[AppDrawer Scroll #${i} attempt ${attempt}] state: drawer_open=true (before+after)"
         scroll_rc=0
         parse_and_record "AppDrawerScroll" "AppDrawer Scroll #${i}" com.nothing.launcher 1.5 24 0 100 || scroll_rc=$?
         if [ "${scroll_rc}" -ne 2 ]; then
@@ -227,6 +258,14 @@ done
 # 3. Volume panel (hard-gated VolumeDialog visible, min 30 frames)
 vol_rc=2
 for attempt in 1 2 3; do
+    if ! wait_volume_hidden 6; then
+        INVALID_COUNT=$((INVALID_COUNT + 1))
+        RETRY_COUNT=$((RETRY_COUNT + 1))
+        echo "[Volume attempt ${attempt}] INVALID: VolumeDialog did not hide before attempt"
+        continue
+    fi
+    ${ADB} shell input keyevent KEYCODE_HOME
+    sleep 0.6
     ${ADB} shell dumpsys gfxinfo com.android.systemui reset >/dev/null
     vol_shown=0
     for kp in 1 2; do
@@ -251,6 +290,10 @@ for attempt in 1 2 3; do
     sleep 2.2
     vol_rc=0
     parse_and_record "Volume" "Volume" com.android.systemui 2.0 24 0 30 || vol_rc=$?
+    if ! wait_volume_hidden 6; then
+        RETRY_COUNT=$((RETRY_COUNT + 1))
+        echo "[Volume attempt ${attempt}] WARN: VolumeDialog still present after hide timeout"
+    fi
     if [ "${vol_rc}" -ne 2 ]; then
         break
     fi
@@ -267,6 +310,12 @@ for i in 1 2 3; do
     for attempt in 1 2 3; do
         ${ADB} shell input keyevent KEYCODE_HOME
         sleep 1.2
+        if ! is_launcher_home; then
+            INVALID_COUNT=$((INVALID_COUNT + 1))
+            RETRY_COUNT=$((RETRY_COUNT + 1))
+            echo "[Recents #${i} attempt ${attempt}] INVALID: launcher not in Normal before open"
+            continue
+        fi
         ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
         ${ADB} shell input keyevent KEYCODE_APP_SWITCH
         sleep 1.8
@@ -276,9 +325,15 @@ for i in 1 2 3; do
             echo "[Recents #${i} attempt ${attempt}] INVALID: state recents_open=false"
             continue
         fi
-        echo "[Recents #${i} attempt ${attempt}] state: recents_open=true"
+        echo "[Recents #${i} attempt ${attempt}] state: launcher_home=true recents_open=true"
         ${ADB} shell input keyevent KEYCODE_HOME
         sleep 1.8
+        if ! is_launcher_home; then
+            INVALID_COUNT=$((INVALID_COUNT + 1))
+            RETRY_COUNT=$((RETRY_COUNT + 1))
+            echo "[Recents #${i} attempt ${attempt}] INVALID: launcher not in Normal after close"
+            continue
+        fi
         rec_rc=0
         parse_and_record "Recents" "Recents #${i}" com.nothing.launcher 2.0 24 0 100 || rec_rc=$?
         if [ "${rec_rc}" -ne 2 ]; then
@@ -310,8 +365,8 @@ else
     FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
 
-# 7. Logcat error check
-errs="$(${ADB} logcat -d -s NothingBlur:E NothingLayerDrawer:E NothingBlurIcons:E AndroidRuntime:E | grep -v "^--------- beginning of" || true)"
+# 7. Logcat error check (all module tags + AndroidRuntime)
+errs="$(${ADB} logcat -d -s NothingBlurBouncer:E NothingBlurDex:E NothingBlurIcons:E NothingBlurLauncherPerf:E NothingBlurLauncherUX:E NothingBlurLS:E NothingBlurLSAnim:E NothingBlurMotion:E NothingBlurNav:E NothingLayer:E NothingLayerDrawer:E NothingLayerGlass:E AndroidRuntime:E | grep -v "^--------- beginning of" || true)"
 if [ -z "${errs}" ]; then
     echo "[Logcat] PASS: 0 errors"
 else

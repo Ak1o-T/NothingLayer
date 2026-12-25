@@ -128,11 +128,9 @@ public final class LauncherPerfAndAnimHooks {
                         Display d = (Display) getDisplayNoVerify.invoke(c);
                         int dispId = (d != null) ? d.getDisplayId() : -1;
                         long key = (((long) dispId) << 32) | (c.getResources().getConfiguration().hashCode() & 0xFFFFFFFFL);
-                        synchronized (sCornerRadiusCache) {
-                            Float cached = sCornerRadiusCache.get(key);
-                            if (cached != null) {
-                                param.setResult(cached);
-                            }
+                        Float cached = sCornerRadiusCache.get(key);
+                        if (cached != null) {
+                            param.setResult(cached);
                         }
                     } catch (Throwable ignored) {}
                 }
@@ -146,10 +144,8 @@ public final class LauncherPerfAndAnimHooks {
                         Display d = (Display) getDisplayNoVerify.invoke(c);
                         int dispId = (d != null) ? d.getDisplayId() : -1;
                         long key = (((long) dispId) << 32) | (c.getResources().getConfiguration().hashCode() & 0xFFFFFFFFL);
-                        synchronized (sCornerRadiusCache) {
-                            if (sCornerRadiusCache.size() >= 16) sCornerRadiusCache.clear();
-                            sCornerRadiusCache.put(key, (Float) param.getResult());
-                        }
+                        if (sCornerRadiusCache.size() >= 16) sCornerRadiusCache.clear();
+                        sCornerRadiusCache.put(key, (Float) param.getResult());
                     } catch (Throwable ignored) {}
                 }
             });
