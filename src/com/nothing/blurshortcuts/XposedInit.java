@@ -3738,17 +3738,39 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         // 2. Style volume_dialog_background (the main volume capsule)
         if (sIdVolumeBg != 0) {
-            View bgView = root.findViewById(sIdVolumeBg);
+            final View bgView = root.findViewById(sIdVolumeBg);
             if (bgView != null) {
                 setupVolumeCapsuleBlur(bgView, tintColor, strokeWidth, strokeColor);
+                final WeakReference<View> volRootRef = new WeakReference<>(root);
+                SurfaceLumaSampler.attachOrUpdate(bgView, tintColor, new SurfaceLumaSampler.Callback() {
+                    @Override
+                    public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
+                        View r = volRootRef.get();
+                        if (r != null && r.isAttachedToWindow()) {
+                            SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, false, true, true);
+                        }
+                    }
+                });
             }
         }
 
         // 3. Style ringer_buttons_background (the ringer drawer capsule)
         if (sIdRingerBg != 0) {
-            View ringerBg = root.findViewById(sIdRingerBg);
+            final View ringerBg = root.findViewById(sIdRingerBg);
             if (ringerBg != null) {
                 setupVolumeCapsuleBlur(ringerBg, tintColor, strokeWidth, strokeColor);
+                final ViewParent ringerParent = ringerBg.getParent();
+                final View ringerScope = (ringerParent instanceof View) ? (View) ringerParent : ringerBg;
+                final WeakReference<View> ringerRef = new WeakReference<>(ringerScope);
+                SurfaceLumaSampler.attachOrUpdate(ringerBg, tintColor, new SurfaceLumaSampler.Callback() {
+                    @Override
+                    public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
+                        View scope = ringerRef.get();
+                        if (scope != null && scope.isAttachedToWindow()) {
+                            SurfaceLumaSampler.applyToSubtree(scope, fgColor, secondaryColor, false, true, true);
+                        }
+                    }
+                });
             }
         }
 
@@ -4247,6 +4269,18 @@ public class XposedInit implements IXposedHookLoadPackage {
                 GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sHunOpacity),
                 isDark, GlassStyleConfig.sHunOpacity, GlassStyleConfig.HUN_LIGHT_TINT_ALPHA_BOOST);
         int baseTintAlpha = Color.alpha(frostedColor);
+        if (row != null && combinedAlpha > 0.1f) {
+            final WeakReference<View> hunRowRef = new WeakReference<>(row);
+            SurfaceLumaSampler.attachOrUpdate(bgView, frostedColor, new SurfaceLumaSampler.Callback() {
+                @Override
+                public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
+                    View r = hunRowRef.get();
+                    if (r != null && r.isAttachedToWindow() && isRowHun(r)) {
+                        SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, true, false, true);
+                    }
+                }
+            });
+        }
         int animTintAlpha = Math.round(baseTintAlpha * combinedAlpha);
         if (animTintAlpha > 0) {
             glassTintPaint.setColor((frostedColor & 0x00FFFFFF) | (animTintAlpha << 24));
@@ -5377,6 +5411,11 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static void cleanupBlur(View bgView) {
         if (bgView == null) return;
+        SurfaceLumaSampler.detach(bgView);
+        Object rowTag = bgView.getTag(TAG_KEY_ROW);
+        if (rowTag instanceof View) {
+            SurfaceLumaSampler.restoreOriginalColors((View) rowTag);
+        }
         bgView.setTag(TAG_KEY_HUN_PREDRAW, null);
         bgView.setTag(TAG_KEY_LS_PREDRAW, null);
         bgView.setTag(TAG_KEY_LAST_BLUR_RADIUS, null);
@@ -5948,6 +5987,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                                     if (!(v.getBackground() instanceof RecentsFrostedDrawable)) {
                                         v.setBackgroundTintList(null);
                                         attachRecentsFrosted(v, true, 0f, RecentsFrostedDrawable.KIND_CLEAR_ALL);
+                                    } else if (!Boolean.TRUE.equals(v.getTag(TAG_KEY_RECENTS_PREDRAW))) {
+                                        ensureRecentsPreDraw(v);
                                     }
                                 }
                             }
@@ -6580,8 +6621,13 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
                 Drawable bg = view.getBackground();
                 if (bg instanceof RecentsFrostedDrawable) {
-                    ((RecentsFrostedDrawable) bg).prewarmWindowBlur(view);
+                    RecentsFrostedDrawable rfd = (RecentsFrostedDrawable) bg;
+                    rfd.prewarmWindowBlur(view);
+                    if (rfd.isClearAllKind()) {
+                        rfd.syncWindowBlurAlpha(view.getAlpha());
+                    }
                 }
+                view.invalidate();
             }
             @Override
             public void onViewDetachedFromWindow(View view) {
@@ -6592,8 +6638,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                 if (initialVto.isAlive()) {
                     initialVto.removeOnPreDrawListener(listener);
                 }
-                view.setTag(TAG_KEY_RECENTS_PREDRAW, null);
-                view.removeOnAttachStateChangeListener(this);
                 Drawable bg = view.getBackground();
                 if (bg instanceof RecentsFrostedDrawable) {
                     ((RecentsFrostedDrawable) bg).hideWindowBlur();
@@ -6806,6 +6850,289 @@ public class XposedInit implements IXposedHookLoadPackage {
         private static boolean sChipBgRectChecked = false;
         private static Field sThumbShaderField = null;
         private static boolean sThumbShaderChecked = false;
+        private static Field sBitmapShaderBitmapField = null;
+        private static boolean sBitmapShaderBitmapChecked = false;
+        private static final java.util.WeakHashMap<Object, float[]> sSnapshotLumaCache = new java.util.WeakHashMap<>();
+        private static final java.util.Set<Object> sSnapshotLumaPending =
+                java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Object, Boolean>());
+        private static java.util.concurrent.ExecutorService sLumaExecutor = null;
+        private static volatile float sCachedWallpaperLuma = -1f;
+        private static volatile long sCachedWallpaperLumaTs = 0L;
+
+        private Object mLastLumaKey = null;
+        private int mLastLumaTintColor = Integer.MIN_VALUE;
+        private String mLastLumaTintMode = null;
+        private Boolean mLastAdaptiveDarkBg = null;
+
+        private static synchronized java.util.concurrent.ExecutorService getLumaExecutor() {
+            if (sLumaExecutor == null) {
+                sLumaExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r, "NothingLayer-Luma");
+                        t.setDaemon(true);
+                        return t;
+                    }
+                });
+            }
+            return sLumaExecutor;
+        }
+
+        private static android.graphics.Bitmap extractSnapshotBitmap(View snapshot) {
+            if (snapshot == null) return null;
+            if (!hasThumbnailShader(snapshot) || sThumbShaderField == null) return null;
+            try {
+                Object shader = sThumbShaderField.get(snapshot);
+                if (!(shader instanceof android.graphics.BitmapShader)) return null;
+                if (!sBitmapShaderBitmapChecked) {
+                    sBitmapShaderBitmapChecked = true;
+                    Class<?> c = shader.getClass();
+                    while (c != null && c != Object.class) {
+                        for (String fn : new String[]{"mBitmap", "bitmap"}) {
+                            try {
+                                Field f = c.getDeclaredField(fn);
+                                f.setAccessible(true);
+                                sBitmapShaderBitmapField = f;
+                                break;
+                            } catch (NoSuchFieldException ignored) {}
+                        }
+                        if (sBitmapShaderBitmapField != null) break;
+                        c = c.getSuperclass();
+                    }
+                }
+                if (sBitmapShaderBitmapField != null) {
+                    Object b = sBitmapShaderBitmapField.get(shader);
+                    if (b instanceof android.graphics.Bitmap && !((android.graphics.Bitmap) b).isRecycled()) {
+                        return (android.graphics.Bitmap) b;
+                    }
+                }
+            } catch (Throwable ignored) {}
+            return null;
+        }
+
+        private static float[] sampleBitmapBandLuminances(android.graphics.Bitmap bmp) {
+            int bw = bmp.getWidth();
+            int bh = bmp.getHeight();
+            if (bw <= 0 || bh <= 0) return new float[]{0.5f, 0.5f};
+            // Index 0: top pill region (x: 12..60%, y: 3..11%)
+            // Index 1: dropdown menu region (x: 10..64%, y: 14..41%)
+            float pillSum = 0f;
+            int pillCount = 0;
+            for (int yi = 0; yi < 3; yi++) {
+                int y = Math.min(bh - 1, Math.max(0, Math.round(bh * (0.03f + yi * 0.04f))));
+                for (int xi = 0; xi < 4; xi++) {
+                    int x = Math.min(bw - 1, Math.max(0, Math.round(bw * (0.12f + xi * 0.16f))));
+                    int px = bmp.getPixel(x, y);
+                    pillSum += (0.2126f * Color.red(px) + 0.7152f * Color.green(px) + 0.0722f * Color.blue(px)) / 255.0f;
+                    pillCount++;
+                }
+            }
+            float menuSum = 0f;
+            int menuCount = 0;
+            for (int yi = 0; yi < 4; yi++) {
+                int y = Math.min(bh - 1, Math.max(0, Math.round(bh * (0.14f + yi * 0.09f))));
+                for (int xi = 0; xi < 4; xi++) {
+                    int x = Math.min(bw - 1, Math.max(0, Math.round(bw * (0.10f + xi * 0.18f))));
+                    int px = bmp.getPixel(x, y);
+                    menuSum += (0.2126f * Color.red(px) + 0.7152f * Color.green(px) + 0.0722f * Color.blue(px)) / 255.0f;
+                    menuCount++;
+                }
+            }
+            return new float[]{
+                    pillCount > 0 ? (pillSum / pillCount) : 0.5f,
+                    menuCount > 0 ? (menuSum / menuCount) : 0.5f
+            };
+        }
+
+        private static float getWallpaperLuminance(Context ctx) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (sCachedWallpaperLuma >= 0f && (now - sCachedWallpaperLumaTs) < 5000L) {
+                return sCachedWallpaperLuma;
+            }
+            float luma = 0.35f;
+            try {
+                if (ctx != null && Build.VERSION.SDK_INT >= 27) {
+                    android.app.WallpaperManager wm = android.app.WallpaperManager.getInstance(ctx);
+                    if (wm != null) {
+                        android.app.WallpaperColors wc = wm.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM);
+                        if (wc != null) {
+                            if (Build.VERSION.SDK_INT >= 31) {
+                                int hints = wc.getColorHints();
+                                luma = ((hints & android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0) ? 0.82f : 0.18f;
+                            } else {
+                                Color primary = wc.getPrimaryColor();
+                                if (primary != null) {
+                                    luma = 0.2126f * primary.red() + 0.7152f * primary.green() + 0.0722f * primary.blue();
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+            sCachedWallpaperLuma = luma;
+            sCachedWallpaperLumaTs = now;
+            return luma;
+        }
+
+        private void updateAdaptiveForeground(final View host, final View snapshotView, final int frostedColor, final boolean isDarkTheme) {
+            if (host == null) return;
+            final Context ctx = host.getContext();
+            if (ctx == null) return;
+
+            if (mKind == KIND_CLEAR_ALL) {
+                float rawLuma = getWallpaperLuminance(ctx);
+                applyAdaptiveColorIfNeeded(host, ctx, rawLuma, frostedColor);
+                return;
+            }
+
+            if (snapshotView == null) {
+                float rawLuma = isDarkTheme ? 0.15f : 0.85f;
+                applyAdaptiveColorIfNeeded(host, ctx, rawLuma, frostedColor);
+                return;
+            }
+
+            final android.graphics.Bitmap bmp = extractSnapshotBitmap(snapshotView);
+            if (bmp == null) return;
+
+            float[] cached;
+            synchronized (sSnapshotLumaCache) {
+                cached = sSnapshotLumaCache.get(bmp);
+            }
+            if (cached != null) {
+                float rawLuma = (mKind == KIND_MENU) ? cached[1] : cached[0];
+                if (mLastLumaKey != bmp || mLastLumaTintColor != frostedColor
+                        || !GlassStyleConfig.sTintMode.equals(mLastLumaTintMode)) {
+                    mLastLumaKey = bmp;
+                    mLastLumaTintColor = frostedColor;
+                    mLastLumaTintMode = GlassStyleConfig.sTintMode;
+                    applyAdaptiveColorIfNeeded(host, ctx, rawLuma, frostedColor);
+                }
+                return;
+            }
+
+            if (Build.VERSION.SDK_INT < 26 || bmp.getConfig() != android.graphics.Bitmap.Config.HARDWARE) {
+                try {
+                    float[] lumas = sampleBitmapBandLuminances(bmp);
+                    synchronized (sSnapshotLumaCache) {
+                        sSnapshotLumaCache.put(bmp, lumas);
+                    }
+                    mLastLumaKey = bmp;
+                    mLastLumaTintColor = frostedColor;
+                    mLastLumaTintMode = GlassStyleConfig.sTintMode;
+                    applyAdaptiveColorIfNeeded(host, ctx, (mKind == KIND_MENU) ? lumas[1] : lumas[0], frostedColor);
+                } catch (Throwable ignored) {}
+                return;
+            }
+
+            // Hardware bitmap: sample once off the UI thread and cache by Bitmap identity
+            synchronized (sSnapshotLumaPending) {
+                if (!sSnapshotLumaPending.add(bmp)) return;
+            }
+            final WeakReference<View> hostRef = new WeakReference<>(host);
+            getLumaExecutor().execute(new Runnable() {
+                @Override
+                public void run() {
+                    android.graphics.Bitmap sw = null;
+                    try {
+                        if (bmp.isRecycled()) return;
+                        sw = bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                        if (sw == null) return;
+                        final float[] lumas = sampleBitmapBandLuminances(sw);
+                        synchronized (sSnapshotLumaCache) {
+                            sSnapshotLumaCache.put(bmp, lumas);
+                        }
+                        final View h = hostRef.get();
+                        if (h != null && h.isAttachedToWindow()) {
+                            h.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    Context c = h.getContext();
+                                    if (c != null) {
+                                        mLastLumaKey = bmp;
+                                        mLastLumaTintColor = frostedColor;
+                                        mLastLumaTintMode = GlassStyleConfig.sTintMode;
+                                        applyAdaptiveColorIfNeeded(h, c, (mKind == KIND_MENU) ? lumas[1] : lumas[0], frostedColor);
+                                    }
+                                }
+                            });
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (sw != null && !sw.isRecycled()) {
+                            try { sw.recycle(); } catch (Throwable ignored) {}
+                        }
+                        synchronized (sSnapshotLumaPending) {
+                            sSnapshotLumaPending.remove(bmp);
+                        }
+                    }
+                }
+            });
+        }
+
+        private void applyAdaptiveColorIfNeeded(View host, Context ctx, float rawLuma, int frostedColor) {
+            float effLuma = GlassStyleConfig.blendLuminanceWithTint(rawLuma, frostedColor);
+            boolean isDarkBg;
+            if (mLastAdaptiveDarkBg != null) {
+                // Hysteresis to prevent flicker on mid-gray surfaces
+                isDarkBg = mLastAdaptiveDarkBg ? (effLuma < 0.52f) : (effLuma < 0.45f);
+            } else {
+                isDarkBg = (effLuma < 0.48f);
+            }
+            int fgColor = GlassStyleConfig.getAdaptiveForegroundColor(ctx, isDarkBg);
+            mLastAdaptiveDarkBg = isDarkBg;
+            applyAdaptiveForegroundToView(host, mKind, fgColor);
+        }
+
+        private static void applyAdaptiveForegroundToView(View host, int kind, int fgColor) {
+            if (host == null) return;
+            try {
+                if (kind == KIND_CLEAR_ALL) {
+                    if (host instanceof android.widget.TextView) {
+                        android.widget.TextView tv = (android.widget.TextView) host;
+                        if (tv.getCurrentTextColor() != fgColor) {
+                            tv.setTextColor(fgColor);
+                        }
+                    }
+                    return;
+                }
+                if (kind == KIND_PILL && host instanceof ViewGroup) {
+                    Context ctx = host.getContext();
+                    int arrowId = (ctx != null) ? ctx.getResources().getIdentifier("icon_arrow", "id", ctx.getPackageName()) : 0;
+                    tintRecentsSubtree((ViewGroup) host, fgColor, arrowId, true);
+                    return;
+                }
+                if (kind == KIND_MENU && host instanceof ViewGroup) {
+                    tintRecentsSubtree((ViewGroup) host, fgColor, 0, false);
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        private static void tintRecentsSubtree(ViewGroup vg, int fgColor, int onlyImageViewId, boolean skipAppIcon) {
+            int n = vg.getChildCount();
+            for (int i = 0; i < n; i++) {
+                View child = vg.getChildAt(i);
+                if (child == null) continue;
+                if (child instanceof android.widget.TextView) {
+                    android.widget.TextView tv = (android.widget.TextView) child;
+                    if (tv.getCurrentTextColor() != fgColor) {
+                        tv.setTextColor(fgColor);
+                    }
+                    Drawable[] cds = tv.getCompoundDrawablesRelative();
+                    for (Drawable d : cds) {
+                        if (d != null) {
+                            try { d.mutate().setTint(fgColor); } catch (Throwable ignored) {}
+                        }
+                    }
+                } else if (child instanceof android.widget.ImageView) {
+                    if (!skipAppIcon || (onlyImageViewId != 0 && child.getId() == onlyImageViewId)) {
+                        android.widget.ImageView iv = (android.widget.ImageView) child;
+                        iv.setImageTintList(android.content.res.ColorStateList.valueOf(fgColor));
+                    }
+                } else if (child instanceof ViewGroup) {
+                    tintRecentsSubtree((ViewGroup) child, fgColor, onlyImageViewId, skipAppIcon);
+                }
+            }
+        }
 
         private static boolean hasThumbnailShader(View snapshot) {
             if (snapshot == null) return false;
@@ -7068,6 +7395,18 @@ public class XposedInit implements IXposedHookLoadPackage {
                 return;
             }
 
+            if (mKind == KIND_CLEAR_ALL && mEffAlpha <= 0.01f && host.isShown() && host.getAlpha() > 0.01f) {
+                float computed = host.getAlpha();
+                ViewParent p = host.getParent();
+                while (p instanceof View && computed > 0.01f) {
+                    computed *= ((View) p).getAlpha();
+                    p = p.getParent();
+                }
+                if (computed > 0.01f) {
+                    mEffAlpha = computed;
+                }
+            }
+
             int alpha255 = getAlpha();
             float combinedAlpha = (alpha255 / 255f) * Math.max(0f, Math.min(1f, mEffAlpha));
             int effAlpha255 = Math.max(0, Math.min(255, Math.round(combinedAlpha * 255f)));
@@ -7137,6 +7476,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                             // 2. Authentic Nothing OS Lucent frosted tint
                             int frostedColor = GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sRecentsOpacity);
+                            updateAdaptiveForeground(host, snapshotView, frostedColor, isDark);
                             int tintA = Math.round(Color.alpha(frostedColor) * combinedAlpha);
                             if (tintA > 0) {
                                 mTintPaint.setColor((frostedColor & 0x00FFFFFF) | (tintA << 24));
@@ -7327,6 +7667,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             int targetAlpha = isDark ? 0x7A : 0x64;
             int compensated = (baseClear & 0x00FFFFFF) | (Math.max(Color.alpha(baseClear), targetAlpha) << 24);
             int frostedColor = GlassStyleConfig.adjustTintColor(ctx, compensated, isDark, GlassStyleConfig.sRecentsOpacity);
+            updateAdaptiveForeground(host, null, frostedColor, isDark);
             int tintA = Math.round(Color.alpha(frostedColor) * drawAlphaF);
             if (tintA > 0) {
                 mTintPaint.setColor((frostedColor & 0x00FFFFFF) | (tintA << 24));

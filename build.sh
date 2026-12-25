@@ -45,6 +45,9 @@ mkdir -p bin/xposed_lib
 if [ -d "bin/classes/de" ]; then
     mv bin/classes/de bin/xposed_lib/de
 fi
+if [ -d "bin/classes/android" ]; then
+    mv bin/classes/android bin/xposed_lib/android
+fi
 R8_INPUTS=($(find bin/classes/com -name "*.class"))
 if [ -f "libs/dexkit.jar" ]; then
     R8_INPUTS+=("libs/dexkit.jar" "libs/flatbuffers-java.jar" "libs/kotlin-stdlib.jar")

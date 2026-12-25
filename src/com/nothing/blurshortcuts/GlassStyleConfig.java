@@ -210,6 +210,36 @@ public final class GlassStyleConfig {
     }
 
     /**
+     * Blends sampled raw background luminance (0..1) with our translucent frosted tint ARGB
+     * to estimate the true perceived luminance directly behind foreground text/icons.
+     */
+    public static float blendLuminanceWithTint(float bgLuma, int tintArgb) {
+        float clamped = Math.max(0f, Math.min(1f, bgLuma));
+        float a = Color.alpha(tintArgb) / 255.0f;
+        if (a <= 0.001f) return clamped;
+        float tintLuma = (0.2126f * Color.red(tintArgb)
+                + 0.7152f * Color.green(tintArgb)
+                + 0.0722f * Color.blue(tintArgb)) / 255.0f;
+        return clamped * (1.0f - a) + tintLuma * a;
+    }
+
+    /**
+     * Computes adaptive neutral foreground color (text & monochrome icons) for frosted glass surfaces:
+     * - Dark effective background: crisp white.
+     * - Light effective background: crisp dark charcoal.
+     */
+    public static int getAdaptiveForegroundColor(Context ctx, boolean isDarkBg) {
+        return isDarkBg ? 0xF2FFFFFF : 0xE6141416;
+    }
+
+    /** Secondary/subtitle adaptive foreground color (e.g. timestamp, app name, secondary icons). */
+    public static int getAdaptiveSecondaryColor(Context ctx, boolean isDarkBg) {
+        int primary = getAdaptiveForegroundColor(ctx, isDarkBg);
+        int alpha = isDarkBg ? 0xB8 : 0xA8;
+        return (alpha << 24) | (primary & 0x00FFFFFF);
+    }
+
+    /**
      * Returns a translucent Material You accent wash color to overlay onto native
      * FrostedBackdropDrawable surfaces (widgets, icons, lockscreen) when Material You
      * tint mode is active, or 0 when Neutral Nothing mode is selected.

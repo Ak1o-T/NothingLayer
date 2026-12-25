@@ -865,6 +865,9 @@ public final class SystemGlassHooks {
         }
 
         void onDetached(View host) {
+            if (mKind == KIND_TOAST && host != null) {
+                SurfaceLumaSampler.detach(host);
+            }
             hideBlur(true);
             mBlurDrawable = null;
             mLastBlurR = -1;
@@ -1023,6 +1026,18 @@ public final class SystemGlassHooks {
             int opPct = (mKind == KIND_POWER_MENU) ? GlassStyleConfig.sPowerOpacity
                     : ((mKind == KIND_OVERLAY) ? GlassStyleConfig.sOverlayOpacity : GlassStyleConfig.sToastOpacity);
             int tinted = GlassStyleConfig.adjustTintColor(ctx, baseColor, isDark, opPct);
+            if (mKind == KIND_TOAST) {
+                final WeakReference<View> toastRef = new WeakReference<>(host);
+                SurfaceLumaSampler.attachOrUpdate(host, tinted, new SurfaceLumaSampler.Callback() {
+                    @Override
+                    public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
+                        View h = toastRef.get();
+                        if (h != null && h.isAttachedToWindow()) {
+                            SurfaceLumaSampler.applyToSubtree(h, fgColor, secondaryColor, false, false, false);
+                        }
+                    }
+                });
+            }
             int finalA = Math.round(Color.alpha(tinted) * (alpha255 / 255f));
             if (finalA > 0) {
                 mTintPaint.setColor((tinted & 0x00FFFFFF) | (finalA << 24));
