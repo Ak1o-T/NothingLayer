@@ -2776,29 +2776,118 @@ public final class AppDrawerGlassHooks {
         XposedBridge.hookAllMethods(smartFullSheetCls, "handleClose", closeSheetHook);
         XposedBridge.hookAllMethods(smartFullSheetCls, "onCloseComplete", closeSheetHook);
         XposedBridge.hookAllMethods(smartFullSheetCls, "onDetachedFromWindow", closeSheetHook);
+
+        // Keep maskView suppressed during scroll/open animations on SmartFullSheet
+        Class<?> drawCls = smartFullSheetCls;
+        while (drawCls != null && !drawCls.getName().startsWith("android.")) {
+            try {
+                Method dd = drawCls.getDeclaredMethod("dispatchDraw", Canvas.class);
+                XposedBridge.hookMethod(dd, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!sPrefEnabled || !smartFullSheetCls.isInstance(param.thisObject)) return;
+                        if (sSmartSheetMaskViewField != null) {
+                            try {
+                                Object mvObj = sSmartSheetMaskViewField.get(param.thisObject);
+                                if (mvObj instanceof View) {
+                                    suppressMaskView((View) mvObj, true);
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                    }
+                });
+                break;
+            } catch (NoSuchMethodException ignored) {
+                drawCls = drawCls.getSuperclass();
+            } catch (Throwable ignored) {
+                break;
+            }
+        }
         Log.i(TAG, "Hooked SmartFullSheet for full-screen frosted glass blur");
+    }
+
+    private static final int TAG_ORIG_MASK_VIS = 0x7e0b8215;
+
+    private static void suppressSmartSheetMask(View sheet, boolean suppress) {
+        if (sheet == null) return;
+        if (sSmartSheetMaskViewField != null) {
+            try {
+                Object mvObj = sSmartSheetMaskViewField.get(sheet);
+                if (mvObj instanceof View) {
+                    suppressMaskView((View) mvObj, suppress);
+                }
+            } catch (Throwable ignored) {}
+        }
+        // Also suppress any dedicated top fade/mask overlay child (e.g. GradientDrawable / *mask* view)
+        if (sheet instanceof ViewGroup) {
+            suppressMaskOverlayChildren((ViewGroup) sheet, suppress, 0);
+        }
+    }
+
+    private static void suppressMaskOverlayChildren(ViewGroup vg, boolean suppress, int depth) {
+        if (vg == null || depth > 2) return;
+        int n = vg.getChildCount();
+        for (int i = 0; i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if (c instanceof android.widget.TextView) continue;
+            String cn = c.getClass().getName();
+            if (cn.contains("RecyclerView")) continue;
+            boolean isMaskOverlay = false;
+            int id = c.getId();
+            if (id != View.NO_ID && id > 0) {
+                try {
+                    String entry = c.getResources().getResourceEntryName(id).toLowerCase(java.util.Locale.ROOT);
+                    if (entry.contains("mask") || entry.contains("fade") || entry.contains("gradient")) {
+                        isMaskOverlay = true;
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (!isMaskOverlay && !(c instanceof ViewGroup)) {
+                Drawable bg = c.getBackground();
+                if (bg instanceof GradientDrawable) {
+                    isMaskOverlay = true;
+                }
+            }
+            if (isMaskOverlay) {
+                suppressMaskView(c, suppress);
+            } else if (c instanceof ViewGroup) {
+                suppressMaskOverlayChildren((ViewGroup) c, suppress, depth + 1);
+            }
+        }
+    }
+
+    private static void suppressMaskView(View mv, boolean suppress) {
+        if (mv == null) return;
+        clearOrRestoreBg(mv, suppress);
+        if (suppress) {
+            if (mv.getTag(TAG_ORIG_CHILD_ALPHA) == null) {
+                mv.setTag(TAG_ORIG_CHILD_ALPHA, mv.getAlpha());
+            }
+            if (mv.getTag(TAG_ORIG_MASK_VIS) == null) {
+                mv.setTag(TAG_ORIG_MASK_VIS, mv.getVisibility());
+            }
+            if (mv.getAlpha() != 0f) mv.setAlpha(0f);
+            if (mv.getVisibility() != View.INVISIBLE) mv.setVisibility(View.INVISIBLE);
+            if (mv instanceof android.widget.ImageView) {
+                ((android.widget.ImageView) mv).setImageAlpha(0);
+            }
+        } else {
+            Object origA = mv.getTag(TAG_ORIG_CHILD_ALPHA);
+            if (origA instanceof Float) mv.setAlpha((Float) origA);
+            Object origV = mv.getTag(TAG_ORIG_MASK_VIS);
+            if (origV instanceof Integer) mv.setVisibility((Integer) origV);
+            if (mv instanceof android.widget.ImageView) {
+                ((android.widget.ImageView) mv).setImageAlpha(255);
+            }
+        }
     }
 
     private static void applySmartFullSheetGlass(View sheet, boolean applyBackdropBlur) {
         if (sheet == null) return;
         try {
             clearOrRestoreBg(sheet, sPrefEnabled);
-
-            if (sSmartSheetMaskViewField != null) {
-                Object mvObj = sSmartSheetMaskViewField.get(sheet);
-                if (mvObj instanceof View) {
-                    View mv = (View) mvObj;
-                    if (sPrefEnabled) {
-                        if (mv.getTag(TAG_ORIG_CHILD_ALPHA) == null) {
-                            mv.setTag(TAG_ORIG_CHILD_ALPHA, mv.getAlpha());
-                        }
-                        if (mv.getAlpha() != 0f) mv.setAlpha(0f);
-                    } else {
-                        Object origA = mv.getTag(TAG_ORIG_CHILD_ALPHA);
-                        if (origA instanceof Float) mv.setAlpha((Float) origA);
-                    }
-                }
-            }
+            suppressSmartSheetMask(sheet, sPrefEnabled);
 
             if (sSmartSheetColorScrimField != null) {
                 Object scrimObj = sSmartSheetColorScrimField.get(sheet);
