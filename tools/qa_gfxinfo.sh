@@ -1,28 +1,50 @@
 #!/usr/bin/env bash
-# NothingLayer 120Hz QA benchmark script (SystemUI shade/volume + Launcher App Drawer/Recents)
+# NothingLayer 120Hz QA benchmark script (reproducible with warm-up, UI state verification, min-frame validation)
 set -euo pipefail
 
 SERIAL="${1:-${ANDROID_SERIAL:-00019156O000893}}"
 ADB="adb -s ${SERIAL}"
 FAIL_COUNT=0
+RESULTS_FILE="$(mktemp)"
+trap 'rm -f "${RESULTS_FILE}"' EXIT
 
 echo "=== NothingLayer 120Hz QA Benchmark ==="
 echo "Serial: ${SERIAL}"
 echo "Device: $(${ADB} shell getprop ro.product.model | tr -d '\r') (Android $(${ADB} shell getprop ro.build.version.release | tr -d '\r'))"
 
-check_run() {
-    local label="$1"
-    local pkg="$2"
-    local max_jank="$3"
-    local max_p99="$4"
-    local max_missed="$5"
+is_shade_open() {
+    ${ADB} shell dumpsys window | grep -q "mCurrentFocus=Window{.*NotificationShade}"
+}
+
+is_volume_visible() {
+    ${ADB} shell dumpsys window | grep -q "WindowStateAnimator{.*VolumeDialog}"
+}
+
+is_drawer_open() {
+    ${ADB} shell dumpsys activity top | grep -q "NTLauncherAllAppsContainerView{[^}]* V\."
+}
+
+is_recents_open() {
+    ${ADB} shell dumpsys activity top | grep -qE "(Fallback|Launcher|Nothing)?RecentsView\{[^}]* V\.|app:id/overview_panel"
+}
+
+parse_and_record() {
+    local group="$1"
+    local label="$2"
+    local pkg="$3"
+    local max_jank="$4"
+    local max_p99="$5"
+    local max_missed="$6"
+    local min_frames="$7"
     local tmpf
     tmpf="$(mktemp)"
     ${ADB} shell dumpsys gfxinfo "${pkg}" > "${tmpf}"
-    if ! python3 - "${label}" "${max_jank}" "${max_p99}" "${max_missed}" "${tmpf}" <<'PY'
+    local rc=0
+    python3 - "${group}" "${label}" "${max_jank}" "${max_p99}" "${max_missed}" "${min_frames}" "${tmpf}" "${RESULTS_FILE}" <<'PY' || rc=$?
 import re, sys
-label, max_jank, max_p99, max_missed, path = (
-    sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+group, label, max_jank, max_p99, max_missed, min_frames, path, res_path = (
+    sys.argv[1], sys.argv[2], float(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]),
+    int(sys.argv[6]), sys.argv[7], sys.argv[8]
 )
 with open(path, "r", encoding="utf-8", errors="replace") as f:
     txt = f.read()
@@ -33,86 +55,182 @@ p95 = re.search(r"95th percentile:\s*(\d+)ms", txt)
 p99 = re.search(r"99th percentile:\s*(\d+)ms", txt)
 miss = re.search(r"Number Missed Vsync:\s*(\d+)", txt)
 if not (tot and jank and p99 and miss):
-    print(f"[{label}] FAIL: incomplete gfxinfo output")
-    sys.exit(1)
-j, p99v, mv = float(jank.group(1)), int(p99.group(1)), int(miss.group(1))
-jank_ok = (max_jank < 0) or (j <= max_jank)
-p99_ok = (max_p99 < 0) or (p99v <= max_p99)
-miss_ok = (max_missed < 0) or (mv <= max_missed)
-ok = jank_ok and p99_ok and miss_ok
+    print(f"[{label}] INVALID: incomplete gfxinfo output")
+    sys.exit(2)
+frames = int(tot.group(1))
+j = float(jank.group(1))
+p90v = int(p90.group(1)) if p90 else -1
+p95v = int(p95.group(1)) if p95 else -1
+p99v = int(p99.group(1))
+mv = int(miss.group(1))
+if frames < min_frames:
+    print(f"[{label}] INVALID: frames={frames} < min={min_frames} (janky={j:.2f}% 99th={p99v}ms missed={mv})")
+    sys.exit(2)
+ok = (j <= max_jank) and (p99v <= max_p99) and (mv <= max_missed)
 status = "PASS" if ok else "FAIL"
-limits = []
-if max_jank >= 0:
-    limits.append(f"jank<={max_jank}%")
-if max_p99 >= 0:
-    limits.append(f"p99<={max_p99}ms")
-if max_missed >= 0:
-    limits.append(f"missed<={max_missed}")
-lim_str = ", ".join(limits)
 print(
-    f"[{label}] {status}: frames={tot.group(1)} janky={j:.2f}% "
-    f"90th={p90.group(1) if p90 else '?'}ms 95th={p95.group(1) if p95 else '?'}ms "
-    f"99th={p99v}ms missedVsync={mv} ({lim_str})"
+    f"[{label}] {status}: frames={frames} janky={j:.2f}% "
+    f"90th={p90v}ms 95th={p95v}ms 99th={p99v}ms missedVsync={mv} "
+    f"(jank<={max_jank}%, p99<={max_p99}ms, missed<={max_missed})"
 )
+with open(res_path, "a", encoding="utf-8") as rf:
+    rf.write(f"{group}\t{label}\t{status}\t{frames}\t{j:.2f}\t{p90v}\t{p95v}\t{p99v}\t{mv}\n")
 sys.exit(0 if ok else 1)
 PY
-    then
-        FAIL_COUNT=$((FAIL_COUNT + 1))
-    fi
     rm -f "${tmpf}"
+    return "${rc}"
 }
 
-# Wake and return home
+# 0. Warm-up (discarded) so caches/JIT/compositor are hot before measurements
+echo "--- Warm-up (discarded) ---"
 ${ADB} shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
 ${ADB} shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
-sleep 1.2
-
-# 1. SystemUI Shade (3 separate runs, reset before each, 2.0s settle)
-for i in 1 2 3; do
-    ${ADB} shell dumpsys gfxinfo com.android.systemui reset >/dev/null
-    ${ADB} shell input swipe 630 60 630 1800 280
-    sleep 2.0
-    ${ADB} shell input swipe 630 2000 630 300 250
-    sleep 2.0
-    check_run "Shade #${i}" com.android.systemui 2.0 24 0
-done
-
-# 2. App Drawer Open & Scroll (2 separate runs each, reset before each, 2.0s settle)
-for i in 1 2; do
-    ${ADB} shell input keyevent KEYCODE_HOME
-    sleep 1.2
-    ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
-    ${ADB} shell input swipe 630 2200 630 700 250
-    sleep 2.0
-    check_run "AppDrawer Open #${i}" com.nothing.launcher 1.5 24 -1
-
-    ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
-    ${ADB} shell input swipe 630 1800 630 500 220
-    sleep 2.0
-    check_run "AppDrawer Scroll #${i}" com.nothing.launcher 1.5 24 -1
-
-    ${ADB} shell input keyevent KEYCODE_HOME
-    sleep 1.8
-done
-
-# 3. Volume panel (jank <= 2.0%, p99 <= 24ms, missedVsync == 0)
-${ADB} shell dumpsys gfxinfo com.android.systemui reset >/dev/null
-${ADB} shell input keyevent KEYCODE_VOLUME_UP
 sleep 1.0
-${ADB} shell input keyevent KEYCODE_VOLUME_DOWN
-sleep 2.2
-check_run "Volume" com.android.systemui 2.0 24 0
-
-# 4. Recents (3 separate runs, jank <= 2.0%, p99 <= 24ms, missedVsync == 0)
-for i in 1 2 3; do
-    ${ADB} shell input keyevent KEYCODE_HOME
+for _ in 1 2; do
+    ${ADB} shell input swipe 630 60 630 1800 280
     sleep 1.2
-    ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
-    ${ADB} shell input keyevent KEYCODE_APP_SWITCH
-    sleep 2.0
+    ${ADB} shell input swipe 630 2000 630 300 250
+    sleep 1.0
+done
+${ADB} shell input swipe 630 2200 630 700 250
+sleep 1.0
+${ADB} shell input swipe 630 1800 630 500 220
+sleep 0.8
+${ADB} shell input keyevent KEYCODE_HOME
+sleep 0.8
+${ADB} shell input keyevent KEYCODE_APP_SWITCH
+sleep 1.0
+${ADB} shell input keyevent KEYCODE_HOME
+sleep 0.8
+${ADB} shell input keyevent KEYCODE_VOLUME_UP
+sleep 0.8
+${ADB} shell input keyevent KEYCODE_VOLUME_DOWN
+sleep 2.0
+
+# 1. SystemUI Shade (3 separate runs, state-verified, min 150 frames)
+for i in 1 2 3; do
+    run_rc=2
+    for attempt in 1 2 3; do
+        ${ADB} shell input keyevent KEYCODE_HOME
+        sleep 1.0
+        ${ADB} shell dumpsys gfxinfo com.android.systemui reset >/dev/null
+        ${ADB} shell input swipe 630 60 630 1800 280
+        sleep 1.8
+        if ! is_shade_open; then
+            echo "[Shade #${i} attempt ${attempt}] WARN: NotificationShade did not open, retrying swipe"
+            ${ADB} shell input swipe 630 60 630 1800 300
+            sleep 1.8
+        fi
+        ${ADB} shell input swipe 630 2000 630 300 250
+        sleep 1.8
+        if is_shade_open; then
+            echo "[Shade #${i} attempt ${attempt}] WARN: NotificationShade did not close, forcing HOME"
+            ${ADB} shell input keyevent KEYCODE_HOME
+            sleep 1.2
+        fi
+        run_rc=0
+        parse_and_record "Shade" "Shade #${i}" com.android.systemui 2.0 24 0 150 || run_rc=$?
+        if [ "${run_rc}" -ne 2 ]; then
+            break
+        fi
+        echo "[Shade #${i}] Retrying invalid run (attempt ${attempt}/3)..."
+    done
+    if [ "${run_rc}" -ne 0 ]; then
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+done
+
+# 2. App Drawer Open & Scroll (2 separate runs each, state-verified, min 150 / 100 frames)
+for i in 1 2; do
+    open_rc=2
+    for attempt in 1 2 3; do
+        ${ADB} shell input keyevent KEYCODE_HOME
+        sleep 1.2
+        ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
+        ${ADB} shell input swipe 630 2200 630 700 250
+        sleep 1.8
+        if ! is_drawer_open; then
+            echo "[AppDrawer Open #${i} attempt ${attempt}] WARN: Drawer not visible, retrying"
+            continue
+        fi
+        open_rc=0
+        parse_and_record "AppDrawerOpen" "AppDrawer Open #${i}" com.nothing.launcher 1.5 24 0 150 || open_rc=$?
+        if [ "${open_rc}" -ne 2 ]; then
+            break
+        fi
+    done
+    if [ "${open_rc}" -ne 0 ]; then
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+
+    scroll_rc=2
+    for attempt in 1 2 3; do
+        if ! is_drawer_open; then
+            ${ADB} shell input swipe 630 2200 630 700 250
+            sleep 1.5
+        fi
+        ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
+        ${ADB} shell input swipe 630 1800 630 500 220
+        sleep 1.8
+        scroll_rc=0
+        parse_and_record "AppDrawerScroll" "AppDrawer Scroll #${i}" com.nothing.launcher 1.5 24 0 100 || scroll_rc=$?
+        if [ "${scroll_rc}" -ne 2 ]; then
+            break
+        fi
+    done
+    if [ "${scroll_rc}" -ne 0 ]; then
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+
     ${ADB} shell input keyevent KEYCODE_HOME
-    sleep 1.8
-    check_run "Recents #${i}" com.nothing.launcher 2.0 24 0
+    sleep 1.5
+done
+
+# 3. Volume panel (state-verified, min 30 frames)
+vol_rc=2
+for attempt in 1 2 3; do
+    ${ADB} shell dumpsys gfxinfo com.android.systemui reset >/dev/null
+    ${ADB} shell input keyevent KEYCODE_VOLUME_UP
+    sleep 0.6
+    if ! is_volume_visible; then
+        echo "[Volume attempt ${attempt}] WARN: VolumeDialog not detected, retrying"
+    fi
+    sleep 0.4
+    ${ADB} shell input keyevent KEYCODE_VOLUME_DOWN
+    sleep 2.2
+    vol_rc=0
+    parse_and_record "Volume" "Volume" com.android.systemui 2.0 24 0 30 || vol_rc=$?
+    if [ "${vol_rc}" -ne 2 ]; then
+        break
+    fi
+done
+if [ "${vol_rc}" -ne 0 ]; then
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+
+# 4. Recents (3 separate runs, state-verified, min 100 frames)
+for i in 1 2 3; do
+    rec_rc=2
+    for attempt in 1 2 3; do
+        ${ADB} shell input keyevent KEYCODE_HOME
+        sleep 1.2
+        ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
+        ${ADB} shell input keyevent KEYCODE_APP_SWITCH
+        sleep 1.8
+        if ! is_recents_open; then
+            echo "[Recents #${i} attempt ${attempt}] WARN: Recents not confirmed in activity top"
+        fi
+        ${ADB} shell input keyevent KEYCODE_HOME
+        sleep 1.8
+        rec_rc=0
+        parse_and_record "Recents" "Recents #${i}" com.nothing.launcher 2.0 24 0 100 || rec_rc=$?
+        if [ "${rec_rc}" -ne 2 ]; then
+            break
+        fi
+    done
+    if [ "${rec_rc}" -ne 0 ]; then
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
 done
 
 # 5. PrefsProvider UID 2000 rejection check
@@ -142,6 +260,31 @@ else
     echo "${errs}"
     FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
+
+echo "=== Series Summary (median / worst) ==="
+python3 - "${RESULTS_FILE}" <<'PY'
+import statistics, sys
+from collections import defaultdict
+groups = defaultdict(list)
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    for line in f:
+        parts = line.rstrip("\n").split("\t")
+        if len(parts) < 9:
+            continue
+        g, lbl, st, fr, jk, p90, p95, p99, mv = parts
+        groups[g].append((st, int(fr), float(jk), int(p99), int(mv)))
+for g, rows in groups.items():
+    jks = [r[2] for r in rows]
+    p99s = [r[3] for r in rows]
+    mvs = [r[4] for r in rows]
+    passes = sum(1 for r in rows if r[0] == "PASS")
+    print(
+        f"  {g:16s}: {passes}/{len(rows)} PASS | "
+        f"jank med={statistics.median(jks):.2f}% worst={max(jks):.2f}% | "
+        f"p99 med={statistics.median(p99s):.0f}ms worst={max(p99s)}ms | "
+        f"missed med={statistics.median(mvs):.0f} worst={max(mvs)}"
+    )
+PY
 
 echo "=== Summary ==="
 if [ "${FAIL_COUNT}" -eq 0 ]; then

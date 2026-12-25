@@ -176,6 +176,7 @@ public final class AppDrawerGlassHooks {
     private static float sLastSearchNodeY = Float.NaN;
     private static float sLastSearchRelX = Float.NaN;
     private static float sLastSearchRelY = Float.NaN;
+    private static float sLastSearchListRelY = Float.NaN;
     private static int sLastSearchNodeBlurDp = -1;
     private static float sCachedSearchBlurPx = -1f;
     private static RenderEffect sCachedSearchBlurEffect = null;
@@ -1711,11 +1712,24 @@ public final class AppDrawerGlassHooks {
                                 boolean relMoved = Float.isNaN(sLastSearchRelX)
                                         || Math.abs(relX - sLastSearchRelX) > 2.0f
                                         || Math.abs(relY - sLastSearchRelY) > 2.0f;
+                                View activeSearchList = findVisibleSearchListHost();
+                                float listRelX = 0f;
+                                float listRelY = Float.NaN;
+                                boolean listRelMoved = false;
+                                if (activeSearchList != null && !isDescendantOf(activeSearchList, appsView)) {
+                                    activeSearchList.getLocationOnScreen(sAppsViewScreenLoc);
+                                    listRelX = sAppsViewScreenLoc[0] - screenX;
+                                    listRelY = sAppsViewScreenLoc[1] - screenY;
+                                    listRelMoved = Float.isNaN(sLastSearchListRelY)
+                                            || Math.abs(listRelY - sLastSearchListRelY) > 2.0f;
+                                } else if (!Float.isNaN(sLastSearchListRelY)) {
+                                    listRelMoved = true;
+                                }
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
                                 boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 16L);
                                 boolean needRecord = !hasDisplayList || sizeOrBlurChanged
-                                        || ((sSearchBlurNodeDirty || relMoved) && throttledOk);
+                                        || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk);
 
                                 if (needRecord) {
                                     setRecordingSearchBlur(true);
@@ -1726,29 +1740,7 @@ public final class AppDrawerGlassHooks {
                                     RecordingCanvas rc = sSearchBlurNode.beginRecording(iw, ih);
                                     try {
                                         rc.clipRect(0, 0, iw, ih);
-                                        // Base layer: blurred wallpaper backdrop for transparent gaps between Smart Drawer cards
-                                        Drawable baseD = sSingleCardDrawables.get(acv);
-                                        boolean newBaseD = false;
-                                        if (baseD == null) {
-                                            baseD = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
-                                            if (baseD != null) {
-                                                XposedInit.registerNoBorderFrostedDrawable(baseD);
-                                                sSingleCardDrawables.put(acv, baseD);
-                                                newBaseD = true;
-                                            }
-                                        }
-                                        if (baseD != null) {
-                                            if (newBaseD || themeChanged
-                                                    || Math.abs(screenX - sLastBaseDrawableX) > 0.5f
-                                                    || Math.abs(screenY - sLastBaseDrawableY) > 0.5f) {
-                                                IconsBlurHook.updateDrawerFrostedDrawable(baseD, screenX, screenY, 0f, themeChanged);
-                                                sLastBaseDrawableX = screenX;
-                                                sLastBaseDrawableY = screenY;
-                                            }
-                                            baseD.setBounds(0, 0, iw, ih);
-                                            baseD.draw(rc);
-                                        }
-                                        // Foreground content behind pill:
+                                        // Foreground content behind pill (base wallpaper backdrop is drawn live on nativeCanvas):
                                         // 1. Draw appsView (Smart Drawer / Default List icons when visible)
                                         if (appsView.getVisibility() == View.VISIBLE && appsView.getAlpha() > 0.05f) {
                                             float appsAlpha = appsView.getAlpha();
@@ -1761,16 +1753,14 @@ public final class AppDrawerGlassHooks {
                                             rc.restoreToCount(layerSave);
                                         }
                                         // 2. Also draw drawer_search_list when it sits as a sibling of appsView
-                                        View activeSearchList = findVisibleSearchListHost();
                                         if (activeSearchList != null && !isDescendantOf(activeSearchList, appsView)) {
-                                            activeSearchList.getLocationOnScreen(sAppsViewScreenLoc);
                                             float listAlpha = activeSearchList.getAlpha();
                                             if (listAlpha > 0.05f) {
                                                 int layerSave = (listAlpha < 0.99f)
                                                         ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(listAlpha * 255f))
                                                         : rc.save();
                                                 rc.clipRect(0, 0, iw, ih);
-                                                rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
+                                                rc.translate(listRelX, listRelY);
                                                 activeSearchList.draw(rc);
                                                 rc.restoreToCount(layerSave);
                                             }
@@ -1795,6 +1785,7 @@ public final class AppDrawerGlassHooks {
                                     sLastSearchNodeY = screenY;
                                     sLastSearchRelX = relX;
                                     sLastSearchRelY = relY;
+                                    sLastSearchListRelY = listRelY;
                                     sLastSearchNodeBlurDp = GlassStyleConfig.sDrawerBlurDp;
                                     sLastSearchNodeRecordUptime = nowUptime;
                                     sSearchBlurNodeDirty = false;
@@ -1806,6 +1797,28 @@ public final class AppDrawerGlassHooks {
 
                                 nativeCanvas.save();
                                 nativeCanvas.clipPath(sSearchPillClipPath);
+                                // Live blurred wallpaper backdrop updated at exact screenX/screenY every frame (never freezes during open)
+                                Drawable baseD = sSingleCardDrawables.get(acv);
+                                boolean newBaseD = false;
+                                if (baseD == null) {
+                                    baseD = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
+                                    if (baseD != null) {
+                                        XposedInit.registerNoBorderFrostedDrawable(baseD);
+                                        sSingleCardDrawables.put(acv, baseD);
+                                        newBaseD = true;
+                                    }
+                                }
+                                if (baseD != null) {
+                                    if (newBaseD || themeChanged
+                                            || Math.abs(screenX - sLastBaseDrawableX) > 0.5f
+                                            || Math.abs(screenY - sLastBaseDrawableY) > 0.5f) {
+                                        IconsBlurHook.updateDrawerFrostedDrawable(baseD, screenX, screenY, 0f, themeChanged);
+                                        sLastBaseDrawableX = screenX;
+                                        sLastBaseDrawableY = screenY;
+                                    }
+                                    baseD.setBounds(0, 0, iw, ih);
+                                    baseD.draw(nativeCanvas);
+                                }
                                 nativeCanvas.drawRenderNode(sSearchBlurNode);
 
                                 // Translucent frosted glass tint (light enough in Light Theme so icons & photos shine through cleanly)
@@ -1917,15 +1930,22 @@ public final class AppDrawerGlassHooks {
     }
 
     private static void invalidateSearchBarCoordinatorOnly() {
-        if (sCoordInvalidateLayerMethod == null) return;
-        try {
-            Object coord = sSearchBarCoordRef.get();
-            if (coord == null) return;
-            if (sCoordIsAttachedMethod != null && !Boolean.TRUE.equals(sCoordIsAttachedMethod.invoke(coord))) {
-                return;
+        boolean invoked = false;
+        if (sCoordInvalidateLayerMethod != null) {
+            try {
+                Object coord = sSearchBarCoordRef.get();
+                if (coord != null && (sCoordIsAttachedMethod == null
+                        || Boolean.TRUE.equals(sCoordIsAttachedMethod.invoke(coord)))) {
+                    sCoordInvalidateLayerMethod.invoke(coord);
+                    invoked = true;
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (!invoked) {
+            for (View cv : sSearchComposeViews) {
+                if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
             }
-            sCoordInvalidateLayerMethod.invoke(coord);
-        } catch (Throwable ignored) {}
+        }
     }
 
     private static void invalidateSearchBarLayer() {

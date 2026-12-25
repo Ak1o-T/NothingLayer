@@ -199,26 +199,162 @@ public final class BlurPrefs {
             KEY_HAPTIC_NO_THROTTLE
     };
 
+    public static final String[] ALL_GLASS_BLUR_KEYS = {
+            KEY_GLASS_HUN_BLUR,
+            KEY_GLASS_VOL_BLUR,
+            KEY_GLASS_RECENTS_BLUR,
+            KEY_GLASS_WIDGET_BLUR,
+            KEY_GLASS_TOAST_BLUR,
+            KEY_GLASS_POWER_BLUR,
+            KEY_GLASS_OVERLAY_BLUR,
+            KEY_GLASS_DRAWER_BLUR
+    };
+
+    public static final String[] ALL_GLASS_OPACITY_KEYS = {
+            KEY_GLASS_HUN_OPACITY,
+            KEY_GLASS_VOL_OPACITY,
+            KEY_GLASS_RECENTS_OPACITY,
+            KEY_GLASS_WIDGET_OPACITY,
+            KEY_GLASS_TOAST_OPACITY,
+            KEY_GLASS_POWER_OPACITY,
+            KEY_GLASS_OVERLAY_OPACITY,
+            KEY_GLASS_DRAWER_OPACITY
+    };
+
     private BlurPrefs() {}
+
+    public static int migrateLinearBlurPctToGamma(int v) {
+        if (v <= 0) return 0;
+        if (v >= 100) return 100;
+        return Math.max(0, Math.min(100, (int) Math.round(100.0 * Math.pow(v / 100.0, 2.0 / 3.0))));
+    }
+
+    public static int migrateLinearOpacityPctToGamma(int v) {
+        if (v <= 0) return 0;
+        int clamped = Math.min(100, v);
+        double oldScale = (clamped <= 50) ? (clamped / 50.0) : (1.0 + ((clamped - 50.0) / 50.0) * 0.85);
+        double norm = Math.max(0.0, Math.min(1.0, oldScale / 2.1));
+        return Math.max(0, Math.min(100, (int) Math.round(100.0 * Math.pow(norm, 1.0 / 1.6))));
+    }
+
+    /**
+     * Idempotent one-time V2 + V3 glass scale migration. Safe to call from SettingsActivity
+     * or PrefsProvider on every openPrefs() — no-op once V3 flag is set.
+     */
+    public static boolean migrateGlassPrefsIfNeeded(Context ctx, SharedPreferences sp) {
+        if (sp == null) return false;
+        boolean changed = false;
+
+        if (!sp.getBoolean(KEY_GLASS_BLUR_SCALE_V2, false)) {
+            SharedPreferences.Editor ed = sp.edit();
+            String[] dpKeys = new String[]{
+                    KEY_GLASS_HUN_BLUR, KEY_GLASS_VOL_BLUR, KEY_GLASS_RECENTS_BLUR,
+                    KEY_GLASS_TOAST_BLUR, KEY_GLASS_POWER_BLUR, KEY_GLASS_OVERLAY_BLUR, KEY_GLASS_DRAWER_BLUR
+            };
+            for (String k : dpKeys) {
+                if (sp.contains(k)) {
+                    int oldDp = sp.getInt(k, -1);
+                    if (oldDp >= 0 && oldDp <= 64) {
+                        ed.putInt(k, Math.max(0, Math.min(100, Math.round(oldDp * 100f / 64f))));
+                    }
+                }
+            }
+            if (sp.contains(KEY_GLASS_WIDGET_BLUR)) {
+                int oldWid = sp.getInt(KEY_GLASS_WIDGET_BLUR, -1);
+                if (oldWid >= 0 && oldWid <= 35) {
+                    ed.putInt(KEY_GLASS_WIDGET_BLUR, Math.max(0, Math.min(100, Math.round(oldWid * 100f / 35f))));
+                }
+            }
+            ed.putBoolean(KEY_GLASS_BLUR_SCALE_V2, true);
+            ed.apply();
+            changed = true;
+        }
+
+        if (!sp.getBoolean(KEY_GLASS_BLUR_SCALE_V3, false)) {
+            SharedPreferences.Editor ed = sp.edit();
+            for (String k : ALL_GLASS_BLUR_KEYS) {
+                if (sp.contains(k)) {
+                    int oldV = sp.getInt(k, -1);
+                    if (oldV >= 0 && oldV <= 100) {
+                        ed.putInt(k, migrateLinearBlurPctToGamma(oldV));
+                    }
+                }
+            }
+            for (String k : ALL_GLASS_OPACITY_KEYS) {
+                if (sp.contains(k)) {
+                    int oldV = sp.getInt(k, -1);
+                    if (oldV >= 0 && oldV <= 100) {
+                        ed.putInt(k, migrateLinearOpacityPctToGamma(oldV));
+                    }
+                }
+            }
+            String rawPresets = sp.getString(KEY_GLASS_CUSTOM_PRESETS, "");
+            if (rawPresets != null && !rawPresets.isEmpty()) {
+                try {
+                    org.json.JSONArray arr = new org.json.JSONArray(rawPresets);
+                    for (int i = 0; i < arr.length(); i++) {
+                        org.json.JSONObject obj = arr.optJSONObject(i);
+                        if (obj == null) continue;
+                        org.json.JSONObject bMap = obj.optJSONObject("blur");
+                        if (bMap != null) {
+                            java.util.Iterator<String> it = bMap.keys();
+                            while (it.hasNext()) {
+                                String k = it.next();
+                                int oldV = bMap.optInt(k, -1);
+                                if (oldV >= 0 && oldV <= 100) {
+                                    bMap.put(k, migrateLinearBlurPctToGamma(oldV));
+                                }
+                            }
+                        }
+                        org.json.JSONObject oMap = obj.optJSONObject("opacity");
+                        if (oMap != null) {
+                            java.util.Iterator<String> it = oMap.keys();
+                            while (it.hasNext()) {
+                                String k = it.next();
+                                int oldV = oMap.optInt(k, -1);
+                                if (oldV >= 0 && oldV <= 100) {
+                                    oMap.put(k, migrateLinearOpacityPctToGamma(oldV));
+                                }
+                            }
+                        }
+                    }
+                    ed.putString(KEY_GLASS_CUSTOM_PRESETS, arr.toString());
+                } catch (Throwable ignored) {}
+            }
+            ed.putBoolean(KEY_GLASS_BLUR_SCALE_V3, true);
+            ed.apply();
+            changed = true;
+        }
+
+        if (changed && ctx != null) {
+            broadcastAll(ctx, sp);
+        }
+        return changed;
+    }
 
     /**
      * Opens SharedPreferences in MODE_WORLD_READABLE when LSPosed xposedsharedprefs is active,
      * falling back to MODE_PRIVATE if the module is not yet active.
+     * Automatically runs idempotent V2/V3 glass scale migration if needed.
      */
     @SuppressWarnings("deprecation")
     public static SharedPreferences openPrefs(Context ctx, boolean[] outWorldReadable) {
+        SharedPreferences sp;
         try {
-            SharedPreferences sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE);
+            sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE);
             if (outWorldReadable != null && outWorldReadable.length > 0) {
                 outWorldReadable[0] = true;
             }
-            return sp;
         } catch (SecurityException se) {
             if (outWorldReadable != null && outWorldReadable.length > 0) {
                 outWorldReadable[0] = false;
             }
-            return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         }
+        try {
+            migrateGlassPrefsIfNeeded(ctx, sp);
+        } catch (Throwable ignored) {}
+        return sp;
     }
 
     /**

@@ -155,8 +155,6 @@ public class SettingsActivity extends Activity {
         boolean[] wr = new boolean[1];
         mPrefs = BlurPrefs.openPrefs(this, wr);
         mWorldReadable = wr[0];
-        migrateGlassBlurToPercentIfNeeded();
-        migrateGlassBlurScaleV3IfNeeded();
 
         if (savedInstanceState != null) {
             mCurrentTab = savedInstanceState.getInt("tab", TAB_BLUR);
@@ -165,118 +163,6 @@ public class SettingsActivity extends Activity {
         rebuildUi();
         handleInstallerIntent(getIntent());
         maybeRunSilentUpdateCheck();
-    }
-
-    /**
-     * One-time migration from legacy per-zone blur scales (0..64 dp and 0..35 widget radius)
-     * to the unified 0..100% optical blur scale across all 8 Glass Customizer zones.
-     */
-    private void migrateGlassBlurToPercentIfNeeded() {
-        if (mPrefs == null || mPrefs.getBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V2, false)) return;
-        SharedPreferences.Editor ed = mPrefs.edit();
-        String[] dpKeys = new String[]{
-                BlurPrefs.KEY_GLASS_HUN_BLUR,
-                BlurPrefs.KEY_GLASS_VOL_BLUR,
-                BlurPrefs.KEY_GLASS_RECENTS_BLUR,
-                BlurPrefs.KEY_GLASS_TOAST_BLUR,
-                BlurPrefs.KEY_GLASS_POWER_BLUR,
-                BlurPrefs.KEY_GLASS_OVERLAY_BLUR,
-                BlurPrefs.KEY_GLASS_DRAWER_BLUR
-        };
-        for (String k : dpKeys) {
-            if (mPrefs.contains(k)) {
-                int oldDp = mPrefs.getInt(k, -1);
-                if (oldDp >= 0 && oldDp <= 64) {
-                    ed.putInt(k, Math.max(0, Math.min(100, Math.round(oldDp * 100f / 64f))));
-                }
-            }
-        }
-        if (mPrefs.contains(BlurPrefs.KEY_GLASS_WIDGET_BLUR)) {
-            int oldWid = mPrefs.getInt(BlurPrefs.KEY_GLASS_WIDGET_BLUR, -1);
-            if (oldWid >= 0 && oldWid <= 35) {
-                ed.putInt(BlurPrefs.KEY_GLASS_WIDGET_BLUR, Math.max(0, Math.min(100, Math.round(oldWid * 100f / 35f))));
-            }
-        }
-        ed.putBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V2, true);
-        ed.apply();
-        BlurPrefs.broadcastAll(this, mPrefs);
-    }
-
-    private static int migrateLinearBlurPctToGamma(int v) {
-        if (v <= 0) return 0;
-        if (v >= 100) return 100;
-        return Math.max(0, Math.min(100, (int) Math.round(100.0 * Math.pow(v / 100.0, 2.0 / 3.0))));
-    }
-
-    private static int migrateLinearOpacityPctToGamma(int v) {
-        if (v <= 0) return 0;
-        if (v >= 100) return 100;
-        double oldScale = (v <= 50) ? (v / 50.0) : (1.0 + ((v - 50.0) / 50.0) * 0.85);
-        double norm = Math.max(0.0, Math.min(1.0, oldScale / 2.1));
-        return Math.max(0, Math.min(100, (int) Math.round(100.0 * Math.pow(norm, 1.0 / 1.6))));
-    }
-
-    /**
-     * One-time V3 migration: remaps existing linear 0..100% blur/opacity prefs (and custom presets)
-     * onto the perceptual gamma curves (p^1.5 blur, p^1.6 opacity) so stock 50% -> 63% (32dp / 1.0x).
-     */
-    private void migrateGlassBlurScaleV3IfNeeded() {
-        if (mPrefs == null || mPrefs.getBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V3, false)) return;
-        SharedPreferences.Editor ed = mPrefs.edit();
-        for (int i = 0; i < ALL_GLASS_BLUR_KEYS.length; i++) {
-            String k = ALL_GLASS_BLUR_KEYS[i];
-            if (mPrefs.contains(k)) {
-                int oldV = mPrefs.getInt(k, -1);
-                if (oldV >= 0 && oldV <= 100) {
-                    ed.putInt(k, migrateLinearBlurPctToGamma(oldV));
-                }
-            }
-        }
-        for (int i = 0; i < ALL_GLASS_OPACITY_KEYS.length; i++) {
-            String k = ALL_GLASS_OPACITY_KEYS[i];
-            if (mPrefs.contains(k)) {
-                int oldV = mPrefs.getInt(k, -1);
-                if (oldV >= 0 && oldV <= 100) {
-                    ed.putInt(k, migrateLinearOpacityPctToGamma(oldV));
-                }
-            }
-        }
-        String rawPresets = mPrefs.getString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, "");
-        if (rawPresets != null && !rawPresets.isEmpty()) {
-            try {
-                org.json.JSONArray arr = new org.json.JSONArray(rawPresets);
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject obj = arr.optJSONObject(i);
-                    if (obj == null) continue;
-                    JSONObject bMap = obj.optJSONObject("blur");
-                    if (bMap != null) {
-                        java.util.Iterator<String> it = bMap.keys();
-                        while (it.hasNext()) {
-                            String k = it.next();
-                            int oldV = bMap.optInt(k, -1);
-                            if (oldV >= 0 && oldV <= 100) {
-                                bMap.put(k, migrateLinearBlurPctToGamma(oldV));
-                            }
-                        }
-                    }
-                    JSONObject oMap = obj.optJSONObject("opacity");
-                    if (oMap != null) {
-                        java.util.Iterator<String> it = oMap.keys();
-                        while (it.hasNext()) {
-                            String k = it.next();
-                            int oldV = oMap.optInt(k, -1);
-                            if (oldV >= 0 && oldV <= 100) {
-                                oMap.put(k, migrateLinearOpacityPctToGamma(oldV));
-                            }
-                        }
-                    }
-                }
-                ed.putString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, arr.toString());
-            } catch (Throwable ignored) {}
-        }
-        ed.putBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V3, true);
-        ed.apply();
-        BlurPrefs.broadcastAll(this, mPrefs);
     }
 
     @Override
@@ -3965,16 +3851,23 @@ public class SettingsActivity extends Activity {
                 s("glass_preset_clear"), s("glass_preset_balanced"),
                 s("glass_preset_frosted"), s("glass_preset_ultra")
         };
-        final int[] pBlurs = new int[]{25, 63, 82, 100};
+        // Per-zone preset vectors matching [HUN, VOL, RECENTS, WIDGET, TOAST, POWER, OVERLAY, DRAWER]
+        // Balanced equals the exact per-zone stock defaults (63/58/49/57/58/58/58/63, opacity 63).
+        final int[][] pBlurVecs = new int[][]{
+                {25, 22, 18, 22, 22, 22, 22, 25},
+                {63, 58, 49, 57, 58, 58, 58, 63},
+                {82, 76, 66, 75, 76, 76, 76, 82},
+                {100, 94, 84, 92, 94, 94, 94, 100}
+        };
         final int[] pOpacs = new int[]{20, 63, 78, 90};
         for (int i = 0; i < pNames.length; i++) {
-            final int bVal = pBlurs[i];
+            final int[] bVec = pBlurVecs[i];
             final int oVal = pOpacs[i];
-            TextView chip = createPresetChip(pNames[i] + "  " + bVal + "/" + oVal, false);
+            TextView chip = createPresetChip(pNames[i] + "  " + bVec[0] + "/" + oVal, false);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    applyUniformGlassPreset(bVal, oVal, true, uiRefreshers);
+                    applyZoneGlassPreset(bVec, oVal, true, uiRefreshers);
                 }
             });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
@@ -4166,9 +4059,12 @@ public class SettingsActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
-    private void applyUniformGlassPreset(int blurPct, int opacityPct, boolean border, List<Runnable> uiRefreshers) {
+    private void applyZoneGlassPreset(int[] blurVec, int opacityPct, boolean border, List<Runnable> uiRefreshers) {
         SharedPreferences.Editor ed = mPrefs.edit();
-        for (String k : ALL_GLASS_BLUR_KEYS) ed.putInt(k, blurPct);
+        for (int i = 0; i < ALL_GLASS_BLUR_KEYS.length; i++) {
+            int b = (blurVec != null && i < blurVec.length) ? blurVec[i] : ALL_GLASS_BLUR_DEFS[i];
+            ed.putInt(ALL_GLASS_BLUR_KEYS[i], b);
+        }
         for (String k : ALL_GLASS_OPACITY_KEYS) ed.putInt(k, opacityPct);
         for (String k : ALL_GLASS_BORDER_KEYS) ed.putBoolean(k, border);
         ed.apply();

@@ -54,7 +54,6 @@ public final class SurfaceLumaSampler {
     private static Method sGetSurfaceControl;
     private static boolean sReflectChecked;
     private static volatile boolean sSamplingAvailable = true;
-    private static int sConsecutiveRegisterFailures = 0;
 
     // 2-slot cached ColorStateLists (light/dark adaptive foreground) to avoid per-call allocations
     private static int sCachedTintColorA;
@@ -78,6 +77,11 @@ public final class SurfaceLumaSampler {
         int tintArgb;
         float lastRawLuma = -1f;
         Boolean lastDarkBg;
+        int registerGen = 0;
+        int lastSampleGen = -1;
+        int consecutiveFailures = 0;
+        int scNullRetries = 0;
+        long lastScNullUptime = 0L;
         long lastRegisterUptime;
         boolean attachListenerAdded;
         View.OnAttachStateChangeListener detachListener;
@@ -136,7 +140,10 @@ public final class SurfaceLumaSampler {
         Object tag = view.getTag(TAG_SAMPLER_STATE);
         if (!(tag instanceof SamplerState)) return false;
         SamplerState st = (SamplerState) tag;
-        return st.listener != null && st.lastRawLuma >= 0f && st.lastDarkBg != null;
+        return st.listener != null
+                && st.lastSampleGen == st.registerGen
+                && st.lastRawLuma >= 0f
+                && st.lastDarkBg != null;
     }
 
     public static boolean isAttached(View view) {
@@ -257,12 +264,29 @@ public final class SurfaceLumaSampler {
             view.addOnAttachStateChangeListener(state.detachListener);
         }
 
-        // Reuse cached SurfaceControl while valid to avoid per-call reflection
+        if (state.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+            return;
+        }
+
+        long now = SystemClock.uptimeMillis();
+
+        // Reuse cached SurfaceControl while valid to avoid per-call reflection; backoff if null
         SurfaceControl sc = state.registeredStopLayer;
         boolean scChanged = false;
         if (sc == null || !sc.isValid()) {
+            if (state.scNullRetries > 0) {
+                long backoff = (state.scNullRetries >= MAX_CONSECUTIVE_FAILURES) ? 1000L : REREGISTER_MIN_INTERVAL_MS;
+                if ((now - state.lastScNullUptime) < backoff) {
+                    return;
+                }
+            }
             sc = getSurfaceControl(view);
-            if (sc == null) return;
+            if (sc == null) {
+                state.scNullRetries++;
+                state.lastScNullUptime = now;
+                return;
+            }
+            state.scNullRetries = 0;
             scChanged = (sc != state.registeredStopLayer);
         }
 
@@ -285,7 +309,6 @@ public final class SurfaceLumaSampler {
                 || Math.abs(state.tmpRect.right - state.registeredRect.right) > RECT_MOVE_THRESHOLD_PX
                 || Math.abs(state.tmpRect.bottom - state.registeredRect.bottom) > RECT_MOVE_THRESHOLD_PX;
 
-        long now = SystemClock.uptimeMillis();
         if (state.listener != null && !scChanged) {
             if (!rectMoved) {
                 return;
@@ -304,14 +327,17 @@ public final class SurfaceLumaSampler {
         unregisterInternal(state);
 
         try {
+            final int myRegGen = ++state.registerGen;
             state.listener = new CompositionSamplingListener(sMainExecutor) {
                 @Override
                 public void onSampleCollected(float medianLuma) {
+                    if (state.registerGen != myRegGen) return;
                     View v = state.viewRef.get();
                     if (v == null || !v.isAttachedToWindow()) {
                         unregisterInternal(state);
                         return;
                     }
+                    state.lastSampleGen = myRegGen;
                     state.lastRawLuma = medianLuma;
                     dispatchLuma(state, medianLuma, v.getContext());
                 }
@@ -323,16 +349,13 @@ public final class SurfaceLumaSampler {
             state.registeredRect.set(state.tmpRect);
             state.lastRegisterUptime = now;
             CompositionSamplingListener.register(state.listener, displayId, sc, state.registeredRect);
-            sConsecutiveRegisterFailures = 0;
+            state.consecutiveFailures = 0;
         } catch (Throwable t1) {
             unregisterInternal(state);
             if (t1 instanceof NoClassDefFoundError || t1 instanceof NoSuchMethodError || t1 instanceof SecurityException) {
                 sSamplingAvailable = false;
             } else {
-                sConsecutiveRegisterFailures++;
-                if (sConsecutiveRegisterFailures >= MAX_CONSECUTIVE_FAILURES) {
-                    sSamplingAvailable = false;
-                }
+                state.consecutiveFailures++;
             }
         }
     }
@@ -376,6 +399,9 @@ public final class SurfaceLumaSampler {
         }
         state.registeredStopLayer = null;
         state.registeredRect.setEmpty();
+        state.lastRawLuma = -1f;
+        state.lastDarkBg = null;
+        state.lastSampleGen = -1;
     }
 
     public static void detach(View view) {

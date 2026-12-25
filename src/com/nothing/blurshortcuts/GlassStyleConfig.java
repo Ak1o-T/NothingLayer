@@ -211,10 +211,6 @@ public final class GlassStyleConfig {
         return (newA << 24) | (argb & 0x00FFFFFF);
     }
 
-    public static int applyLightReadabilityBoost(int argb, boolean isDark, int opacityPct, int maxBoost) {
-        return applyLightReadabilityBoost(argb, isDark, opacityPct, maxBoost, false);
-    }
-
     /**
      * Blends sampled raw background luminance (0..1) with our translucent frosted tint ARGB
      * to estimate the true perceived luminance directly behind foreground text/icons.

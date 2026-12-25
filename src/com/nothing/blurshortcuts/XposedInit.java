@@ -514,6 +514,10 @@ public class XposedInit implements IXposedHookLoadPackage {
             );
         } catch (Throwable ignored) {}
 
+        // In-memory V3 fallback remap if XSharedPreferences was read before SettingsActivity/PrefsProvider migrated V2->V3
+        boolean needsV3Remap = getBool(map, BlurPrefs.KEY_GLASS_BLUR_SCALE_V2, false)
+                && !getBool(map, BlurPrefs.KEY_GLASS_BLUR_SCALE_V3, false);
+
         String gTint = getStr(map, BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_NOTHING);
         int gHunB = getInt(map, BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.DEFAULT_GLASS_HUN_BLUR);
         int gHunO = getInt(map, BlurPrefs.KEY_GLASS_HUN_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
@@ -523,13 +527,33 @@ public class XposedInit implements IXposedHookLoadPackage {
         int gRecO = getInt(map, BlurPrefs.KEY_GLASS_RECENTS_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         int gWidB = getInt(map, BlurPrefs.KEY_GLASS_WIDGET_BLUR, BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR);
         int gWidO = getInt(map, BlurPrefs.KEY_GLASS_WIDGET_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-        boolean widgetBlurChanged = GlassStyleConfig.updateLive(gTint, gHunB, gHunO, gVolB, gVolO, gRecB, gRecO, gWidB, gWidO);
         int gToastB = getInt(map, BlurPrefs.KEY_GLASS_TOAST_BLUR, BlurPrefs.DEFAULT_GLASS_TOAST_BLUR);
         int gToastO = getInt(map, BlurPrefs.KEY_GLASS_TOAST_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         int gPowerB = getInt(map, BlurPrefs.KEY_GLASS_POWER_BLUR, BlurPrefs.DEFAULT_GLASS_POWER_BLUR);
         int gPowerO = getInt(map, BlurPrefs.KEY_GLASS_POWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         int gOverB = getInt(map, BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR);
         int gOverO = getInt(map, BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        int gDrawerB = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR);
+        int gDrawerO = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        if (needsV3Remap) {
+            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_BLUR)) gHunB = BlurPrefs.migrateLinearBlurPctToGamma(gHunB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_OPACITY)) gHunO = BlurPrefs.migrateLinearOpacityPctToGamma(gHunO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_BLUR)) gVolB = BlurPrefs.migrateLinearBlurPctToGamma(gVolB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_OPACITY)) gVolO = BlurPrefs.migrateLinearOpacityPctToGamma(gVolO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_BLUR)) gRecB = BlurPrefs.migrateLinearBlurPctToGamma(gRecB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_OPACITY)) gRecO = BlurPrefs.migrateLinearOpacityPctToGamma(gRecO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_BLUR)) gWidB = BlurPrefs.migrateLinearBlurPctToGamma(gWidB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_OPACITY)) gWidO = BlurPrefs.migrateLinearOpacityPctToGamma(gWidO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_BLUR)) gToastB = BlurPrefs.migrateLinearBlurPctToGamma(gToastB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_OPACITY)) gToastO = BlurPrefs.migrateLinearOpacityPctToGamma(gToastO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_BLUR)) gPowerB = BlurPrefs.migrateLinearBlurPctToGamma(gPowerB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_OPACITY)) gPowerO = BlurPrefs.migrateLinearOpacityPctToGamma(gPowerO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_BLUR)) gOverB = BlurPrefs.migrateLinearBlurPctToGamma(gOverB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY)) gOverO = BlurPrefs.migrateLinearOpacityPctToGamma(gOverO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_BLUR)) gDrawerB = BlurPrefs.migrateLinearBlurPctToGamma(gDrawerB);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_OPACITY)) gDrawerO = BlurPrefs.migrateLinearOpacityPctToGamma(gDrawerO);
+        }
+        boolean widgetBlurChanged = GlassStyleConfig.updateLive(gTint, gHunB, gHunO, gVolB, gVolO, gRecB, gRecO, gWidB, gWidO);
         GlassStyleConfig.updateSystemGlass(gToastB, gToastO, gPowerB, gPowerO, gOverB, gOverO);
         boolean gHunBorder = getBool(map, BlurPrefs.KEY_GLASS_HUN_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
         boolean gVolBorder = getBool(map, BlurPrefs.KEY_GLASS_VOL_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
@@ -539,8 +563,6 @@ public class XposedInit implements IXposedHookLoadPackage {
         boolean gPowerBorder = getBool(map, BlurPrefs.KEY_GLASS_POWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
         boolean gOverBorder = getBool(map, BlurPrefs.KEY_GLASS_OVERLAY_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
         GlassStyleConfig.updateBorders(gHunBorder, gVolBorder, gRecBorder, gWidBorder, gToastBorder, gPowerBorder, gOverBorder);
-        int gDrawerB = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR);
-        int gDrawerO = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         boolean gDrawerBorder = getBool(map, BlurPrefs.KEY_GLASS_DRAWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
         GlassStyleConfig.updateDrawerGlass(gDrawerB, gDrawerO, gDrawerBorder);
         return widgetBlurChanged;
@@ -3011,7 +3033,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                                     if (sShelfIconsActualWidthField != null) {
                                         Object val = sShelfIconsActualWidthField.get(shelfIcons);
                                         if (val instanceof Number) iw = ((Number) val).intValue();
-                                    } else if (sShelfIconsGetActualWidthMethod != null) {
+                                    }
+                                    if (iw <= 0 && sShelfIconsGetActualWidthMethod != null) {
                                         int siW = (shelfIcons instanceof View) ? ((View) shelfIcons).getWidth() : -1;
                                         int siC = (shelfIcons instanceof ViewGroup) ? ((ViewGroup) shelfIcons).getChildCount() : -1;
                                         Object wTag = bgView.getTag(TAG_KEY_SHELF_ICONS_WIDTH);
@@ -3776,8 +3799,6 @@ public class XposedInit implements IXposedHookLoadPackage {
         boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
 
         final int baseVolTint = GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sVolOpacity);
-        int tintColor = GlassStyleConfig.applyLightReadabilityBoost(
-                baseVolTint, isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST, false);
         int strokeColor = isDark ? GlassStyleConfig.VOLUME_STROKE_COLOR_DARK : GlassStyleConfig.VOLUME_STROKE_COLOR_LIGHT;
         int strokeWidth = GlassStyleConfig.sVolBorder
                 ? Math.max(2, Math.round(1.0f * ctx.getResources().getDisplayMetrics().density))
@@ -3820,17 +3841,19 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         // 2. Style volume_dialog_background (the main volume capsule)
+        int sharedVolTint = GlassStyleConfig.applyLightReadabilityBoost(
+                baseVolTint, isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST, false);
         if (sIdVolumeBg != 0) {
             final View bgView = root.findViewById(sIdVolumeBg);
             if (bgView != null) {
-                int volTint = GlassStyleConfig.applyLightReadabilityBoost(
+                sharedVolTint = GlassStyleConfig.applyLightReadabilityBoost(
                         baseVolTint, isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST,
                         SurfaceLumaSampler.hasValidSample(bgView));
-                setupVolumeCapsuleBlur(bgView, volTint, strokeWidth, strokeColor);
+                setupVolumeCapsuleBlur(bgView, sharedVolTint, strokeWidth, strokeColor);
                 if (!SurfaceLumaSampler.hasState(bgView)) {
                     final WeakReference<View> volRootRef = new WeakReference<>(root);
                     final WeakReference<View> volBgRef = new WeakReference<>(bgView);
-                    SurfaceLumaSampler.attachOrUpdate(bgView, volTint, new SurfaceLumaSampler.Callback() {
+                    SurfaceLumaSampler.attachOrUpdate(bgView, sharedVolTint, new SurfaceLumaSampler.Callback() {
                         @Override
                         public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
                             View r = volRootRef.get();
@@ -3848,6 +3871,20 @@ public class XposedInit implements IXposedHookLoadPackage {
                                                 bctx, getFrostedBackdropColor(bctx, false), false, GlassStyleConfig.sVolOpacity);
                                         ((BlurredCapsuleDrawable) b.getBackground()).setColor(unboosted);
                                         SurfaceLumaSampler.updateTint(b, unboosted);
+                                        if (r != null) {
+                                            if (sIdA11y != 0) {
+                                                View av = r.findViewById(sIdA11y);
+                                                if (av != null && av.getBackground() instanceof BlurredCapsuleDrawable) {
+                                                    ((BlurredCapsuleDrawable) av.getBackground()).setColor(unboosted);
+                                                }
+                                            }
+                                            if (sIdAssistant != 0) {
+                                                View asv = r.findViewById(sIdAssistant);
+                                                if (asv != null && asv.getBackground() instanceof BlurredCapsuleDrawable) {
+                                                    ((BlurredCapsuleDrawable) asv.getBackground()).setColor(unboosted);
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -3855,7 +3892,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     });
                     SurfaceLumaSampler.setRestoreScope(bgView, root);
                 } else {
-                    SurfaceLumaSampler.attachOrUpdate(bgView, volTint, null);
+                    SurfaceLumaSampler.attachOrUpdate(bgView, sharedVolTint, null);
                 }
             }
         }
@@ -3914,18 +3951,18 @@ public class XposedInit implements IXposedHookLoadPackage {
             root.setVisibility(View.GONE);
         }
 
-        // 5. Style accessibility & assistant sliders if present
+        // 5. Style accessibility & assistant sliders if present (using same boost state as main capsule)
         if (sIdA11y != 0) {
             View a11yView = root.findViewById(sIdA11y);
             if (a11yView != null) {
-                setupVolumeCapsuleBlur(a11yView, tintColor, strokeWidth, strokeColor);
+                setupVolumeCapsuleBlur(a11yView, sharedVolTint, strokeWidth, strokeColor);
             }
         }
 
         if (sIdAssistant != 0) {
             View assistantView = root.findViewById(sIdAssistant);
             if (assistantView != null) {
-                setupVolumeCapsuleBlur(assistantView, tintColor, strokeWidth, strokeColor);
+                setupVolumeCapsuleBlur(assistantView, sharedVolTint, strokeWidth, strokeColor);
             }
         }
 
@@ -7135,13 +7172,13 @@ public class XposedInit implements IXposedHookLoadPackage {
 
             if (mKind == KIND_CLEAR_ALL) {
                 float rawLuma = getWallpaperLuminance(ctx);
-                applyAdaptiveColorIfNeeded(host, ctx, rawLuma, frostedColor);
+                applyAdaptiveColorIfNeeded(host, ctx, rawLuma, frostedColor, false);
                 return;
             }
 
             if (snapshotView == null) {
                 float rawLuma = isDarkTheme ? 0.15f : 0.85f;
-                applyAdaptiveColorIfNeeded(host, ctx, rawLuma, frostedColor);
+                applyAdaptiveColorIfNeeded(host, ctx, rawLuma, frostedColor, false);
                 return;
             }
 
@@ -7154,12 +7191,13 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
             if (cached != null) {
                 float rawLuma = (mKind == KIND_MENU) ? cached[1] : cached[0];
-                if (mLastLumaKey != bmp || mLastLumaTintColor != frostedColor
+                boolean keyChanged = (mLastLumaKey != bmp);
+                if (keyChanged || mLastLumaTintColor != frostedColor
                         || !GlassStyleConfig.sTintMode.equals(mLastLumaTintMode)) {
                     mLastLumaKey = bmp;
                     mLastLumaTintColor = frostedColor;
                     mLastLumaTintMode = GlassStyleConfig.sTintMode;
-                    applyAdaptiveColorIfNeeded(host, ctx, rawLuma, frostedColor);
+                    applyAdaptiveColorIfNeeded(host, ctx, rawLuma, frostedColor, keyChanged);
                 }
                 return;
             }
@@ -7173,7 +7211,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     mLastLumaKey = bmp;
                     mLastLumaTintColor = frostedColor;
                     mLastLumaTintMode = GlassStyleConfig.sTintMode;
-                    applyAdaptiveColorIfNeeded(host, ctx, (mKind == KIND_MENU) ? lumas[1] : lumas[0], frostedColor);
+                    applyAdaptiveColorIfNeeded(host, ctx, (mKind == KIND_MENU) ? lumas[1] : lumas[0], frostedColor, true);
                 } catch (Throwable ignored) {}
                 return;
             }
@@ -7205,7 +7243,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                         mLastLumaKey = bmp;
                                         mLastLumaTintColor = frostedColor;
                                         mLastLumaTintMode = GlassStyleConfig.sTintMode;
-                                        applyAdaptiveColorIfNeeded(h, c, (mKind == KIND_MENU) ? lumas[1] : lumas[0], frostedColor);
+                                        applyAdaptiveColorIfNeeded(h, c, (mKind == KIND_MENU) ? lumas[1] : lumas[0], frostedColor, true);
                                     }
                                 }
                             });
@@ -7226,7 +7264,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         private int mLastAppliedFgColor = 0;
         private static int sRecentsArrowId = -1;
 
-        private void applyAdaptiveColorIfNeeded(View host, Context ctx, float rawLuma, int frostedColor) {
+        private void applyAdaptiveColorIfNeeded(View host, Context ctx, float rawLuma, int frostedColor, boolean forceReapply) {
             float effLuma = GlassStyleConfig.blendLuminanceWithTint(rawLuma, frostedColor);
             boolean isDarkBg;
             if (mLastAdaptiveDarkBg != null) {
@@ -7236,7 +7274,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                 isDarkBg = (effLuma < 0.48f);
             }
             int fgColor = GlassStyleConfig.getAdaptiveForegroundColor(ctx, isDarkBg);
-            if (mLastAdaptiveDarkBg != null && mLastAdaptiveDarkBg.booleanValue() == isDarkBg
+            if ((mKind == KIND_CLEAR_ALL || !forceReapply)
+                    && mLastAdaptiveDarkBg != null && mLastAdaptiveDarkBg.booleanValue() == isDarkBg
                     && mLastAppliedFgColor == fgColor) {
                 return;
             }
