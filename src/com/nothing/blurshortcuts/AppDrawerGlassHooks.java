@@ -798,6 +798,19 @@ public final class AppDrawerGlassHooks {
                         invalidateSearchBarLayer();
                     }
                 });
+                XposedBridge.hookAllMethods(rvSuper, "onScrollStateChanged", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (!sPrefEnabled || !(param.thisObject instanceof ViewGroup)) return;
+                        if (!ntAllAppsRvCls.isInstance(param.thisObject)) return;
+                        if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Integer)) return;
+                        if ((Integer) param.args[0] == 0) { // SCROLL_STATE_IDLE
+                            ViewGroup vg = (ViewGroup) param.thisObject;
+                            IconsBlurHook.invalidateDrawerIconsDrawOnly(vg);
+                            vg.invalidate();
+                        }
+                    }
+                });
             }
         } catch (Throwable ignored) {}
     }
@@ -2815,6 +2828,33 @@ public final class AppDrawerGlassHooks {
                 break;
             }
         }
+        // Re-anchor icon FrostedBackdropDrawable wallpaper offsets during SmartFullSheet slide-up open animation
+        Class<?> shiftCls = smartFullSheetCls;
+        while (shiftCls != null && !shiftCls.getName().startsWith("android.")) {
+            try {
+                Method setShift = shiftCls.getDeclaredMethod("setTranslationShift", float.class);
+                XposedBridge.hookMethod(setShift, new XC_MethodHook() {
+                    private long lastShiftInvalidateMs = 0L;
+
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (!sPrefEnabled || !smartFullSheetCls.isInstance(param.thisObject)) return;
+                        if (!(param.thisObject instanceof ViewGroup)) return;
+                        float shift = (param.args != null && param.args.length > 0 && param.args[0] instanceof Float)
+                                ? (Float) param.args[0] : 1f;
+                        long now = android.os.SystemClock.uptimeMillis();
+                        if (shift > 0.01f && (now - lastShiftInvalidateMs) < 8L) return;
+                        lastShiftInvalidateMs = now;
+                        IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) param.thisObject);
+                    }
+                });
+                break;
+            } catch (NoSuchMethodException ignored) {
+                shiftCls = shiftCls.getSuperclass();
+            } catch (Throwable ignored) {
+                break;
+            }
+        }
         Log.i(TAG, "Hooked SmartFullSheet for full-screen frosted glass blur");
     }
 
@@ -2973,6 +3013,17 @@ public final class AppDrawerGlassHooks {
 
             if (applyBackdropBlur) {
                 setAppsViewBackdropBlur(sPrefEnabled);
+                if (sPrefEnabled && sheet instanceof ViewGroup) {
+                    final ViewGroup sheetVg = (ViewGroup) sheet;
+                    sheetVg.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (sPrefEnabled && sheetVg.isAttachedToWindow()) {
+                                IconsBlurHook.invalidateDrawerIconsDrawOnly(sheetVg);
+                            }
+                        }
+                    }, 320L);
+                }
             }
             sheet.invalidate();
         } catch (Throwable ignored) {}
