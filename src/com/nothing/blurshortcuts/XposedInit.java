@@ -514,9 +514,11 @@ public class XposedInit implements IXposedHookLoadPackage {
             );
         } catch (Throwable ignored) {}
 
-        // In-memory V3 fallback remap if XSharedPreferences was read before SettingsActivity/PrefsProvider migrated V2->V3
-        boolean needsV3Remap = getBool(map, BlurPrefs.KEY_GLASS_BLUR_SCALE_V2, false)
-                && !getBool(map, BlurPrefs.KEY_GLASS_BLUR_SCALE_V3, false);
+        // In-memory V2+V3 fallback remap if XSharedPreferences was read before SettingsActivity/PrefsProvider migrated
+        boolean hasV2 = getBool(map, BlurPrefs.KEY_GLASS_BLUR_SCALE_V2, false);
+        boolean hasV3 = getBool(map, BlurPrefs.KEY_GLASS_BLUR_SCALE_V3, false);
+        boolean needsV2ToV3 = !hasV2 && !hasV3;
+        boolean needsV3Only = hasV2 && !hasV3;
 
         String gTint = getStr(map, BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_NOTHING);
         int gHunB = getInt(map, BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.DEFAULT_GLASS_HUN_BLUR);
@@ -535,7 +537,40 @@ public class XposedInit implements IXposedHookLoadPackage {
         int gOverO = getInt(map, BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         int gDrawerB = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR);
         int gDrawerO = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
-        if (needsV3Remap) {
+        if (needsV2ToV3) {
+            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_BLUR) && gHunB >= 0 && gHunB <= 64) {
+                gHunB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gHunB * 100f / 64f))));
+            }
+            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_BLUR) && gVolB >= 0 && gVolB <= 64) {
+                gVolB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gVolB * 100f / 64f))));
+            }
+            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_BLUR) && gRecB >= 0 && gRecB <= 64) {
+                gRecB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gRecB * 100f / 64f))));
+            }
+            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_BLUR) && gWidB >= 0 && gWidB <= 35) {
+                gWidB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gWidB * 100f / 35f))));
+            }
+            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_BLUR) && gToastB >= 0 && gToastB <= 64) {
+                gToastB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gToastB * 100f / 64f))));
+            }
+            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_BLUR) && gPowerB >= 0 && gPowerB <= 64) {
+                gPowerB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gPowerB * 100f / 64f))));
+            }
+            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_BLUR) && gOverB >= 0 && gOverB <= 64) {
+                gOverB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gOverB * 100f / 64f))));
+            }
+            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_BLUR) && gDrawerB >= 0 && gDrawerB <= 64) {
+                gDrawerB = BlurPrefs.migrateLinearBlurPctToGamma(Math.max(0, Math.min(100, Math.round(gDrawerB * 100f / 64f))));
+            }
+            if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_OPACITY)) gHunO = BlurPrefs.migrateLinearOpacityPctToGamma(gHunO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_OPACITY)) gVolO = BlurPrefs.migrateLinearOpacityPctToGamma(gVolO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_RECENTS_OPACITY)) gRecO = BlurPrefs.migrateLinearOpacityPctToGamma(gRecO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_WIDGET_OPACITY)) gWidO = BlurPrefs.migrateLinearOpacityPctToGamma(gWidO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_TOAST_OPACITY)) gToastO = BlurPrefs.migrateLinearOpacityPctToGamma(gToastO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_POWER_OPACITY)) gPowerO = BlurPrefs.migrateLinearOpacityPctToGamma(gPowerO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY)) gOverO = BlurPrefs.migrateLinearOpacityPctToGamma(gOverO);
+            if (map.containsKey(BlurPrefs.KEY_GLASS_DRAWER_OPACITY)) gDrawerO = BlurPrefs.migrateLinearOpacityPctToGamma(gDrawerO);
+        } else if (needsV3Only) {
             if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_BLUR)) gHunB = BlurPrefs.migrateLinearBlurPctToGamma(gHunB);
             if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_OPACITY)) gHunO = BlurPrefs.migrateLinearOpacityPctToGamma(gHunO);
             if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_BLUR)) gVolB = BlurPrefs.migrateLinearBlurPctToGamma(gVolB);
@@ -719,6 +754,15 @@ public class XposedInit implements IXposedHookLoadPackage {
         try { invalidateNotificationStack(); } catch (Throwable ignored) {}
         try {
             synchronized (sVolumeStyledViews) {
+                boolean mainVolHasSample = false;
+                if (sIdVolumeBg != 0) {
+                    for (View mv : sVolumeStyledViews) {
+                        if (mv != null && mv.getId() == sIdVolumeBg && SurfaceLumaSampler.hasValidSample(mv)) {
+                            mainVolHasSample = true;
+                            break;
+                        }
+                    }
+                }
                 for (View v : sVolumeStyledViews) {
                     if (v != null) {
                         Drawable bg = v.getBackground();
@@ -727,11 +771,15 @@ public class XposedInit implements IXposedHookLoadPackage {
                             if (vctx != null && vctx.getResources() != null) {
                                 boolean isDark = (vctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                                         == Configuration.UI_MODE_NIGHT_YES;
+                                boolean adaptiveActive = SurfaceLumaSampler.hasValidSample(v);
+                                if (!adaptiveActive && !SurfaceLumaSampler.hasState(v)) {
+                                    adaptiveActive = mainVolHasSample;
+                                }
                                 int tintColor = GlassStyleConfig.applyLightReadabilityBoost(
                                         GlassStyleConfig.adjustTintColor(
                                                 vctx, getFrostedBackdropColor(vctx, isDark), isDark, GlassStyleConfig.sVolOpacity),
                                         isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST,
-                                        SurfaceLumaSampler.hasValidSample(v));
+                                        adaptiveActive);
                                 int strokeColor = isDark
                                         ? GlassStyleConfig.VOLUME_STROKE_COLOR_DARK
                                         : GlassStyleConfig.VOLUME_STROKE_COLOR_LIGHT;

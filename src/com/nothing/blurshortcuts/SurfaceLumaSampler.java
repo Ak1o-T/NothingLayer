@@ -331,7 +331,7 @@ public final class SurfaceLumaSampler {
             state.listener = new CompositionSamplingListener(sMainExecutor) {
                 @Override
                 public void onSampleCollected(float medianLuma) {
-                    if (state.registerGen != myRegGen) return;
+                    if (state.listener != this || state.registerGen != myRegGen) return;
                     View v = state.viewRef.get();
                     if (v == null || !v.isAttachedToWindow()) {
                         unregisterInternal(state);
@@ -384,6 +384,7 @@ public final class SurfaceLumaSampler {
 
     private static void unregisterInternal(SamplerState state) {
         if (state == null) return;
+        state.registerGen++;
         if (state.pending) {
             sMainHandler.removeCallbacks(state.applyRunnable);
             state.pending = false;

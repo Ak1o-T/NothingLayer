@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# NothingLayer 120Hz QA benchmark script (reproducible with warm-up, UI state verification, min-frame validation)
+# NothingLayer 120Hz QA benchmark script (hard-gated UI state detectors, warm-up, min-frame validation)
 set -euo pipefail
 
 SERIAL="${1:-${ANDROID_SERIAL:-00019156O000893}}"
 ADB="adb -s ${SERIAL}"
 FAIL_COUNT=0
+INVALID_COUNT=0
+RETRY_COUNT=0
 RESULTS_FILE="$(mktemp)"
 trap 'rm -f "${RESULTS_FILE}"' EXIT
 
@@ -21,11 +23,11 @@ is_volume_visible() {
 }
 
 is_drawer_open() {
-    ${ADB} shell dumpsys activity top | grep -q "NTLauncherAllAppsContainerView{[^}]* V\."
+    ${ADB} shell dumpsys activity top | grep -qE "mCurrentStableState:AllApps|mState:AllApps"
 }
 
 is_recents_open() {
-    ${ADB} shell dumpsys activity top | grep -qE "(Fallback|Launcher|Nothing)?RecentsView\{[^}]* V\.|app:id/overview_panel"
+    ${ADB} shell dumpsys activity top | grep -qE "mCurrentStableState:Overview|mState:Overview"
 }
 
 parse_and_record() {
@@ -107,40 +109,62 @@ sleep 0.8
 ${ADB} shell input keyevent KEYCODE_VOLUME_DOWN
 sleep 2.0
 
-# 1. SystemUI Shade (3 separate runs, state-verified, min 150 frames)
+# 1. SystemUI Shade (3 separate runs, hard-gated open & close state, min 150 frames)
 for i in 1 2 3; do
     run_rc=2
     for attempt in 1 2 3; do
         ${ADB} shell input keyevent KEYCODE_HOME
         sleep 1.0
         ${ADB} shell dumpsys gfxinfo com.android.systemui reset >/dev/null
-        ${ADB} shell input swipe 630 60 630 1800 280
-        sleep 1.8
-        if ! is_shade_open; then
-            echo "[Shade #${i} attempt ${attempt}] WARN: NotificationShade did not open, retrying swipe"
-            ${ADB} shell input swipe 630 60 630 1800 300
+        opened=0
+        for sw in 1 2; do
+            ${ADB} shell input swipe 630 60 630 1800 280
             sleep 1.8
+            if is_shade_open; then
+                opened=1
+                break
+            fi
+            RETRY_COUNT=$((RETRY_COUNT + 1))
+            echo "[Shade #${i} attempt ${attempt}] state: shade_open=false (swipe ${sw}/2)"
+        done
+        if [ "${opened}" -ne 1 ]; then
+            INVALID_COUNT=$((INVALID_COUNT + 1))
+            echo "[Shade #${i} attempt ${attempt}] INVALID: NotificationShade failed to open"
+            continue
         fi
-        ${ADB} shell input swipe 630 2000 630 300 250
-        sleep 1.8
-        if is_shade_open; then
-            echo "[Shade #${i} attempt ${attempt}] WARN: NotificationShade did not close, forcing HOME"
+        closed=0
+        for sw in 1 2; do
+            ${ADB} shell input swipe 630 2000 630 300 250
+            sleep 1.8
+            if ! is_shade_open; then
+                closed=1
+                break
+            fi
+            RETRY_COUNT=$((RETRY_COUNT + 1))
+            echo "[Shade #${i} attempt ${attempt}] state: shade_closed=false (swipe ${sw}/2)"
+        done
+        if [ "${closed}" -ne 1 ]; then
             ${ADB} shell input keyevent KEYCODE_HOME
-            sleep 1.2
+            sleep 1.0
+            INVALID_COUNT=$((INVALID_COUNT + 1))
+            echo "[Shade #${i} attempt ${attempt}] INVALID: NotificationShade failed to close"
+            continue
         fi
+        echo "[Shade #${i} attempt ${attempt}] state: shade_open=true shade_closed=true"
         run_rc=0
         parse_and_record "Shade" "Shade #${i}" com.android.systemui 2.0 24 0 150 || run_rc=$?
         if [ "${run_rc}" -ne 2 ]; then
             break
         fi
-        echo "[Shade #${i}] Retrying invalid run (attempt ${attempt}/3)..."
+        INVALID_COUNT=$((INVALID_COUNT + 1))
+        RETRY_COUNT=$((RETRY_COUNT + 1))
     done
     if [ "${run_rc}" -ne 0 ]; then
         FAIL_COUNT=$((FAIL_COUNT + 1))
     fi
 done
 
-# 2. App Drawer Open & Scroll (2 separate runs each, state-verified, min 150 / 100 frames)
+# 2. App Drawer Open & Scroll (2 separate runs each, hard-gated StateManager:AllApps, min 150 / 100 frames)
 for i in 1 2; do
     open_rc=2
     for attempt in 1 2 3; do
@@ -150,14 +174,19 @@ for i in 1 2; do
         ${ADB} shell input swipe 630 2200 630 700 250
         sleep 1.8
         if ! is_drawer_open; then
-            echo "[AppDrawer Open #${i} attempt ${attempt}] WARN: Drawer not visible, retrying"
+            INVALID_COUNT=$((INVALID_COUNT + 1))
+            RETRY_COUNT=$((RETRY_COUNT + 1))
+            echo "[AppDrawer Open #${i} attempt ${attempt}] INVALID: state drawer_open=false"
             continue
         fi
+        echo "[AppDrawer Open #${i} attempt ${attempt}] state: drawer_open=true"
         open_rc=0
         parse_and_record "AppDrawerOpen" "AppDrawer Open #${i}" com.nothing.launcher 1.5 24 0 150 || open_rc=$?
         if [ "${open_rc}" -ne 2 ]; then
             break
         fi
+        INVALID_COUNT=$((INVALID_COUNT + 1))
+        RETRY_COUNT=$((RETRY_COUNT + 1))
     done
     if [ "${open_rc}" -ne 0 ]; then
         FAIL_COUNT=$((FAIL_COUNT + 1))
@@ -168,15 +197,24 @@ for i in 1 2; do
         if ! is_drawer_open; then
             ${ADB} shell input swipe 630 2200 630 700 250
             sleep 1.5
+            if ! is_drawer_open; then
+                INVALID_COUNT=$((INVALID_COUNT + 1))
+                RETRY_COUNT=$((RETRY_COUNT + 1))
+                echo "[AppDrawer Scroll #${i} attempt ${attempt}] INVALID: state drawer_open=false before scroll"
+                continue
+            fi
         fi
         ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
         ${ADB} shell input swipe 630 1800 630 500 220
         sleep 1.8
+        echo "[AppDrawer Scroll #${i} attempt ${attempt}] state: drawer_open=true"
         scroll_rc=0
         parse_and_record "AppDrawerScroll" "AppDrawer Scroll #${i}" com.nothing.launcher 1.5 24 0 100 || scroll_rc=$?
         if [ "${scroll_rc}" -ne 2 ]; then
             break
         fi
+        INVALID_COUNT=$((INVALID_COUNT + 1))
+        RETRY_COUNT=$((RETRY_COUNT + 1))
     done
     if [ "${scroll_rc}" -ne 0 ]; then
         FAIL_COUNT=$((FAIL_COUNT + 1))
@@ -186,15 +224,28 @@ for i in 1 2; do
     sleep 1.5
 done
 
-# 3. Volume panel (state-verified, min 30 frames)
+# 3. Volume panel (hard-gated VolumeDialog visible, min 30 frames)
 vol_rc=2
 for attempt in 1 2 3; do
     ${ADB} shell dumpsys gfxinfo com.android.systemui reset >/dev/null
-    ${ADB} shell input keyevent KEYCODE_VOLUME_UP
-    sleep 0.6
-    if ! is_volume_visible; then
-        echo "[Volume attempt ${attempt}] WARN: VolumeDialog not detected, retrying"
+    vol_shown=0
+    for kp in 1 2; do
+        ${ADB} shell input keyevent KEYCODE_VOLUME_UP
+        sleep 0.6
+        if is_volume_visible; then
+            vol_shown=1
+            break
+        fi
+        RETRY_COUNT=$((RETRY_COUNT + 1))
+        echo "[Volume attempt ${attempt}] state: volume_visible=false (key ${kp}/2)"
+    done
+    if [ "${vol_shown}" -ne 1 ]; then
+        INVALID_COUNT=$((INVALID_COUNT + 1))
+        echo "[Volume attempt ${attempt}] INVALID: VolumeDialog not visible"
+        sleep 1.0
+        continue
     fi
+    echo "[Volume attempt ${attempt}] state: volume_visible=true"
     sleep 0.4
     ${ADB} shell input keyevent KEYCODE_VOLUME_DOWN
     sleep 2.2
@@ -203,12 +254,14 @@ for attempt in 1 2 3; do
     if [ "${vol_rc}" -ne 2 ]; then
         break
     fi
+    INVALID_COUNT=$((INVALID_COUNT + 1))
+    RETRY_COUNT=$((RETRY_COUNT + 1))
 done
 if [ "${vol_rc}" -ne 0 ]; then
     FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
 
-# 4. Recents (3 separate runs, state-verified, min 100 frames)
+# 4. Recents (3 separate runs, hard-gated StateManager:Overview, min 100 frames)
 for i in 1 2 3; do
     rec_rc=2
     for attempt in 1 2 3; do
@@ -218,8 +271,12 @@ for i in 1 2 3; do
         ${ADB} shell input keyevent KEYCODE_APP_SWITCH
         sleep 1.8
         if ! is_recents_open; then
-            echo "[Recents #${i} attempt ${attempt}] WARN: Recents not confirmed in activity top"
+            INVALID_COUNT=$((INVALID_COUNT + 1))
+            RETRY_COUNT=$((RETRY_COUNT + 1))
+            echo "[Recents #${i} attempt ${attempt}] INVALID: state recents_open=false"
+            continue
         fi
+        echo "[Recents #${i} attempt ${attempt}] state: recents_open=true"
         ${ADB} shell input keyevent KEYCODE_HOME
         sleep 1.8
         rec_rc=0
@@ -227,6 +284,8 @@ for i in 1 2 3; do
         if [ "${rec_rc}" -ne 2 ]; then
             break
         fi
+        INVALID_COUNT=$((INVALID_COUNT + 1))
+        RETRY_COUNT=$((RETRY_COUNT + 1))
     done
     if [ "${rec_rc}" -ne 0 ]; then
         FAIL_COUNT=$((FAIL_COUNT + 1))
@@ -262,6 +321,7 @@ else
 fi
 
 echo "=== Series Summary (median / worst) ==="
+echo "Invalid attempts: ${INVALID_COUNT}, Retries: ${RETRY_COUNT}"
 python3 - "${RESULTS_FILE}" <<'PY'
 import statistics, sys
 from collections import defaultdict
@@ -291,6 +351,6 @@ if [ "${FAIL_COUNT}" -eq 0 ]; then
     echo "OVERALL: PASS"
     exit 0
 else
-    echo "OVERALL: FAIL (${FAIL_COUNT} check(s) failed)"
+    echo "OVERALL: FAIL (${FAIL_COUNT} check(s) failed, invalid=${INVALID_COUNT}, retries=${RETRY_COUNT})"
     exit 1
 fi

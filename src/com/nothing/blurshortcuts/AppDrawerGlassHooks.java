@@ -176,6 +176,7 @@ public final class AppDrawerGlassHooks {
     private static float sLastSearchNodeY = Float.NaN;
     private static float sLastSearchRelX = Float.NaN;
     private static float sLastSearchRelY = Float.NaN;
+    private static float sLastSearchListRelX = Float.NaN;
     private static float sLastSearchListRelY = Float.NaN;
     private static int sLastSearchNodeBlurDp = -1;
     private static float sCachedSearchBlurPx = -1f;
@@ -1713,16 +1714,17 @@ public final class AppDrawerGlassHooks {
                                         || Math.abs(relX - sLastSearchRelX) > 2.0f
                                         || Math.abs(relY - sLastSearchRelY) > 2.0f;
                                 View activeSearchList = findVisibleSearchListHost();
-                                float listRelX = 0f;
+                                float listRelX = Float.NaN;
                                 float listRelY = Float.NaN;
                                 boolean listRelMoved = false;
                                 if (activeSearchList != null && !isDescendantOf(activeSearchList, appsView)) {
                                     activeSearchList.getLocationOnScreen(sAppsViewScreenLoc);
                                     listRelX = sAppsViewScreenLoc[0] - screenX;
                                     listRelY = sAppsViewScreenLoc[1] - screenY;
-                                    listRelMoved = Float.isNaN(sLastSearchListRelY)
+                                    listRelMoved = Float.isNaN(sLastSearchListRelX) || Float.isNaN(sLastSearchListRelY)
+                                            || Math.abs(listRelX - sLastSearchListRelX) > 2.0f
                                             || Math.abs(listRelY - sLastSearchListRelY) > 2.0f;
-                                } else if (!Float.isNaN(sLastSearchListRelY)) {
+                                } else if (!Float.isNaN(sLastSearchListRelX) || !Float.isNaN(sLastSearchListRelY)) {
                                     listRelMoved = true;
                                 }
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
@@ -1785,6 +1787,7 @@ public final class AppDrawerGlassHooks {
                                     sLastSearchNodeY = screenY;
                                     sLastSearchRelX = relX;
                                     sLastSearchRelY = relY;
+                                    sLastSearchListRelX = listRelX;
                                     sLastSearchListRelY = listRelY;
                                     sLastSearchNodeBlurDp = GlassStyleConfig.sDrawerBlurDp;
                                     sLastSearchNodeRecordUptime = nowUptime;
