@@ -792,83 +792,47 @@ public final class LauncherUxHooks {
     }
 
     // =========================================================================
-    // Home Screen Long-Press OptionsPopupView Frosted Glass Blur
+    // Home Screen Long-Press OptionsPopupView Frosted Glass Blur (Native HWUI)
     // =========================================================================
     private static final int TAG_HOME_OPT_ORIG_BG = 0x7e0b9501;
-    private static Method sHmGetVri;
-    private static Method sHmCreateBbd;
-    private static Method sHmSetBlurR;
-    private static Method sHmSetCornerR;
-    private static Method sHmSetColor;
+    private static ClassLoader sLauncherCl;
 
     private static void installHomeMenuBlur(ClassLoader cl) {
+        sLauncherCl = cl;
         try {
-            try {
-                sHmGetVri = View.class.getMethod("getViewRootImpl");
-                sHmGetVri.setAccessible(true);
-                Class<?> vriCls = Class.forName("android.view.ViewRootImpl");
-                sHmCreateBbd = vriCls.getMethod("createBackgroundBlurDrawable");
-                sHmCreateBbd.setAccessible(true);
-                Class<?> bbdCls = cl.loadClass("com.android.internal.graphics.drawable.BackgroundBlurDrawable");
-                sHmSetBlurR = bbdCls.getMethod("setBlurRadius", int.class);
-                sHmSetBlurR.setAccessible(true);
-                sHmSetCornerR = bbdCls.getMethod("setCornerRadius", float.class);
-                sHmSetCornerR.setAccessible(true);
-                try {
-                    sHmSetColor = bbdCls.getMethod("setColor", int.class);
-                    sHmSetColor.setAccessible(true);
-                } catch (Throwable ignored) {}
-            } catch (Throwable ignored) {}
-
             Class<?> arrowPopupCls = findClassSafe("com.android.launcher3.popup.ArrowPopup", cl);
             Class<?> optionsPopupCls = findClassSafe("com.android.launcher3.views.OptionsPopupView", cl);
             Class<?> targetCls = (arrowPopupCls != null) ? arrowPopupCls : optionsPopupCls;
             if (targetCls == null) return;
 
-            XC_MethodHook applyHook = new XC_MethodHook() {
-                @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    if (!(param.thisObject instanceof ViewGroup)) return;
-                    ViewGroup popup = (ViewGroup) param.thisObject;
-                    if (!popup.getClass().getName().contains("OptionsPopup")) return;
-                    styleHomeOptionsPopup(popup);
-                }
-            };
-            XposedBridge.hookAllMethods(targetCls, "onAttachedToWindow", applyHook);
-            XposedBridge.hookAllMethods(targetCls, "animateOpen", applyHook);
-            XposedBridge.hookAllMethods(targetCls, "show", applyHook);
-            if (optionsPopupCls != null && optionsPopupCls != targetCls) {
-                XposedBridge.hookAllMethods(optionsPopupCls, "show", applyHook);
-            }
-
-            XC_MethodHook detachHook = new XC_MethodHook() {
+            XC_MethodHook beforeApplyHook = new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (!(param.thisObject instanceof ViewGroup)) return;
                     ViewGroup popup = (ViewGroup) param.thisObject;
                     if (!popup.getClass().getName().contains("OptionsPopup")) return;
-                    cleanupHomeOptionsPopup(popup);
+                    styleHomeOptionChildren(popup, popup, 0);
                 }
             };
-            XposedBridge.hookAllMethods(targetCls, "onDetachedFromWindow", detachHook);
-            XposedBridge.hookAllMethods(targetCls, "closeComplete", detachHook);
+            XC_MethodHook afterApplyHook = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (!(param.thisObject instanceof ViewGroup)) return;
+                    ViewGroup popup = (ViewGroup) param.thisObject;
+                    if (!popup.getClass().getName().contains("OptionsPopup")) return;
+                    styleHomeOptionChildren(popup, popup, 0);
+                }
+            };
+            XposedBridge.hookAllMethods(targetCls, "animateOpen", beforeApplyHook);
+            XposedBridge.hookAllMethods(targetCls, "onAttachedToWindow", afterApplyHook);
+            XposedBridge.hookAllMethods(targetCls, "show", afterApplyHook);
+            if (optionsPopupCls != null && optionsPopupCls != targetCls) {
+                XposedBridge.hookAllMethods(optionsPopupCls, "show", afterApplyHook);
+            }
             Log.i(TAG, "Home screen OptionsPopupView frosted blur hook installed");
         } catch (Throwable t) {
             Log.e(TAG, "installHomeMenuBlur failed: " + t.getMessage());
         }
-    }
-
-    private static void styleHomeOptionsPopup(final ViewGroup popup) {
-        if (popup == null) return;
-        styleHomeOptionChildren(popup, popup, 0);
-        popup.post(new Runnable() {
-            @Override
-            public void run() {
-                if (popup.isAttachedToWindow()) {
-                    styleHomeOptionChildren(popup, popup, 0);
-                }
-            }
-        });
     }
 
     private static void styleHomeOptionChildren(ViewGroup rootPopup, ViewGroup vg, int depth) {
@@ -880,7 +844,7 @@ public final class LauncherUxHooks {
             Drawable bg = c.getBackground();
             boolean isOptionRow = (bg != null) && (c.getClass().getName().contains("DeepShortcut")
                     || c.getClass().getName().contains("Option")
-                    || (depth == 0 && !(bg instanceof HomeOptionGlassDrawable && !sPrefHomeMenuBlur)));
+                    || depth == 0);
             if (!isOptionRow && bg != null && depth <= 1) {
                 float density = c.getResources().getDisplayMetrics().density;
                 int h = c.getHeight();
@@ -895,11 +859,10 @@ public final class LauncherUxHooks {
                     if (!(bg instanceof HomeOptionGlassDrawable)) {
                         c.setTag(TAG_HOME_OPT_ORIG_BG, bg);
                         RippleDrawable ripple = (bg instanceof RippleDrawable) ? (RippleDrawable) bg : null;
-                        c.setBackground(new HomeOptionGlassDrawable(c, rootPopup, ripple));
+                        c.setBackground(new HomeOptionGlassDrawable(c, ripple));
                     }
                     c.invalidate();
                 } else if (bg instanceof HomeOptionGlassDrawable) {
-                    ((HomeOptionGlassDrawable) bg).hideBlur();
                     Object orig = c.getTag(TAG_HOME_OPT_ORIG_BG);
                     if (orig instanceof Drawable) {
                         c.setBackground((Drawable) orig);
@@ -911,58 +874,38 @@ public final class LauncherUxHooks {
         }
     }
 
-    private static void cleanupHomeOptionsPopup(ViewGroup vg) {
-        if (vg == null) return;
-        int n = vg.getChildCount();
-        for (int i = 0; i < n; i++) {
-            View c = vg.getChildAt(i);
-            if (c == null) continue;
-            Drawable bg = c.getBackground();
-            if (bg instanceof HomeOptionGlassDrawable) {
-                ((HomeOptionGlassDrawable) bg).hideBlur();
-            }
-            if (c instanceof ViewGroup) {
-                cleanupHomeOptionsPopup((ViewGroup) c);
-            }
-        }
-    }
-
     private static final class HomeOptionGlassDrawable extends Drawable {
         private final View mHost;
-        private final View mPopup;
         private final RippleDrawable mRipple;
         private final Paint mTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF mRectF = new RectF();
         private final Path mPath = new Path();
-        private Drawable mBlurDrawable;
-        private int mLastBlurPx = -1;
-        private float mLastCornerR = -1f;
+        private final int[] mLoc = new int[2];
+        private Drawable mFrostedDrawable;
+        private float mLastX = Float.NaN;
+        private float mLastY = Float.NaN;
+        private float mLastR = -1f;
+        private int mLastUiMode = -1;
         private int mAlpha = 255;
 
-        HomeOptionGlassDrawable(View host, View popup, RippleDrawable ripple) {
+        HomeOptionGlassDrawable(View host, RippleDrawable ripple) {
             this.mHost = host;
-            this.mPopup = popup;
             this.mRipple = ripple;
             mTintPaint.setStyle(Paint.Style.FILL);
             mBorderPaint.setStyle(Paint.Style.STROKE);
+            ensureFrostedDrawable();
         }
 
-        void hideBlur() {
-            if (mBlurDrawable != null) {
-                try {
-                    mBlurDrawable.setAlpha(0);
-                    mBlurDrawable.setVisible(false, false);
-                } catch (Throwable ignored) {}
+        private void ensureFrostedDrawable() {
+            if (mFrostedDrawable != null) return;
+            Context ctx = mHost.getContext();
+            ClassLoader cl = (sLauncherCl != null) ? sLauncherCl : mHost.getClass().getClassLoader();
+            Drawable d = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
+            if (d != null) {
+                XposedInit.registerNoBorderFrostedDrawable(d);
+                mFrostedDrawable = d;
             }
-        }
-
-        private float computeEffectiveAlpha() {
-            float a = (mAlpha / 255f) * mHost.getAlpha();
-            if (mPopup != null && mPopup != mHost) {
-                a *= mPopup.getAlpha();
-            }
-            return Math.max(0f, Math.min(1f, a));
         }
 
         @Override
@@ -970,77 +913,68 @@ public final class LauncherUxHooks {
             Rect b = getBounds();
             int w = b.width();
             int h = b.height();
-            if (w <= 2 || h <= 2 || !mHost.isAttachedToWindow()) {
-                hideBlur();
-                return;
-            }
-            float effAlpha = computeEffectiveAlpha();
-            int effAlpha255 = Math.max(0, Math.min(255, Math.round(effAlpha * 255f)));
-            if (effAlpha255 <= 2) {
-                hideBlur();
-                return;
-            }
+            if (w <= 2 || h <= 2) return;
+            float alphaF = mAlpha / 255f;
+            if (alphaF <= 0.01f) return;
 
             Context ctx = mHost.getContext();
-            boolean isDark = (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                    == Configuration.UI_MODE_NIGHT_YES;
+            int uiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
+            boolean themeChanged = (mLastUiMode != -1 && mLastUiMode != uiMode);
+            mLastUiMode = uiMode;
             float density = ctx.getResources().getDisplayMetrics().density;
             float radius = h * 0.5f;
 
-            // 1. Hardware SurfaceFlinger BackgroundBlurDrawable
-            int blurPx = Math.round(GlassStyleConfig.sHomeMenuBlurDp * density);
-            if (blurPx > 0 && sHmGetVri != null && sHmCreateBbd != null && sHmSetBlurR != null) {
-                if (mBlurDrawable == null) {
-                    try {
-                        Object vri = sHmGetVri.invoke(mHost);
-                        if (vri == null && mHost.getRootView() != null) {
-                            vri = sHmGetVri.invoke(mHost.getRootView());
-                        }
-                        if (vri != null) {
-                            Object created = sHmCreateBbd.invoke(vri);
-                            if (created instanceof Drawable) {
-                                mBlurDrawable = (Drawable) created;
-                                if (sHmSetColor != null) sHmSetColor.invoke(mBlurDrawable, 0);
-                            }
-                        }
-                    } catch (Throwable ignored) {}
-                }
-                if (mBlurDrawable != null) {
-                    try {
-                        if (blurPx != mLastBlurPx) {
-                            sHmSetBlurR.invoke(mBlurDrawable, blurPx);
-                            mLastBlurPx = blurPx;
-                        }
-                        if (sHmSetCornerR != null && Math.abs(radius - mLastCornerR) > 0.25f) {
-                            sHmSetCornerR.invoke(mBlurDrawable, radius);
-                            mLastCornerR = radius;
-                        }
-                        mBlurDrawable.setBounds(b);
-                        mBlurDrawable.setAlpha(effAlpha255);
-                        mBlurDrawable.setVisible(true, false);
-                        mBlurDrawable.draw(canvas);
-                    } catch (Throwable ignored) {}
-                }
-            } else {
-                hideBlur();
-            }
-
-            // 2. Flat translucent frosted tint (Nothing / Material You + Home Menu density)
             mRectF.set(b);
             mPath.reset();
             mPath.addRoundRect(mRectF, radius, radius, Path.Direction.CW);
-            int baseTint = isDark ? 0x991C1D21 : 0xA8F2F3F7;
-            int frostedTint = GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sHomeMenuOpacity);
-            int tintA = Math.max(0, Math.min(255, Math.round(Color.alpha(frostedTint) * effAlpha)));
-            if (tintA > 0) {
-                mTintPaint.setColor((frostedTint & 0x00FFFFFF) | (tintA << 24));
-                canvas.drawPath(mPath, mTintPaint);
+
+            int save = canvas.save();
+            canvas.clipPath(mPath);
+
+            // 1. Native HWUI FrostedBackdropDrawable (zero SurfaceFlinger delay, scales 1:1 from Frame 0)
+            ensureFrostedDrawable();
+            if (mFrostedDrawable != null) {
+                mHost.getLocationOnScreen(mLoc);
+                float sx = mLoc[0] + b.left;
+                float sy = mLoc[1] + b.top;
+                if (themeChanged || Float.isNaN(mLastX)
+                        || Math.abs(sx - mLastX) > 0.5f
+                        || Math.abs(sy - mLastY) > 0.5f
+                        || Math.abs(radius - mLastR) > 0.25f) {
+                    IconsBlurHook.updateDrawerFrostedDrawable(mFrostedDrawable, sx, sy, 0f, themeChanged);
+                    mLastX = sx;
+                    mLastY = sy;
+                    mLastR = radius;
+                }
+                mFrostedDrawable.setBounds(b);
+                mFrostedDrawable.setAlpha(mAlpha);
+                mFrostedDrawable.draw(canvas);
             }
 
-            // 3. Optional flat border
+            // 2. Flat translucent frosted tint (Nothing / Material You + Home Menu density)
+            int baseTint = isDark ? 0x661C1D21 : 0x70F2F3F7;
+            int frostedTint = GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sHomeMenuOpacity);
+            int tintA = Math.max(0, Math.min(255, Math.round(Color.alpha(frostedTint) * alphaF)));
+            if (tintA > 0) {
+                mTintPaint.setColor((frostedTint & 0x00FFFFFF) | (tintA << 24));
+                canvas.drawRect(b, mTintPaint);
+            }
+
+            // 3. Touch ripple feedback
+            if (mRipple != null) {
+                try {
+                    mRipple.setBounds(b);
+                    mRipple.draw(canvas);
+                } catch (Throwable ignored) {}
+            }
+
+            canvas.restoreToCount(save);
+
+            // 4. Optional flat border
             if (GlassStyleConfig.sHomeMenuBorder) {
                 int sc = isDark ? GlassStyleConfig.GLASS_STROKE_COLOR_DARK : GlassStyleConfig.GLASS_STROKE_COLOR_LIGHT;
-                int sa = Math.max(0, Math.min(255, Math.round(Color.alpha(sc) * effAlpha)));
+                int sa = Math.max(0, Math.min(255, Math.round(Color.alpha(sc) * alphaF)));
                 if (sa > 0) {
                     float sw = Math.max(1.5f, 1.0f * density);
                     mBorderPaint.setStrokeWidth(sw);
@@ -1049,17 +983,6 @@ public final class LauncherUxHooks {
                     mRectF.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
                     canvas.drawRoundRect(mRectF, Math.max(0f, radius - half), Math.max(0f, radius - half), mBorderPaint);
                 }
-            }
-
-            // 4. Touch ripple feedback
-            if (mRipple != null) {
-                try {
-                    canvas.save();
-                    canvas.clipPath(mPath);
-                    mRipple.setBounds(b);
-                    mRipple.draw(canvas);
-                    canvas.restore();
-                } catch (Throwable ignored) {}
             }
         }
 
