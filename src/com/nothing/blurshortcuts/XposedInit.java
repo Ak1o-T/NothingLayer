@@ -7109,6 +7109,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         private static void tintRecentsSubtree(ViewGroup vg, int fgColor, int onlyImageViewId, boolean skipAppIcon) {
             int n = vg.getChildCount();
+            android.content.res.ColorStateList csl = android.content.res.ColorStateList.valueOf(fgColor);
             for (int i = 0; i < n; i++) {
                 View child = vg.getChildAt(i);
                 if (child == null) continue;
@@ -7117,19 +7118,46 @@ public class XposedInit implements IXposedHookLoadPackage {
                     if (tv.getCurrentTextColor() != fgColor) {
                         tv.setTextColor(fgColor);
                     }
-                    Drawable[] cds = tv.getCompoundDrawablesRelative();
-                    for (Drawable d : cds) {
+                    for (Drawable d : tv.getCompoundDrawables()) {
+                        if (d != null) {
+                            try { d.mutate().setTint(fgColor); } catch (Throwable ignored) {}
+                        }
+                    }
+                    for (Drawable d : tv.getCompoundDrawablesRelative()) {
                         if (d != null) {
                             try { d.mutate().setTint(fgColor); } catch (Throwable ignored) {}
                         }
                     }
                 } else if (child instanceof android.widget.ImageView) {
-                    if (!skipAppIcon || (onlyImageViewId != 0 && child.getId() == onlyImageViewId)) {
+                    boolean matchArrow = (onlyImageViewId != 0 && child.getId() == onlyImageViewId);
+                    if (!matchArrow && skipAppIcon && child.getId() != View.NO_ID) {
+                        try {
+                            String entry = child.getResources().getResourceEntryName(child.getId());
+                            if (entry != null && (entry.contains("arrow") || entry.contains("chevron"))) {
+                                matchArrow = true;
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                    if (!skipAppIcon || matchArrow) {
                         android.widget.ImageView iv = (android.widget.ImageView) child;
-                        iv.setImageTintList(android.content.res.ColorStateList.valueOf(fgColor));
+                        iv.setImageTintList(csl);
+                        iv.setColorFilter(fgColor, android.graphics.PorterDuff.Mode.SRC_IN);
                     }
                 } else if (child instanceof ViewGroup) {
                     tintRecentsSubtree((ViewGroup) child, fgColor, onlyImageViewId, skipAppIcon);
+                } else {
+                    // Launcher3 TaskMenuView SystemShortcut icons (and some chevron views) are plain Views with icon in background
+                    boolean allowBgTint = !skipAppIcon || (onlyImageViewId != 0 && child.getId() == onlyImageViewId);
+                    if (allowBgTint) {
+                        Drawable bg = child.getBackground();
+                        if (bg != null && !(bg instanceof RecentsFrostedDrawable)
+                                && !(bg instanceof android.graphics.drawable.ColorDrawable)) {
+                            try {
+                                child.setBackgroundTintList(csl);
+                                bg.mutate().setTint(fgColor);
+                            } catch (Throwable ignored) {}
+                        }
+                    }
                 }
             }
         }
