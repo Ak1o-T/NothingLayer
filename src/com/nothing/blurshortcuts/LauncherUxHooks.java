@@ -837,7 +837,7 @@ public final class LauncherUxHooks {
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (!(param.thisObject instanceof View)) return;
                         View dsv = (View) param.thisObject;
-                        applyGlassToViewIfEligible(dsv, sPrefIconPopupBlur);
+                        applyGlassToViewIfEligible(dsv, sPrefIconPopupBlur, true, true);
                     }
                 };
                 XposedBridge.hookAllMethods(deepShortcutCls, "applyShortcutInfo", shortcutHook);
@@ -878,7 +878,8 @@ public final class LauncherUxHooks {
         }
     }
 
-    private static boolean applyGlassToViewIfEligible(View c, boolean enabled) {
+    private static boolean applyGlassToViewIfEligible(View c, boolean enabled,
+                                                      boolean fullCapsule, boolean innerTone) {
         if (c == null || c.getVisibility() != View.VISIBLE) return false;
         if (c instanceof android.widget.ImageView) return false;
         Drawable bg = c.getBackground();
@@ -899,7 +900,7 @@ public final class LauncherUxHooks {
             if (!(bg instanceof HomeOptionGlassDrawable)) {
                 c.setTag(TAG_HOME_OPT_ORIG_BG, bg);
                 RippleDrawable ripple = (bg instanceof RippleDrawable) ? (RippleDrawable) bg : null;
-                c.setBackground(new HomeOptionGlassDrawable(c, ripple));
+                c.setBackground(new HomeOptionGlassDrawable(c, ripple, fullCapsule, innerTone));
             }
             c.invalidate();
         } else if (bg instanceof HomeOptionGlassDrawable) {
@@ -934,23 +935,17 @@ public final class LauncherUxHooks {
             boolean isLeafShortcut = cn.contains("DeepShortcut");
             Drawable bg = c.getBackground();
             if (c instanceof ViewGroup && !isLeafShortcut && hasDeepShortcutDescendant((ViewGroup) c, 0)) {
-                // Wrapper container around individual DeepShortcutView pills: clear its bg so no double oval pokes out
-                if (enabled) {
-                    if (bg != null) {
-                        if (c.getTag(TAG_HOME_OPT_ORIG_BG) == null && !(bg instanceof HomeOptionGlassDrawable)) {
-                            c.setTag(TAG_HOME_OPT_ORIG_BG, bg);
-                        }
-                        c.setBackground(null);
-                    }
-                } else {
-                    Object orig = c.getTag(TAG_HOME_OPT_ORIG_BG);
-                    if (orig instanceof Drawable) c.setBackground((Drawable) orig);
+                // Outer shortcut container: 28dp rounded frosted card (matches App Drawer folder card)
+                if (bg != null) {
+                    applyGlassToViewIfEligible(c, enabled, false, false);
                 }
                 styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled);
                 continue;
             }
             if (bg != null) {
-                applyGlassToViewIfEligible(c, enabled);
+                // Leaf DeepShortcutView pills get full capsule sides + App Drawer folder icon contrast tone;
+                // top action pill & OptionsPopupView rows get full capsule sides + standard frosted tone.
+                applyGlassToViewIfEligible(c, enabled, true, isLeafShortcut);
             }
             if (c instanceof ViewGroup && !isLeafShortcut) {
                 styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled);
@@ -961,6 +956,8 @@ public final class LauncherUxHooks {
     private static final class HomeOptionGlassDrawable extends Drawable {
         private final View mHost;
         private final RippleDrawable mRipple;
+        private final boolean mFullCapsule;
+        private final boolean mInnerTone;
         private final Paint mTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF mRectF = new RectF();
@@ -973,9 +970,11 @@ public final class LauncherUxHooks {
         private int mLastUiMode = -1;
         private int mAlpha = 255;
 
-        HomeOptionGlassDrawable(View host, RippleDrawable ripple) {
+        HomeOptionGlassDrawable(View host, RippleDrawable ripple, boolean fullCapsule, boolean innerTone) {
             this.mHost = host;
             this.mRipple = ripple;
+            this.mFullCapsule = fullCapsule;
+            this.mInnerTone = innerTone;
             mTintPaint.setStyle(Paint.Style.FILL);
             mBorderPaint.setStyle(Paint.Style.STROKE);
             ensureFrostedDrawable();
@@ -1007,7 +1006,7 @@ public final class LauncherUxHooks {
             boolean themeChanged = (mLastUiMode != -1 && mLastUiMode != uiMode);
             mLastUiMode = uiMode;
             float density = ctx.getResources().getDisplayMetrics().density;
-            float radius = Math.min(28f * density, h * 0.5f);
+            float radius = mFullCapsule ? (h * 0.5f) : Math.min(28f * density, h * 0.5f);
 
             mRectF.set(b);
             mPath.reset();
@@ -1043,6 +1042,14 @@ public final class LauncherUxHooks {
             if (tintA > 0) {
                 mTintPaint.setColor((frostedTint & 0x00FFFFFF) | (tintA << 24));
                 canvas.drawRect(b, mTintPaint);
+            }
+            if (mInnerTone) {
+                int hl = isDark ? 0x44000000 : 0x48FFFFFF;
+                int hlA = Math.max(0, Math.min(255, Math.round(Color.alpha(hl) * alphaF)));
+                if (hlA > 0) {
+                    mTintPaint.setColor((hl & 0x00FFFFFF) | (hlA << 24));
+                    canvas.drawRect(b, mTintPaint);
+                }
             }
 
             // 3. Touch ripple feedback
