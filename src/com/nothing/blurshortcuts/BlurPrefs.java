@@ -52,6 +52,7 @@ public final class BlurPrefs {
     public static final String KEY_RECENTS_NO_MENU_DIM = "recents_no_menu_dim";
     public static final String KEY_APP_DRAWER_BLUR = "app_drawer_blur";
     public static final String KEY_HOME_MENU_BLUR = "home_menu_blur";
+    public static final String KEY_ICON_POPUP_BLUR = "icon_popup_blur";
 
     // Home Screen & Folder Icons Blur (Nothing Launcher)
     public static final String KEY_ICONS_WORKSPACE_BLUR = "icons_workspace_blur";
@@ -188,6 +189,7 @@ public final class BlurPrefs {
             KEY_RECENTS_NO_MENU_DIM,
             KEY_APP_DRAWER_BLUR,
             KEY_HOME_MENU_BLUR,
+            KEY_ICON_POPUP_BLUR,
             KEY_ICONS_WORKSPACE_BLUR,
             KEY_ICONS_FOLDER_BLUR,
             KEY_ICONS_DRAG_BLUR,

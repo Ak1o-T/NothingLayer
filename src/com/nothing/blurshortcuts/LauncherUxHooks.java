@@ -53,15 +53,18 @@ public final class LauncherUxHooks {
     private static volatile boolean sPrefDrawerBack = true;
     private static volatile boolean sPrefThumbReach = true;
     private static volatile boolean sPrefHomeMenuBlur = true;
+    private static volatile boolean sPrefIconPopupBlur = true;
 
     private static boolean sInstalled = false;
 
     private LauncherUxHooks() {}
 
-    public static void updatePrefs(boolean drawerBack, boolean thumbReach, boolean homeMenuBlur) {
+    public static void updatePrefs(boolean drawerBack, boolean thumbReach,
+                                   boolean homeMenuBlur, boolean iconPopupBlur) {
         sPrefDrawerBack = drawerBack;
         sPrefThumbReach = thumbReach;
         sPrefHomeMenuBlur = homeMenuBlur;
+        sPrefIconPopupBlur = iconPopupBlur;
     }
 
     public static synchronized void initLauncher(ClassLoader cl) {
@@ -809,18 +812,14 @@ public final class LauncherUxHooks {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (!(param.thisObject instanceof ViewGroup)) return;
-                    ViewGroup popup = (ViewGroup) param.thisObject;
-                    if (!popup.getClass().getName().contains("OptionsPopup")) return;
-                    styleHomeOptionChildren(popup, popup, 0);
+                    applyHomePopupGlassIfMatched((ViewGroup) param.thisObject);
                 }
             };
             XC_MethodHook afterApplyHook = new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!(param.thisObject instanceof ViewGroup)) return;
-                    ViewGroup popup = (ViewGroup) param.thisObject;
-                    if (!popup.getClass().getName().contains("OptionsPopup")) return;
-                    styleHomeOptionChildren(popup, popup, 0);
+                    applyHomePopupGlassIfMatched((ViewGroup) param.thisObject);
                 }
             };
             XposedBridge.hookAllMethods(targetCls, "animateOpen", beforeApplyHook);
@@ -829,33 +828,45 @@ public final class LauncherUxHooks {
             if (optionsPopupCls != null && optionsPopupCls != targetCls) {
                 XposedBridge.hookAllMethods(optionsPopupCls, "show", afterApplyHook);
             }
-            Log.i(TAG, "Home screen OptionsPopupView frosted blur hook installed");
+            Log.i(TAG, "Home screen OptionsPopupView & PopupContainerWithArrow frosted blur hook installed");
         } catch (Throwable t) {
             Log.e(TAG, "installHomeMenuBlur failed: " + t.getMessage());
         }
     }
 
-    private static void styleHomeOptionChildren(ViewGroup rootPopup, ViewGroup vg, int depth) {
-        if (vg == null || depth > 2) return;
+    private static void applyHomePopupGlassIfMatched(ViewGroup popup) {
+        if (popup == null) return;
+        String cn = popup.getClass().getName();
+        boolean isOptions = cn.contains("OptionsPopup");
+        boolean isIconPopup = !isOptions && cn.contains("PopupContainer");
+        if (!isOptions && !isIconPopup) return;
+        boolean enabled = isOptions ? sPrefHomeMenuBlur : sPrefIconPopupBlur;
+        styleHomeOptionChildren(popup, popup, 0, enabled);
+    }
+
+    private static void styleHomeOptionChildren(ViewGroup rootPopup, ViewGroup vg, int depth, boolean enabled) {
+        if (vg == null || depth > 3) return;
         int n = vg.getChildCount();
         for (int i = 0; i < n; i++) {
             View c = vg.getChildAt(i);
             if (c == null || c.getVisibility() != View.VISIBLE) continue;
+            if (c instanceof android.widget.ImageView) continue;
             Drawable bg = c.getBackground();
-            boolean isOptionRow = (bg != null) && (c.getClass().getName().contains("DeepShortcut")
-                    || c.getClass().getName().contains("Option")
+            String cn = c.getClass().getName();
+            boolean isOptionRow = (bg != null) && (cn.contains("DeepShortcut")
+                    || cn.contains("Option")
+                    || cn.contains("Shortcut")
                     || depth == 0);
-            if (!isOptionRow && bg != null && depth <= 1) {
+            if (!isOptionRow && bg != null && depth <= 2) {
                 float density = c.getResources().getDisplayMetrics().density;
                 int h = c.getHeight();
                 int w = c.getWidth();
-                if (h >= Math.round(36f * density) && h <= Math.round(96f * density)
-                        && w >= Math.round(120f * density)) {
+                if ((h == 0 && w == 0) || (h >= Math.round(34f * density) && w >= Math.round(80f * density))) {
                     isOptionRow = true;
                 }
             }
             if (isOptionRow) {
-                if (sPrefHomeMenuBlur) {
+                if (enabled) {
                     if (!(bg instanceof HomeOptionGlassDrawable)) {
                         c.setTag(TAG_HOME_OPT_ORIG_BG, bg);
                         RippleDrawable ripple = (bg instanceof RippleDrawable) ? (RippleDrawable) bg : null;
@@ -869,7 +880,7 @@ public final class LauncherUxHooks {
                     }
                 }
             } else if (c instanceof ViewGroup) {
-                styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1);
+                styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled);
             }
         }
     }
@@ -923,7 +934,7 @@ public final class LauncherUxHooks {
             boolean themeChanged = (mLastUiMode != -1 && mLastUiMode != uiMode);
             mLastUiMode = uiMode;
             float density = ctx.getResources().getDisplayMetrics().density;
-            float radius = h * 0.5f;
+            float radius = Math.min(28f * density, h * 0.5f);
 
             mRectF.set(b);
             mPath.reset();

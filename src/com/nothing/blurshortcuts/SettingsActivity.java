@@ -3355,7 +3355,11 @@ public class SettingsActivity extends Activity {
                 BlurPrefs.KEY_GLASS_BACK_BORDER, uiRefreshers,
                 null);
         addGlassZoneCard(body, s("glass_zone_home_menu"),
-                BlurPrefs.KEY_HOME_MENU_BLUR, null,
+                null,
+                new ToggleItem[]{
+                        new ToggleItem(BlurPrefs.KEY_HOME_MENU_BLUR, s("home_menu_opts_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_ICON_POPUP_BLUR, s("home_menu_icon_t"), null)
+                },
                 BlurPrefs.KEY_GLASS_HOME_MENU_BLUR, BlurPrefs.DEFAULT_GLASS_HOME_MENU_BLUR, 100, "%",
                 BlurPrefs.KEY_GLASS_HOME_MENU_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_HOME_MENU_BORDER, uiRefreshers,

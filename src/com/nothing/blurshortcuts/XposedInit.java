@@ -477,7 +477,8 @@ public class XposedInit implements IXposedHookLoadPackage {
         MotionHooks.updatePrefs(sPrefAppTransitionBlur, sPrefHunFly, sPrefVolumeMotion, sPrefGlassCornerRadius,
                 sPrefNotifPopupExpo, sPrefShadeQsExpo, sPrefHapticNoThrottle);
         boolean homeMenuBlur = getBool(map, BlurPrefs.KEY_HOME_MENU_BLUR, true);
-        LauncherUxHooks.updatePrefs(sPrefDrawerBack, sPrefThumbReach, homeMenuBlur);
+        boolean iconPopupBlur = getBool(map, BlurPrefs.KEY_ICON_POPUP_BLUR, true);
+        LauncherUxHooks.updatePrefs(sPrefDrawerBack, sPrefThumbReach, homeMenuBlur, iconPopupBlur);
         LauncherPerfAndAnimHooks.updatePrefs(sPrefLauncherGestureLean, sPrefLauncherAnimExpo);
         NavigationHooks.updatePrefs(sPrefNavHandleWidth, sPrefNavHandleFollow, sPrefBackGestureAosp, sPrefImeHideButton);
         LockscreenHooks.updatePrefs(sPrefLsShortcutSpacing, sPrefLsHideNavHandle, sPrefLsUnlockSoundOnce,
