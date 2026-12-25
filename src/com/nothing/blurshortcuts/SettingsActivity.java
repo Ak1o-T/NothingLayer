@@ -3078,7 +3078,7 @@ public class SettingsActivity extends Activity {
                 boolean ok = false;
                 try {
                     Process p = Runtime.getRuntime().exec(new String[]{
-                            "su", "-c", "pkill -TERM -x com.android.systemui; am force-stop com.nothing.launcher"
+                            "su", "-c", "killall com.android.systemui; am force-stop com.nothing.launcher"
                     });
                     if (p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
                         ok = (p.exitValue() == 0);

@@ -6,7 +6,7 @@
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `d590cecc5c0b…40536a2`).
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `1cf135600543…80379afb`).
 - **Безопасность и надёжность (P0):** валидация APK + потоковый лимит 50 МиБ и реальный 60с таймаут `su` (отдельный reader-поток) в `UpdateChecker`; `sPrefIconGenEnabled`-гард; `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` (UID 2000 → `SecurityException`, подтверждено); актуальные `DisplayMetrics` при повороте в `NavigationHooks`; main-looper гард `refreshLive()` в `AppDrawerGlassHooks`.
 - **Пресеты стекла (`SettingsActivity.java`):** 4 встроенных пресета выровнены по всем 8 зонам (`35/25`, `58/58`, `78/75`, `100/90`) и больше не перезаписывают обводки (`border`) и `tint`. Дефолты сброса (`BlurPrefs.DEFAULT_GLASS_*`) без изменений.
 - **Калибровка и миграция (`BlurPrefs.java`, `XposedInit.java`, `PrefsProvider.java`):**
