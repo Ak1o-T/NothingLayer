@@ -194,6 +194,7 @@ public final class AppStrings {
         en.put("glass_zone_power", "Power menu");
         en.put("glass_zone_overlay", "Screenshot & clipboard overlay");
         en.put("glass_zone_drawer", "App drawer");
+        en.put("glass_zone_back", "Back gesture");
         en.put("glass_preview_btn", "Preview");
         en.put("glass_preview_hun_title", "NothingLayer Preview");
         en.put("glass_preview_hun_text", "Live frosted glass pop-up notification");
@@ -393,6 +394,7 @@ public final class AppStrings {
         ru.put("glass_zone_power", "Меню питания");
         ru.put("glass_zone_overlay", "Оверлей скриншота и буфера обмена");
         ru.put("glass_zone_drawer", "Меню приложений");
+        ru.put("glass_zone_back", "Жест «Назад»");
         ru.put("glass_preview_btn", "Показать");
         ru.put("glass_preview_hun_title", "Предпросмотр NothingLayer");
         ru.put("glass_preview_hun_text", "Тестовое всплывающее уведомление с матовым стеклом");
@@ -592,6 +594,7 @@ public final class AppStrings {
         zh.put("glass_zone_power", "电源菜单");
         zh.put("glass_zone_overlay", "截图与剪贴板浮层");
         zh.put("glass_zone_drawer", "应用抽屉");
+        zh.put("glass_zone_back", "返回手势");
         zh.put("glass_preview_btn", "预览");
         zh.put("glass_preview_hun_title", "NothingLayer 预览");
         zh.put("glass_preview_hun_text", "实时毛玻璃悬浮通知预览");
@@ -791,6 +794,7 @@ public final class AppStrings {
         es.put("glass_zone_power", "Menú de encendido");
         es.put("glass_zone_overlay", "Overlay de captura y portapapeles");
         es.put("glass_zone_drawer", "Cajón de aplicaciones");
+        es.put("glass_zone_back", "Gesto de retroceso");
         es.put("glass_preview_btn", "Probar");
         es.put("glass_preview_hun_title", "Vista previa de NothingLayer");
         es.put("glass_preview_hun_text", "Notificación emergente con cristal esmerilado");
@@ -990,6 +994,7 @@ public final class AppStrings {
         de.put("glass_zone_power", "Ein/Aus-Menü");
         de.put("glass_zone_overlay", "Screenshot- & Zwischenablage-Overlay");
         de.put("glass_zone_drawer", "App-Drawer");
+        de.put("glass_zone_back", "Zurück-Geste");
         de.put("glass_preview_btn", "Testen");
         de.put("glass_preview_hun_title", "NothingLayer Vorschau");
         de.put("glass_preview_hun_text", "Live-Milchglas Pop-up-Benachrichtigung");
@@ -1189,6 +1194,7 @@ public final class AppStrings {
         fr.put("glass_zone_power", "Menu d'alimentation");
         fr.put("glass_zone_overlay", "Aperçu capture et presse-papiers");
         fr.put("glass_zone_drawer", "Tiroir d'applications");
+        fr.put("glass_zone_back", "Geste Retour");
         fr.put("glass_preview_btn", "Tester");
         fr.put("glass_preview_hun_title", "Aperçu NothingLayer");
         fr.put("glass_preview_hun_text", "Notification flottante en verre dépoli");
@@ -1388,6 +1394,7 @@ public final class AppStrings {
         pt.put("glass_zone_power", "Menu de energia");
         pt.put("glass_zone_overlay", "Overlay de captura e área de transferência");
         pt.put("glass_zone_drawer", "Gaveta de apps");
+        pt.put("glass_zone_back", "Gesto Voltar");
         pt.put("glass_preview_btn", "Testar");
         pt.put("glass_preview_hun_title", "Prévia do NothingLayer");
         pt.put("glass_preview_hun_text", "Notificação flutuante com vidro fosco");
@@ -1587,6 +1594,7 @@ public final class AppStrings {
         ja.put("glass_zone_power", "電源メニュー");
         ja.put("glass_zone_overlay", "スクショ・クリップボード");
         ja.put("glass_zone_drawer", "アプリドロワー");
+        ja.put("glass_zone_back", "戻るジェスチャー");
         ja.put("glass_preview_btn", "プレビュー");
         ja.put("glass_preview_hun_title", "NothingLayer プレビュー");
         ja.put("glass_preview_hun_text", "フロストガラスのポップアップ通知テスト");
@@ -1786,6 +1794,7 @@ public final class AppStrings {
         ko.put("glass_zone_power", "전원 메뉴");
         ko.put("glass_zone_overlay", "스크린샷 및 클립보드 오버레이");
         ko.put("glass_zone_drawer", "앱 서랍");
+        ko.put("glass_zone_back", "뒤로가기 제스처");
         ko.put("glass_preview_btn", "미리보기");
         ko.put("glass_preview_hun_title", "NothingLayer 미리보기");
         ko.put("glass_preview_hun_text", "프로스트 글래스 팝업 알림 테스트");
@@ -1985,6 +1994,7 @@ public final class AppStrings {
         uk.put("glass_zone_power", "Меню живлення");
         uk.put("glass_zone_overlay", "Оверлей скріншота та буфера обміну");
         uk.put("glass_zone_drawer", "Меню додатків");
+        uk.put("glass_zone_back", "Жест «Назад»");
         uk.put("glass_preview_btn", "Показати");
         uk.put("glass_preview_hun_title", "Попередній перегляд NothingLayer");
         uk.put("glass_preview_hun_text", "Тестове спливаюче сповіщення з матовим склом");

@@ -516,6 +516,8 @@ public class XposedInit implements IXposedHookLoadPackage {
         int gOverO = getInt(map, BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         int gDrawerB = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR);
         int gDrawerO = getInt(map, BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
+        int gBackB = getInt(map, BlurPrefs.KEY_GLASS_BACK_BLUR, BlurPrefs.DEFAULT_GLASS_BACK_BLUR);
+        int gBackO = getInt(map, BlurPrefs.KEY_GLASS_BACK_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY);
         if (needsV2ToV3) {
             if (map.containsKey(BlurPrefs.KEY_GLASS_HUN_BLUR)) gHunB = migrateV2V3Blur(gHunB, 64);
             if (map.containsKey(BlurPrefs.KEY_GLASS_VOL_BLUR)) gVolB = migrateV2V3Blur(gVolB, 64);
@@ -563,6 +565,8 @@ public class XposedInit implements IXposedHookLoadPackage {
         GlassStyleConfig.updateBorders(gHunBorder, gVolBorder, gRecBorder, gWidBorder, gToastBorder, gPowerBorder, gOverBorder);
         boolean gDrawerBorder = getBool(map, BlurPrefs.KEY_GLASS_DRAWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
         GlassStyleConfig.updateDrawerGlass(gDrawerB, gDrawerO, gDrawerBorder);
+        boolean gBackBorder = getBool(map, BlurPrefs.KEY_GLASS_BACK_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER);
+        GlassStyleConfig.updateBackGlass(gBackB, gBackO, gBackBorder);
         return widgetBlurChanged;
     }
 

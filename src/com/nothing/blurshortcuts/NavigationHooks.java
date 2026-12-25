@@ -561,7 +561,7 @@ public final class NavigationHooks {
 
                         // 1. Hardware SurfaceFlinger BackgroundBlurDrawable matching exact capsule geometry
                         float density = c.getResources().getDisplayMetrics().density;
-                        int blurPx = Math.round(GlassStyleConfig.sOverlayBlurDp * density);
+                        int blurPx = Math.round(GlassStyleConfig.sBackBlurDp * density);
                         if (blurPx > 0 && bgAlpha255 > 4 && width > 2f && halfH > 1f && s > 0.05f
                                 && fGetVri != null && fCreateBbd != null && fSetBlurR != null) {
                             Drawable bd = (self.getTag(TAG_BACK_BLUR) instanceof Drawable)
@@ -634,9 +634,9 @@ public final class NavigationHooks {
                             hideBackBlur(self);
                         }
 
-                        // 2. Translucent frosted glass tint (Nothing / Material You + Overlay density)
+                        // 2. Translucent frosted glass tint (Nothing / Material You + Back Gesture density)
                         int baseTint = night ? 0x991C1D21 : 0xA8F2F3F7;
-                        int frostedTint = GlassStyleConfig.adjustTintColor(c, baseTint, night, GlassStyleConfig.sOverlayOpacity);
+                        int frostedTint = GlassStyleConfig.adjustTintColor(c, baseTint, night, GlassStyleConfig.sBackOpacity);
                         int tintA = Math.max(0, Math.min(255, Math.round(android.graphics.Color.alpha(frostedTint) * bgAlpha)));
                         bgPaint.setColor((frostedTint & 0x00FFFFFF) | (tintA << 24));
                         arrowPaint.setColor(cachedArrowColor);
@@ -660,7 +660,7 @@ public final class NavigationHooks {
                         if (tintA > 0) {
                             canvas.drawPath(bgPath, bgPaint);
                         }
-                        if (GlassStyleConfig.sOverlayBorder && bgAlpha255 > 4) {
+                        if (GlassStyleConfig.sBackBorder && bgAlpha255 > 4) {
                             int sc = night ? GlassStyleConfig.GLASS_STROKE_COLOR_DARK : GlassStyleConfig.GLASS_STROKE_COLOR_LIGHT;
                             int sa = Math.max(0, Math.min(255, Math.round(android.graphics.Color.alpha(sc) * bgAlpha)));
                             backBorderPaint.setColor((sc & 0x00FFFFFF) | (sa << 24));

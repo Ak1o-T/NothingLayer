@@ -3348,6 +3348,12 @@ public class SettingsActivity extends Activity {
                 BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
                 BlurPrefs.KEY_GLASS_DRAWER_BORDER, uiRefreshers,
                 new Runnable() { @Override public void run() { previewAppDrawer(); } });
+        addGlassZoneCard(body, s("glass_zone_back"),
+                BlurPrefs.KEY_BACK_GESTURE_AOSP, null,
+                BlurPrefs.KEY_GLASS_BACK_BLUR, BlurPrefs.DEFAULT_GLASS_BACK_BLUR, 100, "%",
+                BlurPrefs.KEY_GLASS_BACK_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
+                BlurPrefs.KEY_GLASS_BACK_BORDER, uiRefreshers,
+                null);
 
         sv.addView(body, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -3385,6 +3391,8 @@ public class SettingsActivity extends Activity {
                         .putInt(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY)
                         .putInt(BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR)
                         .putInt(BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY)
+                        .putInt(BlurPrefs.KEY_GLASS_BACK_BLUR, BlurPrefs.DEFAULT_GLASS_BACK_BLUR)
+                        .putInt(BlurPrefs.KEY_GLASS_BACK_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY)
                         .putBoolean(BlurPrefs.KEY_GLASS_HUN_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_VOL_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_RECENTS_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
@@ -3393,6 +3401,7 @@ public class SettingsActivity extends Activity {
                         .putBoolean(BlurPrefs.KEY_GLASS_POWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_OVERLAY_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_DRAWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
+                        .putBoolean(BlurPrefs.KEY_GLASS_BACK_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .apply();
                 for (Runnable r : uiRefreshers) r.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
@@ -3775,7 +3784,8 @@ public class SettingsActivity extends Activity {
             BlurPrefs.KEY_GLASS_TOAST_BLUR,
             BlurPrefs.KEY_GLASS_POWER_BLUR,
             BlurPrefs.KEY_GLASS_OVERLAY_BLUR,
-            BlurPrefs.KEY_GLASS_DRAWER_BLUR
+            BlurPrefs.KEY_GLASS_DRAWER_BLUR,
+            BlurPrefs.KEY_GLASS_BACK_BLUR
     };
 
     private static final int[] ALL_GLASS_BLUR_DEFS = new int[]{
@@ -3786,7 +3796,8 @@ public class SettingsActivity extends Activity {
             BlurPrefs.DEFAULT_GLASS_TOAST_BLUR,
             BlurPrefs.DEFAULT_GLASS_POWER_BLUR,
             BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR,
-            BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR
+            BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR,
+            BlurPrefs.DEFAULT_GLASS_BACK_BLUR
     };
 
     private static final String[] ALL_GLASS_OPACITY_KEYS = new String[]{
@@ -3797,7 +3808,8 @@ public class SettingsActivity extends Activity {
             BlurPrefs.KEY_GLASS_TOAST_OPACITY,
             BlurPrefs.KEY_GLASS_POWER_OPACITY,
             BlurPrefs.KEY_GLASS_OVERLAY_OPACITY,
-            BlurPrefs.KEY_GLASS_DRAWER_OPACITY
+            BlurPrefs.KEY_GLASS_DRAWER_OPACITY,
+            BlurPrefs.KEY_GLASS_BACK_OPACITY
     };
 
     private static final String[] ALL_GLASS_BORDER_KEYS = new String[]{
@@ -3808,7 +3820,8 @@ public class SettingsActivity extends Activity {
             BlurPrefs.KEY_GLASS_TOAST_BORDER,
             BlurPrefs.KEY_GLASS_POWER_BORDER,
             BlurPrefs.KEY_GLASS_OVERLAY_BORDER,
-            BlurPrefs.KEY_GLASS_DRAWER_BORDER
+            BlurPrefs.KEY_GLASS_DRAWER_BORDER,
+            BlurPrefs.KEY_GLASS_BACK_BORDER
     };
 
     private void addGlassPresetsCard(LinearLayout body, final List<Runnable> uiRefreshers) {
@@ -4445,6 +4458,8 @@ public class SettingsActivity extends Activity {
         s.add(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY);
         s.add(BlurPrefs.KEY_GLASS_DRAWER_BLUR);
         s.add(BlurPrefs.KEY_GLASS_DRAWER_OPACITY);
+        s.add(BlurPrefs.KEY_GLASS_BACK_BLUR);
+        s.add(BlurPrefs.KEY_GLASS_BACK_OPACITY);
         s.add(BlurPrefs.KEY_GLASS_HUN_BORDER);
         s.add(BlurPrefs.KEY_GLASS_VOL_BORDER);
         s.add(BlurPrefs.KEY_GLASS_RECENTS_BORDER);
@@ -4453,6 +4468,7 @@ public class SettingsActivity extends Activity {
         s.add(BlurPrefs.KEY_GLASS_POWER_BORDER);
         s.add(BlurPrefs.KEY_GLASS_OVERLAY_BORDER);
         s.add(BlurPrefs.KEY_GLASS_DRAWER_BORDER);
+        s.add(BlurPrefs.KEY_GLASS_BACK_BORDER);
         s.add(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS);
         s.add(BlurPrefs.KEY_APP_THEME);
         s.add(BlurPrefs.KEY_DARK_AMOLED);
