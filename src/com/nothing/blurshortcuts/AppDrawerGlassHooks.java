@@ -1969,7 +1969,7 @@ public final class AppDrawerGlassHooks {
         return false;
     }
 
-    private static boolean isInsideSmartFullSheet(View v) {
+    static boolean isInsideSmartFullSheet(View v) {
         if (v == null || sSmartFullSheetCls == null) return false;
         android.view.ViewParent p = v.getParent();
         while (p != null) {
@@ -2777,7 +2777,7 @@ public final class AppDrawerGlassHooks {
         XposedBridge.hookAllMethods(smartFullSheetCls, "onCloseComplete", closeSheetHook);
         XposedBridge.hookAllMethods(smartFullSheetCls, "onDetachedFromWindow", closeSheetHook);
 
-        // Keep maskView suppressed during scroll/open animations on SmartFullSheet
+        // Keep maskView, scroll_mask & title_container background suppressed during scroll/open animations
         Class<?> drawCls = smartFullSheetCls;
         while (drawCls != null && !drawCls.getName().startsWith("android.")) {
             try {
@@ -2786,13 +2786,25 @@ public final class AppDrawerGlassHooks {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
                         if (!sPrefEnabled || !smartFullSheetCls.isInstance(param.thisObject)) return;
+                        View sheet = (View) param.thisObject;
                         if (sSmartSheetMaskViewField != null) {
                             try {
-                                Object mvObj = sSmartSheetMaskViewField.get(param.thisObject);
+                                Object mvObj = sSmartSheetMaskViewField.get(sheet);
                                 if (mvObj instanceof View) {
                                     suppressMaskView((View) mvObj, true);
                                 }
                             } catch (Throwable ignored) {}
+                        }
+                        Object smTag = sheet.getTag(TAG_SHEET_SCROLL_MASK);
+                        if (smTag instanceof View) {
+                            suppressMaskView((View) smTag, true);
+                        }
+                        Object tcTag = sheet.getTag(TAG_SHEET_TITLE_CONTAINER);
+                        if (tcTag instanceof View) {
+                            View tc = (View) tcTag;
+                            if (tc.getBackground() != null) {
+                                clearOrRestoreBg(tc, true);
+                            }
                         }
                     }
                 });
@@ -2807,9 +2819,45 @@ public final class AppDrawerGlassHooks {
     }
 
     private static final int TAG_ORIG_MASK_VIS = 0x7e0b8215;
+    private static final int TAG_SHEET_TITLE_CONTAINER = 0x7e0b8216;
+    private static final int TAG_SHEET_SCROLL_MASK = 0x7e0b8217;
+    private static int sIdTitleContainer = -1;
+    private static int sIdScrollMask = -1;
+
+    private static void ensureSmartSheetIds(View sheet) {
+        if (sIdTitleContainer != -1 && sIdScrollMask != -1) return;
+        try {
+            android.content.res.Resources res = sheet.getResources();
+            String pkg = sheet.getContext().getPackageName();
+            if (sIdTitleContainer == -1) {
+                sIdTitleContainer = res.getIdentifier("title_container", "id", pkg);
+            }
+            if (sIdScrollMask == -1) {
+                sIdScrollMask = res.getIdentifier("scroll_mask", "id", pkg);
+            }
+        } catch (Throwable ignored) {
+            if (sIdTitleContainer == -1) sIdTitleContainer = 0;
+            if (sIdScrollMask == -1) sIdScrollMask = 0;
+        }
+    }
 
     private static void suppressSmartSheetMask(View sheet, boolean suppress) {
         if (sheet == null) return;
+        ensureSmartSheetIds(sheet);
+        if (sIdTitleContainer > 0) {
+            View tc = sheet.findViewById(sIdTitleContainer);
+            if (tc != null) {
+                sheet.setTag(TAG_SHEET_TITLE_CONTAINER, tc);
+                clearOrRestoreBg(tc, suppress);
+            }
+        }
+        if (sIdScrollMask > 0) {
+            View sm = sheet.findViewById(sIdScrollMask);
+            if (sm != null) {
+                sheet.setTag(TAG_SHEET_SCROLL_MASK, sm);
+                suppressMaskView(sm, suppress);
+            }
+        }
         if (sSmartSheetMaskViewField != null) {
             try {
                 Object mvObj = sSmartSheetMaskViewField.get(sheet);
