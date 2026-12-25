@@ -87,6 +87,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static volatile int sHunStateGen = 1;
     private static volatile int sGroupStateGen = 1;
     private static volatile boolean sShadeExpandedCached = false;
+    private static volatile boolean sShadeExpandedHookActive = false;
     private static volatile long sShadeExpandedCheckUptime = 0L;
     private static volatile float sLsToShadeProgress = 0.0f;
     private static volatile float sFractionToShade = 0.0f;
@@ -229,6 +230,11 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static Method sIsDrawingAppearAnimationMethod = null;
     private static Field sOutlineRectField = null;
     private static Field sAppearAnimationRectField = null;
+    private static Field sDrawingAppearAnimationField = null;
+    private static Field sCustomOutlineField = null;
+    private static Field sShelfIconsField = null;
+    private static Method sShelfIconsGetActualWidthMethod = null;
+    private static boolean sShelfIconsMethodLookedUp = false;
     private static final Rect sTmpClipRect = new Rect();
     private static volatile long sLastHunDiagUptime = 0L;
     private static Method sIsChildInGroupMethod = null;
@@ -278,6 +284,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final int TAG_KEY_ROW_GROUP_CACHE = 0x7e0b9120;
     private static final int TAG_KEY_IS_NORMAL_BG = 0x7e0b9121;
     private static final int TAG_KEY_SHOW_NO_BG = 0x7e0b9122;
+    private static final int TAG_KEY_SHELF_ALIGNED_RIGHT = 0x7e0b9123;
     private static final Object NO_RIPPLE_SENTINEL = new Object();
     private static volatile boolean sLauncherInitialized = false;
     private static volatile boolean sLauncherInitializing = false;
@@ -2036,7 +2043,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 Class<?> nsslCls = cl.loadClass("com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout");
                 try { sNsslIsExpandedMethod = nsslCls.getMethod("isExpanded"); sNsslIsExpandedMethod.setAccessible(true); } catch (Throwable ignored) {}
                 try {
-                    XposedBridge.hookAllMethods(nsslCls, "setIsExpanded", new XC_MethodHook() {
+                    Set<XC_MethodHook.Unhook> expHooks = XposedBridge.hookAllMethods(nsslCls, "setIsExpanded", new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                             sNsslView = (View) param.thisObject;
@@ -2054,6 +2061,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                             }
                         }
                     });
+                    if (expHooks != null && !expHooks.isEmpty()) {
+                        sShadeExpandedHookActive = true;
+                    }
                 } catch (Throwable ignored) {}
                 XposedBridge.hookAllConstructors(nsslCls, new XC_MethodHook() {
                     @Override
@@ -2302,6 +2312,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 sIsOnKeyguardMethod.setAccessible(true);
                 try { sGetAppearAnimationFractionMethod = anvCls.getMethod("getAppearAnimationFraction"); sGetAppearAnimationFractionMethod.setAccessible(true); } catch (Throwable ignored) {}
                 try { sIsDrawingAppearAnimationMethod = anvCls.getMethod("isDrawingAppearAnimation"); sIsDrawingAppearAnimationMethod.setAccessible(true); } catch (Throwable ignored) {}
+                try { sDrawingAppearAnimationField = anvCls.getDeclaredField("mDrawingAppearAnimation"); sDrawingAppearAnimationField.setAccessible(true); } catch (Throwable ignored) {}
                 try { sAppearAnimationRectField = anvCls.getDeclaredField("mAppearAnimationRect"); sAppearAnimationRectField.setAccessible(true); } catch (Throwable ignored) {}
             } catch (Throwable ignored) {}
             try {
@@ -2309,6 +2320,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 try { sGetOutlineRectMethod = eovCls.getMethod("getOutlineRect"); sGetOutlineRectMethod.setAccessible(true); } catch (Throwable ignored) {}
                 try { sGetOutlineAlphaMethod = eovCls.getMethod("getOutlineAlpha"); sGetOutlineAlphaMethod.setAccessible(true); } catch (Throwable ignored) {}
                 try { sHasCustomOutlineMethod = eovCls.getMethod("hasCustomOutline"); sHasCustomOutlineMethod.setAccessible(true); } catch (Throwable ignored) {}
+                try { sCustomOutlineField = eovCls.getDeclaredField("mCustomOutline"); sCustomOutlineField.setAccessible(true); } catch (Throwable ignored) {}
                 try { sOutlineRectField = eovCls.getDeclaredField("mOutlineRect"); sOutlineRectField.setAccessible(true); } catch (Throwable ignored) {}
             } catch (Throwable ignored) {}
             try { sIsColorizedMethod = notifRowClass.getMethod("isColorized"); sIsColorizedMethod.setAccessible(true); } catch (Throwable ignored) {}
@@ -2325,6 +2337,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
             if (shelfCls != null) {
                 try { sShelfActualWidthField = shelfCls.getDeclaredField("mActualWidth"); sShelfActualWidthField.setAccessible(true); } catch (Throwable ignored) {}
+                try { sShelfIconsField = shelfCls.getDeclaredField("mShelfIcons"); sShelfIconsField.setAccessible(true); } catch (Throwable ignored) {}
             }
 
             try { sBackgroundTopField = notifBgClass.getDeclaredField("mBackgroundTop"); sBackgroundTopField.setAccessible(true); } catch (Throwable ignored) {}
@@ -2936,10 +2949,16 @@ public class XposedInit implements IXposedHookLoadPackage {
                         }
                         if (actualWidth <= 0 || actualWidth >= bgView.getWidth()) {
                             try {
-                                Object shelfIcons = XposedHelpers.getObjectField(row, "mShelfIcons");
+                                Object shelfIcons = (sShelfIconsField != null) ? sShelfIconsField.get(row) : null;
                                 if (shelfIcons != null) {
-                                    int iw = (Integer) XposedHelpers.callMethod(shelfIcons, "getActualWidth");
-                                    if (iw > 0 && iw < bgView.getWidth()) actualWidth = iw;
+                                    if (!sShelfIconsMethodLookedUp) {
+                                        sShelfIconsGetActualWidthMethod = HookUtils.findMethodSafe(shelfIcons.getClass(), "getActualWidth");
+                                        sShelfIconsMethodLookedUp = true;
+                                    }
+                                    if (sShelfIconsGetActualWidthMethod != null) {
+                                        int iw = (Integer) sShelfIconsGetActualWidthMethod.invoke(shelfIcons);
+                                        if (iw > 0 && iw < bgView.getWidth()) actualWidth = iw;
+                                    }
                                 }
                             } catch (Throwable ignored) {}
                         }
@@ -2947,17 +2966,16 @@ public class XposedInit implements IXposedHookLoadPackage {
                     if (actualWidth <= 0) actualWidth = bgView.getWidth();
 
                     int actualHeight = 0;
-                    if (row != null) {
+                    if (sActualHeightField != null) {
+                        try { actualHeight = sActualHeightField.getInt(bgView); } catch (Throwable ignored) {}
+                    }
+                    if (actualHeight <= 0 && row != null && sGetActualHeightMethod != null) {
                         try {
-                            int rh = (sGetActualHeightMethod != null) ? (Integer) sGetActualHeightMethod.invoke(row)
-                                    : (Integer) XposedHelpers.callMethod(row, "getActualHeight");
+                            int rh = (Integer) sGetActualHeightMethod.invoke(row);
                             if (rh > 0) {
                                 actualHeight = rh;
                             }
                         } catch (Throwable ignored) {}
-                    }
-                    if (actualHeight <= 0 && sActualHeightField != null) {
-                        try { actualHeight = sActualHeightField.getInt(bgView); } catch (Throwable ignored) {}
                     }
                     if (actualHeight <= 0) actualHeight = bgView.getHeight();
 
@@ -2972,15 +2990,22 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                     boolean alignedRight = false;
                     if (isShelf) {
-                        try {
-                            if (!sAlignedRightLookedUp) {
-                                sIsAlignedToRightMethod = HookUtils.findMethodSafe(bgView.getClass(), "isAlignedToRight");
-                                sAlignedRightLookedUp = true;
-                            }
-                            if (sIsAlignedToRightMethod != null) {
-                                alignedRight = (Boolean) sIsAlignedToRightMethod.invoke(bgView);
-                            }
-                        } catch (Throwable ignored) {}
+                        int layoutDir = bgView.getLayoutDirection();
+                        Object arTag = bgView.getTag(TAG_KEY_SHELF_ALIGNED_RIGHT);
+                        if (arTag instanceof int[] && ((int[]) arTag)[0] == layoutDir) {
+                            alignedRight = (((int[]) arTag)[1] == 1);
+                        } else {
+                            try {
+                                if (!sAlignedRightLookedUp) {
+                                    sIsAlignedToRightMethod = HookUtils.findMethodSafe(bgView.getClass(), "isAlignedToRight");
+                                    sAlignedRightLookedUp = true;
+                                }
+                                if (sIsAlignedToRightMethod != null) {
+                                    alignedRight = (Boolean) sIsAlignedToRightMethod.invoke(bgView);
+                                }
+                            } catch (Throwable ignored) {}
+                            bgView.setTag(TAG_KEY_SHELF_ALIGNED_RIGHT, new int[]{ layoutDir, alignedRight ? 1 : 0 });
+                        }
                     }
 
                     int drawLeft = alignedRight ? (bgView.getWidth() - actualWidth) : 0;
@@ -2994,14 +3019,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                     if (isHun && row != null) {
                         int offX = bgView.getLeft();
                         int offY = bgView.getTop();
-                        boolean drawingAppear = false;
-                        if (sIsDrawingAppearAnimationMethod != null) {
-                            try { drawingAppear = Boolean.TRUE.equals(sIsDrawingAppearAnimationMethod.invoke(row)); } catch (Throwable ignored) {}
-                        }
-                        boolean customOutline = false;
-                        if (sHasCustomOutlineMethod != null) {
-                            try { customOutline = Boolean.TRUE.equals(sHasCustomOutlineMethod.invoke(row)); } catch (Throwable ignored) {}
-                        }
+                        boolean drawingAppear = isDrawingAppearAnimationFast(row);
+                        boolean customOutline = hasCustomOutlineFast(row);
                         if (drawingAppear || customOutline) {
                             Rect oRect = getRowOutlineRect(row);
                             if (oRect != null) {
@@ -3741,16 +3760,21 @@ public class XposedInit implements IXposedHookLoadPackage {
             final View bgView = root.findViewById(sIdVolumeBg);
             if (bgView != null) {
                 setupVolumeCapsuleBlur(bgView, tintColor, strokeWidth, strokeColor);
-                final WeakReference<View> volRootRef = new WeakReference<>(root);
-                SurfaceLumaSampler.attachOrUpdate(bgView, tintColor, new SurfaceLumaSampler.Callback() {
-                    @Override
-                    public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
-                        View r = volRootRef.get();
-                        if (r != null && r.isAttachedToWindow()) {
-                            SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, false, true, true);
+                if (!SurfaceLumaSampler.isAttached(bgView)) {
+                    final WeakReference<View> volRootRef = new WeakReference<>(root);
+                    SurfaceLumaSampler.attachOrUpdate(bgView, tintColor, new SurfaceLumaSampler.Callback() {
+                        @Override
+                        public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
+                            View r = volRootRef.get();
+                            if (r != null && r.isAttachedToWindow()) {
+                                SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, true, true, true);
+                            }
                         }
-                    }
-                });
+                    });
+                    SurfaceLumaSampler.setRestoreScope(bgView, root);
+                } else {
+                    SurfaceLumaSampler.updateTint(bgView, tintColor);
+                }
             }
         }
 
@@ -3759,18 +3783,23 @@ public class XposedInit implements IXposedHookLoadPackage {
             final View ringerBg = root.findViewById(sIdRingerBg);
             if (ringerBg != null) {
                 setupVolumeCapsuleBlur(ringerBg, tintColor, strokeWidth, strokeColor);
-                final ViewParent ringerParent = ringerBg.getParent();
-                final View ringerScope = (ringerParent instanceof View) ? (View) ringerParent : ringerBg;
-                final WeakReference<View> ringerRef = new WeakReference<>(ringerScope);
-                SurfaceLumaSampler.attachOrUpdate(ringerBg, tintColor, new SurfaceLumaSampler.Callback() {
-                    @Override
-                    public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
-                        View scope = ringerRef.get();
-                        if (scope != null && scope.isAttachedToWindow()) {
-                            SurfaceLumaSampler.applyToSubtree(scope, fgColor, secondaryColor, false, true, true);
+                if (!SurfaceLumaSampler.isAttached(ringerBg)) {
+                    final ViewParent ringerParent = ringerBg.getParent();
+                    final View ringerScope = (ringerParent instanceof View) ? (View) ringerParent : ringerBg;
+                    final WeakReference<View> ringerRef = new WeakReference<>(ringerScope);
+                    SurfaceLumaSampler.attachOrUpdate(ringerBg, tintColor, new SurfaceLumaSampler.Callback() {
+                        @Override
+                        public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
+                            View scope = ringerRef.get();
+                            if (scope != null && scope.isAttachedToWindow()) {
+                                SurfaceLumaSampler.applyToSubtree(scope, fgColor, secondaryColor, true, true, true);
+                            }
                         }
-                    }
-                });
+                    });
+                    SurfaceLumaSampler.setRestoreScope(ringerBg, ringerScope);
+                } else {
+                    SurfaceLumaSampler.updateTint(ringerBg, tintColor);
+                }
             }
         }
 
@@ -4270,16 +4299,20 @@ public class XposedInit implements IXposedHookLoadPackage {
                 isDark, GlassStyleConfig.sHunOpacity, GlassStyleConfig.HUN_LIGHT_TINT_ALPHA_BOOST);
         int baseTintAlpha = Color.alpha(frostedColor);
         if (row != null && combinedAlpha > 0.1f) {
-            final WeakReference<View> hunRowRef = new WeakReference<>(row);
-            SurfaceLumaSampler.attachOrUpdate(bgView, frostedColor, new SurfaceLumaSampler.Callback() {
-                @Override
-                public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
-                    View r = hunRowRef.get();
-                    if (r != null && r.isAttachedToWindow() && isRowHun(r)) {
-                        SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, true, false, true);
+            if (!SurfaceLumaSampler.isAttached(bgView)) {
+                final WeakReference<View> hunRowRef = new WeakReference<>(row);
+                SurfaceLumaSampler.attachOrUpdate(bgView, frostedColor, new SurfaceLumaSampler.Callback() {
+                    @Override
+                    public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
+                        View r = hunRowRef.get();
+                        if (r != null && r.isAttachedToWindow() && isRowHun(r)) {
+                            SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, true, false, true);
+                        }
                     }
-                }
-            });
+                });
+            } else {
+                SurfaceLumaSampler.updateTint(bgView, frostedColor);
+            }
         }
         int animTintAlpha = Math.round(baseTintAlpha * combinedAlpha);
         if (animTintAlpha > 0) {
@@ -4382,6 +4415,9 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static boolean isShadeExpanded() {
         if (sStatusBarState == 2) return true;
+        if (sShadeExpandedHookActive) {
+            return sShadeExpandedCached;
+        }
         long now = android.os.SystemClock.uptimeMillis();
         if (now - sShadeExpandedCheckUptime < 16L) {
             return sShadeExpandedCached;
@@ -4395,6 +4431,28 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
         sShadeExpandedCached = expanded;
         return expanded;
+    }
+
+    private static boolean isDrawingAppearAnimationFast(View row) {
+        if (row == null) return false;
+        if (sDrawingAppearAnimationField != null) {
+            try { return sDrawingAppearAnimationField.getBoolean(row); } catch (Throwable ignored) {}
+        }
+        if (sIsDrawingAppearAnimationMethod != null) {
+            try { return Boolean.TRUE.equals(sIsDrawingAppearAnimationMethod.invoke(row)); } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
+    private static boolean hasCustomOutlineFast(View row) {
+        if (row == null) return false;
+        if (sCustomOutlineField != null) {
+            try { return sCustomOutlineField.getBoolean(row); } catch (Throwable ignored) {}
+        }
+        if (sHasCustomOutlineMethod != null) {
+            try { return Boolean.TRUE.equals(sHasCustomOutlineMethod.invoke(row)); } catch (Throwable ignored) {}
+        }
+        return false;
     }
 
     private static Rect getRowOutlineRect(View row) {
@@ -4617,14 +4675,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                 float appearFrac = -1f;
                 float outAlpha = 1f;
                 int oL = 0, oT = 0, oR = 0, oB = 0;
-                boolean drawingAppear = false;
-                if (sIsDrawingAppearAnimationMethod != null) {
-                    try { drawingAppear = Boolean.TRUE.equals(sIsDrawingAppearAnimationMethod.invoke(row)); } catch (Throwable ignored) {}
-                }
-                boolean customOutline = false;
-                if (sHasCustomOutlineMethod != null) {
-                    try { customOutline = Boolean.TRUE.equals(sHasCustomOutlineMethod.invoke(row)); } catch (Throwable ignored) {}
-                }
+                boolean drawingAppear = isDrawingAppearAnimationFast(row);
+                boolean customOutline = hasCustomOutlineFast(row);
                 if (drawingAppear || customOutline) {
                     if (sGetAppearAnimationFractionMethod != null) {
                         try {
@@ -7146,11 +7198,26 @@ public class XposedInit implements IXposedHookLoadPackage {
                 } else if (child instanceof ViewGroup) {
                     tintRecentsSubtree((ViewGroup) child, fgColor, onlyImageViewId, skipAppIcon);
                 } else {
-                    // Launcher3 TaskMenuView SystemShortcut icons (and some chevron views) are plain Views with icon in background
-                    boolean allowBgTint = !skipAppIcon || (onlyImageViewId != 0 && child.getId() == onlyImageViewId);
-                    if (allowBgTint) {
+                    // Launcher3 TaskMenuView SystemShortcut icons (and some chevron views) are plain Views with icon in background.
+                    // Only tint plain Views whose resource id explicitly identifies an icon/shortcut/arrow/chevron
+                    // and whose background is non-stateful (never tint ripples, dividers, or generic views).
+                    boolean matchPlainIcon = (onlyImageViewId != 0 && child.getId() == onlyImageViewId);
+                    if (!matchPlainIcon && child.getId() != View.NO_ID) {
+                        try {
+                            String entry = child.getResources().getResourceEntryName(child.getId());
+                            if (entry != null) {
+                                String lower = entry.toLowerCase(java.util.Locale.US);
+                                if (lower.contains("icon") || lower.contains("shortcut")
+                                        || lower.contains("arrow") || lower.contains("chevron")) {
+                                    matchPlainIcon = true;
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                    if (matchPlainIcon) {
                         Drawable bg = child.getBackground();
-                        if (bg != null && !(bg instanceof RecentsFrostedDrawable)
+                        if (bg != null && !bg.isStateful()
+                                && !(bg instanceof RecentsFrostedDrawable)
                                 && !(bg instanceof android.graphics.drawable.ColorDrawable)) {
                             try {
                                 child.setBackgroundTintList(csl);

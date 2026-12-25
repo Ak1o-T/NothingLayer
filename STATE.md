@@ -6,15 +6,27 @@
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (0.70 MiB, R8).
-- **Безопасность (P0):** валидация APK (`packageName`, `versionCode`, подпись) + 60с таймаут `su` в `UpdateChecker`; `sPrefIconGenEnabled`-гард и сохранение размеров `buildPlate` в `IconsBlurHook`; `ACTION_PREFS_CHANGED` под `signature`-правом `SYNC_PREFS` (+ `ACTION_USER_UNLOCKED` на `RECEIVER_NOT_EXPORTED`); `PrefsProvider` (`exported="true"` для cross-UID) защищён `isCallerAllowed()` во всех методах (`call`/`query`/`getType`/`insert`/`delete`/`update`, проверено: shell UID 2000 получает `SecurityException`).
-- **SystemUI / Recents (`XposedInit.java`, `SystemGlassHooks.java`, `SurfaceLumaSampler.java`):** событийный кэш `isRowHun` (с ранним выходом при `isShadeExpanded()` и хуком `NotificationStackScrollLayout.setIsExpanded` — исключает утечку HUN-блюра в раскрытой шторке), кэш `isChildInGroup`/`isGroupExpanded`/`mBackgroundNormal`/`showNoBg`/`isShadeExpanded`, чанкинг (по 12) `sClearAllNotificationBlursRunnable`, одноразовый post в `KeyguardSecurityContainer.dispatchDraw`, `inProgress/done` в `initSystemUI`/`initLauncher`/`TaskCornerRadius`, динамический `closingBox[0]` в `syncTaskMenuRevealAnimator`, полная высота `getOrRecordSnapshotBlurNode` + кэш `Path` + `mEffAlpha`, стабильная пилюля `ClearAllButton` (сохранение `OnAttachStateChangeListener` + fallback `mEffAlpha`), **адаптивный контраст текста и иконок** (чистый белый на тёмном стекле / тёмный на светлом с учётом тинта): в Recents (`IconAppChipView` + `TaskMenuView` по фоновому кэшированному сэмплингу снапшота, `ClearAllButton` по `WallpaperColors`) и в SystemUI (**Volume**, **HUN** с возвратом исходных цветов в `cleanupBlur`, **Toast**) через SurfaceFlinger `CompositionSamplingListener`.
-- **Лаунчер (`AppDrawerGlassHooks.java`, `IconsBlurHook.java`):** `ThreadLocal` для `sRecordingSearchBlur`/`sTmpPanelRect`/`sDrawnCardStateTl`/`sPixelScratchBuf`, `LruCache(64)` для `compositePlateCacheLight/Dark`, сериализация `handleThemeTransition` через `sThemeTransitionGen` и очистка кэшей, `TAG_APPLIED_GEN`, возврат `mHeaderPaint`/navbar.
-- **Настройки и гигиена (`SettingsActivity.java`, `GlassStyleConfig.java`, `AppStrings.java`, `tools/qa_gfxinfo.sh`):** единая нелинейная перцептивная шкала **`0..100%`** (`p^1.5` блюр + `p^1.6` плотность + плавный светлый буст читаемости `applyLightReadabilityBoost` для HUN `+44` и Volume `+38`) для всех 8 зон стекла (с разовой миграцией `_internal_glass_blur_pct_v2`, 1:1 калибровкой Volume, пилюли поиска `AppDrawer` и float `0..35f` для `FrostedBackdropConfig`), **пресеты стекла** (4 встроенных: `15/12`, `50/50`, `75/70`, `100/90` + неограниченные пользовательские в `glass_custom_presets` с сохранением снимка всех 8 зон, именем и удалением по долгому тапу) и **мастер-блок «Для всех элементов сразу»** (размытие, плотность, окантовка) с сохранением всех 8 индивидуальных карточек; 2 пула (`mBgExecutor` + `mIoExecutor`), таймауты `waitFor`, фоновый экспорт/импорт со строгим `ALLOWED_BACKUP_KEYS`, 10 языков, `./tools/qa_gfxinfo.sh`.
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (0.71 MiB, R8).
+- **Безопасность (P0):** валидация APK + 60с таймаут `su` в `UpdateChecker`; `sPrefIconGenEnabled`-гард в `IconsBlurHook`; `ACTION_PREFS_CHANGED` под `signature`-правом `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` во всех методах (UID 2000 получает `SecurityException`).
+- **SystemUI / Recents (`XposedInit.java`, `SystemGlassHooks.java`, `SurfaceLumaSampler.java`):**
+  - `SurfaceLumaSampler`: `isAttached`/`updateTint`/`isAvailable`, кэш `SurfaceControl` и `ColorStateList`, ранний выход при неизменном `isDarkBg`, коалесинг `pending` (≤1 `applyToSubtree`/кадр), порог перерегистрации 48px / 120мс, `saveOriginal=true` + возврат цветов на detach для HUN, Volume и Toast.
+  - Шторка: `sActualHeightField` приоритетнее `sGetActualHeightMethod.invoke` в `notifDrawHook`, прямые поля `mDrawingAppearAnimation`/`mCustomOutline`/`mShelfIcons`, кэш `isAlignedToRight` по `layoutDirection`, `sShadeExpandedHookActive` без 16мс поллинга при активном хуке `setIsExpanded`.
+  - Recents: `tintRecentsSubtree` для plain `View` ограничен ресурсами `icon/shortcut/arrow/chevron` и `!bg.isStateful()`.
+- **Лаунчер (`AppDrawerGlassHooks.java`, `IconsBlurHook.java`):** `rc.clipRect(0,0,iw,ih)`, кэш `RenderEffect`, 60 Гц троттлинг перезаписи `sSearchBlurNode`, убраны `synchronized`-блоки из draw-путей App Drawer; в `IconsBlurHook` — `sLauncherHooked` в конце `initLauncher` + `sLauncherInitializing`, фоновая очистка `getCleanedBitmap` (bounded executor + `LruCache(64)`), полные `PaintSnapshot`/`DelegateSnapshot` для `restoreDelegate`, фоновый `handleThemeTransition`.
+- **Настройки и визуал (`AppStrings.java`, `SettingsActivity.java`, `BlurPrefs.java`, `GlassStyleConfig.java`):** восстановлен `lang_system` во всех 10 словарях; UI `.commit()` → `.apply()` (кроме фоновых на `mIoExecutor`); дефолты и пресеты откалиброваны под `p^1.5`/`p^1.6` (сток ~63%: `25/20`, `63/63`, `82/78`, `100/90`); `applyLightReadabilityBoost` переведён в fallback-only при недоступном `SurfaceLumaSampler`; единые `GLASS_STROKE_COLOR_*`.
+
+## Замеры `./tools/qa_gfxinfo.sh` (Nothing Phone 3, 120 Гц, тёплый прогон)
+- **App Drawer Scroll:** `0.35–0.71%` janky, 99th `16–20 мс` — **PASS**
+- **App Drawer Open:** `1.46–2.23%` janky, 99th `32–34 мс` (было 69 мс), missed `0` — p99 выше цели `≤24 мс`
+- **Shade (3×):** `3.04–3.25%` janky, 99th `32–42 мс`, missed `3–5` — выше цели `≤2% / ≤24 мс / missed 0`
+- **Volume:** `1.67%` janky, 99th `26 мс`, missed `0` — **PASS**
+- **Recents:** `6.35%` janky, 99th `21 мс`, missed `0` — **PASS**
+- **PrefsProvider / CrashLog / Logcat:** **PASS** (0 крашей, 0 ошибок)
 
 ## Что ещё открыто
-- По `./tools/qa_gfxinfo.sh`: `com.android.systemui` ~6.7% janky / 99th 48 мс, `com.nothing.launcher` ~3.7% janky / 99th 36 мс (остались вложенный `appsView.draw(rc)` при скролле, `sGetActualHeightMethod.invoke` в `notifDrawHook` и `DEBUG`-гейт логов).
-- Релиз `v2.2.0` — после прохождения целевых порогов QA.
+- Шторка (`3.04–3.25%`, p99 `32–42 мс`, missed `3–5`) и App Drawer Open (p99 `32–34 мс`) пока не укладываются в жёсткие пороги QA (нужен Perfetto-профиль шторки и оптимизация первого кадра открытия App Drawer / вложенного `appsView.draw(rc)`).
+- В `XposedInit` сохраняются fallback-вызовы `sGetActualHeightMethod.invoke` / `sShelfIconsGetActualWidthMethod.invoke` при отсутствии/нуле прямых полей; `DEBUG`-гейт логов ещё не добавлен.
+- Релиз `v2.2.0` — после дожатия порогов QA.
 
 ## Грабли
 - `build_env` — локальный симлинк на тулчейн, не коммитить.

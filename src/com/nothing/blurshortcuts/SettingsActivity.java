@@ -197,7 +197,7 @@ public class SettingsActivity extends Activity {
             }
         }
         ed.putBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V2, true);
-        ed.commit();
+        ed.apply();
         BlurPrefs.broadcastAll(this, mPrefs);
     }
 
@@ -957,7 +957,7 @@ public class SettingsActivity extends Activity {
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                        mPrefs.edit().putBoolean(BlurPrefs.KEY_ICON_GEN_ENABLED, isChecked).commit();
+                        mPrefs.edit().putBoolean(BlurPrefs.KEY_ICON_GEN_ENABLED, isChecked).apply();
                         BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                         refreshLivePreviewIcons();
                     }
@@ -995,7 +995,7 @@ public class SettingsActivity extends Activity {
                     @Override
                     public void onChanged(int value, boolean fromUserDone) {
                         if (fromUserDone) {
-                            mPrefs.edit().putInt(BlurPrefs.KEY_ICON_GEN_SCALE, value).commit();
+                            mPrefs.edit().putInt(BlurPrefs.KEY_ICON_GEN_SCALE, value).apply();
                             BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                             previewDebounceHandler.removeCallbacks(previewRefreshRunnable);
                             refreshLivePreviewIcons();
@@ -1015,7 +1015,7 @@ public class SettingsActivity extends Activity {
                     @Override
                     public void onChanged(int value, boolean fromUserDone) {
                         if (fromUserDone) {
-                            mPrefs.edit().putInt(BlurPrefs.KEY_ICON_GEN_CONTRAST, value).commit();
+                            mPrefs.edit().putInt(BlurPrefs.KEY_ICON_GEN_CONTRAST, value).apply();
                             BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                             previewDebounceHandler.removeCallbacks(previewRefreshRunnable);
                             refreshLivePreviewIcons();
@@ -1106,7 +1106,7 @@ public class SettingsActivity extends Activity {
                         .putInt(BlurPrefs.KEY_ICON_GEN_SCALE, BlurPrefs.DEFAULT_ICON_GEN_SCALE)
                         .putInt(BlurPrefs.KEY_ICON_GEN_CONTRAST, BlurPrefs.DEFAULT_ICON_GEN_CONTRAST)
                         .putString(BlurPrefs.KEY_ICON_GEN_OVERRIDES, "")
-                        .commit();
+                        .apply();
                 LiveIconGenerator.clearCache();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                 Toast.makeText(SettingsActivity.this, s("toast_icons_reset"), Toast.LENGTH_SHORT).show();
@@ -1178,7 +1178,7 @@ public class SettingsActivity extends Activity {
             @Override
             public void onClick(View v) {
                 if (!styleKey.equals(mPrefs.getString(BlurPrefs.KEY_ICON_GEN_STYLE, BlurPrefs.ICON_STYLE_MONOCHROME))) {
-                    mPrefs.edit().putString(BlurPrefs.KEY_ICON_GEN_STYLE, styleKey).commit();
+                    mPrefs.edit().putString(BlurPrefs.KEY_ICON_GEN_STYLE, styleKey).apply();
                     LiveIconGenerator.clearCache();
                     BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                     rebuildUi();
@@ -1647,7 +1647,7 @@ public class SettingsActivity extends Activity {
                         overrides.put(app.packageName, next);
                     }
                     String serialized = LiveIconGenerator.serializeOverrides(overrides);
-                    mPrefs.edit().putString(BlurPrefs.KEY_ICON_GEN_OVERRIDES, serialized).commit();
+                    mPrefs.edit().putString(BlurPrefs.KEY_ICON_GEN_OVERRIDES, serialized).apply();
                     BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
 
                     modePill.setText(labelForIconMode(next));
@@ -2404,7 +2404,7 @@ public class SettingsActivity extends Activity {
         row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                mPrefs.edit().putString(BlurPrefs.KEY_APP_THEME, themeKey).commit();
+                mPrefs.edit().putString(BlurPrefs.KEY_APP_THEME, themeKey).apply();
                 rebuildUi();
             }
         });
@@ -2450,7 +2450,7 @@ public class SettingsActivity extends Activity {
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                mPrefs.edit().putBoolean(key, isChecked).commit();
+                mPrefs.edit().putBoolean(key, isChecked).apply();
                 rebuildUi();
             }
         });
@@ -2526,7 +2526,7 @@ public class SettingsActivity extends Activity {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         if (which >= 0 && which < AppStrings.LANG_CODES.length) {
-                            mPrefs.edit().putString(BlurPrefs.KEY_APP_LANGUAGE, AppStrings.LANG_CODES[which]).commit();
+                            mPrefs.edit().putString(BlurPrefs.KEY_APP_LANGUAGE, AppStrings.LANG_CODES[which]).apply();
                             dialog.dismiss();
                             rebuildUi();
                         }
@@ -2617,7 +2617,7 @@ public class SettingsActivity extends Activity {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 if (mSuppressListeners) return;
-                mPrefs.edit().putBoolean(key, isChecked).commit();
+                mPrefs.edit().putBoolean(key, isChecked).apply();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }
         });
@@ -2940,7 +2940,7 @@ public class SettingsActivity extends Activity {
                 @Override
                 public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                     if (suppressSheet[0]) return;
-                    mPrefs.edit().putBoolean(it.key, isChecked).commit();
+                    mPrefs.edit().putBoolean(it.key, isChecked).apply();
                     BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                     refreshAllCategorySummaries();
                     suppressSheet[0] = true;
@@ -2975,7 +2975,7 @@ public class SettingsActivity extends Activity {
                     ed.putBoolean(items[i].key, isChecked);
                     itemSwitches.get(i).setChecked(isChecked);
                 }
-                ed.commit();
+                ed.apply();
                 suppressSheet[0] = false;
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                 refreshAllCategorySummaries();
@@ -3294,7 +3294,7 @@ public class SettingsActivity extends Activity {
         btnNothing.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                mPrefs.edit().putString(BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_NOTHING).commit();
+                mPrefs.edit().putString(BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_NOTHING).apply();
                 refreshTintButtons.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }
@@ -3302,7 +3302,7 @@ public class SettingsActivity extends Activity {
         btnMaterial.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                mPrefs.edit().putString(BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_MATERIAL).commit();
+                mPrefs.edit().putString(BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_MATERIAL).apply();
                 refreshTintButtons.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }
@@ -3429,7 +3429,7 @@ public class SettingsActivity extends Activity {
                         .putBoolean(BlurPrefs.KEY_GLASS_POWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_OVERLAY_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
                         .putBoolean(BlurPrefs.KEY_GLASS_DRAWER_BORDER, BlurPrefs.DEFAULT_GLASS_BORDER)
-                        .commit();
+                        .apply();
                 for (Runnable r : uiRefreshers) r.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                 Toast.makeText(SettingsActivity.this, s("glass_reset_ok"), Toast.LENGTH_SHORT).show();
@@ -3560,7 +3560,7 @@ public class SettingsActivity extends Activity {
                 @Override
                 public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                     if (syncing[0]) return;
-                    mPrefs.edit().putBoolean(masterToggleKey, isChecked).commit();
+                    mPrefs.edit().putBoolean(masterToggleKey, isChecked).apply();
                     updateControlsAlpha.run();
                     BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
                 }
@@ -3633,7 +3633,7 @@ public class SettingsActivity extends Activity {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 if (syncing[0]) return;
-                mPrefs.edit().putBoolean(key, isChecked).commit();
+                mPrefs.edit().putBoolean(key, isChecked).apply();
                 if (onChangedCallback != null) onChangedCallback.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }
@@ -3683,7 +3683,7 @@ public class SettingsActivity extends Activity {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 if (syncing[0]) return;
-                mPrefs.edit().putBoolean(key, isChecked).commit();
+                mPrefs.edit().putBoolean(key, isChecked).apply();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }
         });
@@ -3887,8 +3887,8 @@ public class SettingsActivity extends Activity {
                 s("glass_preset_clear"), s("glass_preset_balanced"),
                 s("glass_preset_frosted"), s("glass_preset_ultra")
         };
-        final int[] pBlurs = new int[]{15, 50, 75, 100};
-        final int[] pOpacs = new int[]{12, 50, 70, 90};
+        final int[] pBlurs = new int[]{25, 63, 82, 100};
+        final int[] pOpacs = new int[]{20, 63, 78, 90};
         for (int i = 0; i < pNames.length; i++) {
             final int bVal = pBlurs[i];
             final int oVal = pOpacs[i];
@@ -4093,7 +4093,7 @@ public class SettingsActivity extends Activity {
         for (String k : ALL_GLASS_BLUR_KEYS) ed.putInt(k, blurPct);
         for (String k : ALL_GLASS_OPACITY_KEYS) ed.putInt(k, opacityPct);
         for (String k : ALL_GLASS_BORDER_KEYS) ed.putBoolean(k, border);
-        ed.commit();
+        ed.apply();
         for (Runnable r : uiRefreshers) r.run();
         BlurPrefs.broadcastAll(this, mPrefs);
     }
@@ -4130,7 +4130,7 @@ public class SettingsActivity extends Activity {
                 }
             }
         }
-        ed.commit();
+        ed.apply();
         for (Runnable r : uiRefreshers) r.run();
         BlurPrefs.broadcastAll(this, mPrefs);
     }
@@ -4193,7 +4193,7 @@ public class SettingsActivity extends Activity {
                 if (syncingBorder[0]) return;
                 SharedPreferences.Editor ed = mPrefs.edit();
                 for (String k : ALL_GLASS_BORDER_KEYS) ed.putBoolean(k, isChecked);
-                ed.commit();
+                ed.apply();
                 for (Runnable r : uiRefreshers) r.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }
@@ -4271,7 +4271,7 @@ public class SettingsActivity extends Activity {
                 int p = seekBar.getProgress();
                 SharedPreferences.Editor ed = mPrefs.edit();
                 for (String k : keys) ed.putInt(k, p);
-                ed.commit();
+                ed.apply();
                 for (Runnable r : uiRefreshers) r.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }
@@ -4335,7 +4335,7 @@ public class SettingsActivity extends Activity {
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
-                mPrefs.edit().putInt(key, seekBar.getProgress()).commit();
+                mPrefs.edit().putInt(key, seekBar.getProgress()).apply();
                 for (Runnable r : refreshers) r.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }

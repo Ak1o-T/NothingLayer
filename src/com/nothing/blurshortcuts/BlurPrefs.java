@@ -126,16 +126,17 @@ public final class BlurPrefs {
     public static final String KEY_GLASS_BLUR_SCALE_V2 = "_internal_glass_blur_pct_v2";
     public static final String KEY_GLASS_CUSTOM_PRESETS = "glass_custom_presets";
 
-    // Unified 0..100% blur & opacity scale across all 8 glass zones
-    public static final int DEFAULT_GLASS_HUN_BLUR = 50;      // 0..100% (50% = 32 dp)
-    public static final int DEFAULT_GLASS_VOL_BLUR = 44;      // 0..100% (44% = 28 dp)
-    public static final int DEFAULT_GLASS_RECENTS_BLUR = 34;  // 0..100% (34% = 22 dp)
-    public static final int DEFAULT_GLASS_WIDGET_BLUR = 43;   // 0..100% (43% = 15.05 native radius)
-    public static final int DEFAULT_GLASS_TOAST_BLUR = 44;    // 0..100% (44% = 28 dp)
-    public static final int DEFAULT_GLASS_POWER_BLUR = 44;    // 0..100% (44% = 28 dp)
-    public static final int DEFAULT_GLASS_OVERLAY_BLUR = 44;  // 0..100% (44% = 28 dp)
-    public static final int DEFAULT_GLASS_DRAWER_BLUR = 50;   // 0..100% (50% = 32 dp)
-    public static final int DEFAULT_GLASS_OPACITY = 50;       // 0..100% (50 = stock)
+    // Unified 0..100% perceptual blur (p^1.5) & opacity (p^1.6) scale across all 8 glass zones
+    // Stock optical equivalents sit around ~63% blur (32 dp) / ~63% opacity (1.0x alpha)
+    public static final int DEFAULT_GLASS_HUN_BLUR = 63;      // 0..100% (63% ≈ 32 dp stock)
+    public static final int DEFAULT_GLASS_VOL_BLUR = 58;      // 0..100% (58% ≈ 28 dp)
+    public static final int DEFAULT_GLASS_RECENTS_BLUR = 49;  // 0..100% (49% ≈ 22 dp)
+    public static final int DEFAULT_GLASS_WIDGET_BLUR = 57;   // 0..100% (57% ≈ 15.06 native radius)
+    public static final int DEFAULT_GLASS_TOAST_BLUR = 58;    // 0..100% (58% ≈ 28 dp)
+    public static final int DEFAULT_GLASS_POWER_BLUR = 58;    // 0..100% (58% ≈ 28 dp)
+    public static final int DEFAULT_GLASS_OVERLAY_BLUR = 58;  // 0..100% (58% ≈ 28 dp)
+    public static final int DEFAULT_GLASS_DRAWER_BLUR = 63;   // 0..100% (63% ≈ 32 dp)
+    public static final int DEFAULT_GLASS_OPACITY = 63;       // 0..100% (63% ≈ 1.0x stock alpha)
     public static final boolean DEFAULT_GLASS_BORDER = true;
 
     // App UI appearance & localization

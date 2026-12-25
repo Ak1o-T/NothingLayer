@@ -15,17 +15,19 @@ import android.view.View;
  */
 public final class GlassStyleConfig {
 
-    // Default optical constants
-    public static final float HUN_BLUR_RADIUS_DP = 32.0f;
-    public static final int HUN_LIGHT_TINT_ALPHA_BOOST = 44;
-    public static final int VOL_LIGHT_TINT_ALPHA_BOOST = 38;
+    // Stock optical reference & unified glass border/stroke recipe (HUN, Volume, Toast, Power, Overlay, Drawer)
+    public static final float HUN_BLUR_RADIUS_DP = 32.0f; // Stock reference (63% on p^1.5 curve)
+    public static final int HUN_LIGHT_TINT_ALPHA_BOOST = 44; // Fallback-only when SurfaceLumaSampler unavailable
+    public static final int VOL_LIGHT_TINT_ALPHA_BOOST = 38; // Fallback-only when SurfaceLumaSampler unavailable
     public static final int HUN_LIGHT_TINT_ALPHA_MAX = 225;
     public static final int[] HUN_BORDER_COLORS_DARK = new int[]{0x64FFFFFF, 0x20FFFFFF, 0x36FFFFFF};
     public static final int[] HUN_BORDER_COLORS_LIGHT = new int[]{0x22000000, 0x16000000, 0x26000000};
     public static final float[] BORDER_GRADIENT_STOPS = new float[]{0.0f, 0.48f, 1.0f};
 
-    public static final int VOLUME_STROKE_COLOR_DARK = 0x28FFFFFF;
-    public static final int VOLUME_STROKE_COLOR_LIGHT = 0x1E000000;
+    public static final int GLASS_STROKE_COLOR_DARK = 0x2EFFFFFF;
+    public static final int GLASS_STROKE_COLOR_LIGHT = 0x20000000;
+    public static final int VOLUME_STROKE_COLOR_DARK = GLASS_STROKE_COLOR_DARK;
+    public static final int VOLUME_STROKE_COLOR_LIGHT = GLASS_STROKE_COLOR_LIGHT;
 
     public static final float SNAPSHOT_BLUR_DOWNSCALE = 0.25f;
     public static final float SNAPSHOT_BLUR_UPSCALE = 4.0f;
@@ -166,7 +168,7 @@ public final class GlassStyleConfig {
 
     /**
      * Adjusts a base frosted glass ARGB tint color using the selected tint mode
-     * (Neutral Nothing vs Material You wallpaper accent) and opacity slider (0..100%, 50 = stock).
+     * (Neutral Nothing vs Material You wallpaper accent) and opacity slider (0..100%, 63 ≈ stock).
      */
     public static int adjustTintColor(Context ctx, int baseColor, boolean isDark, int opacityPct) {
         int r = Color.red(baseColor);
@@ -197,12 +199,12 @@ public final class GlassStyleConfig {
     }
 
     /**
-     * Adds a smooth light-theme legibility veil for foreground text surfaces (HUN & Volume)
-     * so dark text stays crisp over dark/busy backgrounds even around 35-50% density,
-     * while tapering smoothly to 0 at 0% opacity.
+     * Fallback-only light-theme legibility veil for foreground text surfaces (HUN & Volume).
+     * When SurfaceLumaSampler is available, adaptive foreground contrast handles legibility directly
+     * without making light glass artificially denser than dark glass.
      */
     public static int applyLightReadabilityBoost(int argb, boolean isDark, int opacityPct, int maxBoost) {
-        if (isDark || opacityPct <= 0 || maxBoost <= 0) return argb;
+        if (isDark || opacityPct <= 0 || maxBoost <= 0 || SurfaceLumaSampler.isAvailable()) return argb;
         float factor = Math.min(1.0f, opacityPct / 40.0f);
         int boost = Math.round(maxBoost * factor);
         int newA = clamp(Color.alpha(argb) + boost, 0, HUN_LIGHT_TINT_ALPHA_MAX);
@@ -267,7 +269,7 @@ public final class GlassStyleConfig {
         }
     }
 
-    /** Returns true if the user customized widget blur radius away from stock (43% = 15.05). */
+    /** Returns true if the user customized widget blur radius away from stock (57% ≈ 15.06). */
     public static boolean isCustomWidgetBlur() {
         return sWidgetBlurPct != BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR;
     }

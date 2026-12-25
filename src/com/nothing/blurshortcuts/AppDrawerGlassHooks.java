@@ -164,8 +164,7 @@ public final class AppDrawerGlassHooks {
     private static Method sCoordLocalToScreenMethod;
     private static Method sCoordInvalidateLayerMethod;
     private static Method sCoordIsAttachedMethod;
-    private static final Map<Object, Long> sSearchCardCoordPos =
-            Collections.synchronizedMap(new WeakHashMap<Object, Long>());
+    private static final Map<Object, Long> sSearchCardCoordPos = new WeakHashMap<>();
     private static volatile WeakReference<Object> sSearchBarCoordRef = new WeakReference<>(null);
     private static volatile int sLastSearchBarScreenY = Integer.MIN_VALUE;
     private static volatile boolean sSearchBarLayerDirty = false;
@@ -176,6 +175,10 @@ public final class AppDrawerGlassHooks {
     private static float sLastSearchNodeX = Float.NaN;
     private static float sLastSearchNodeY = Float.NaN;
     private static int sLastSearchNodeBlurDp = -1;
+    private static float sCachedSearchBlurPx = -1f;
+    private static RenderEffect sCachedSearchBlurEffect = null;
+    private static float sLastBaseDrawableX = Float.NaN;
+    private static float sLastBaseDrawableY = Float.NaN;
     private static RenderNode sSearchBlurNode;
     private static final ThreadLocal<Boolean> sRecordingSearchBlurTl = new ThreadLocal<>();
     private static boolean isRecordingSearchBlur() {
@@ -224,12 +227,9 @@ public final class AppDrawerGlassHooks {
         sSearchPillTintPaint.setStyle(Paint.Style.FILL);
         sSearchPillBorderPaint.setStyle(Paint.Style.STROKE);
     }
-    private static final Map<View, List<Drawable>> sRvPanelDrawables =
-            Collections.synchronizedMap(new WeakHashMap<View, List<Drawable>>());
-    private static final Map<View, Drawable> sSingleCardDrawables =
-            Collections.synchronizedMap(new WeakHashMap<View, Drawable>());
-    private static final Map<View, Integer> sCardLastUiMode =
-            Collections.synchronizedMap(new WeakHashMap<View, Integer>());
+    private static final Map<View, List<Drawable>> sRvPanelDrawables = new WeakHashMap<>();
+    private static final Map<View, Drawable> sSingleCardDrawables = new WeakHashMap<>();
+    private static final Map<View, Integer> sCardLastUiMode = new WeakHashMap<>();
     private static final int[] sCardScreenLoc = new int[2];
     private static final ThreadLocal<RectF> sTmpPanelRectTl = new ThreadLocal<RectF>() {
         @Override
@@ -612,46 +612,30 @@ public final class AppDrawerGlassHooks {
                 View appsView = sAppsViewRef.get();
                 if (appsView instanceof ViewGroup && appsView.getVisibility() == View.VISIBLE) {
                     IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
-                    synchronized (sRecyclerViews) {
-                        for (View rv : sRecyclerViews) {
-                            if (rv != null && rv.isAttachedToWindow()) rv.invalidate();
-                        }
+                    for (View rv : sRecyclerViews) {
+                        if (rv != null && rv.isAttachedToWindow()) rv.invalidate();
                     }
-                    synchronized (sPredictionRows) {
-                        for (View pr : sPredictionRows) {
-                            if (pr != null && pr.isAttachedToWindow()) pr.invalidate();
-                        }
+                    for (View pr : sPredictionRows) {
+                        if (pr != null && pr.isAttachedToWindow()) pr.invalidate();
                     }
-                    synchronized (sSmartFolderCards) {
-                        for (View sc : sSmartFolderCards) {
-                            if (sc != null && sc.isAttachedToWindow()) sc.invalidate();
-                        }
+                    for (View sc : sSmartFolderCards) {
+                        if (sc != null && sc.isAttachedToWindow()) sc.invalidate();
                     }
-                    synchronized (sSmartEntranceCards) {
-                        for (View se : sSmartEntranceCards) {
-                            if (se != null && se.isAttachedToWindow()) se.invalidate();
-                        }
+                    for (View se : sSmartEntranceCards) {
+                        if (se != null && se.isAttachedToWindow()) se.invalidate();
                     }
-                    synchronized (sSearchLayouts) {
-                        for (View sl : sSearchLayouts) {
-                            if (sl != null && sl.isAttachedToWindow()) sl.invalidate();
-                        }
+                    for (View sl : sSearchLayouts) {
+                        if (sl != null && sl.isAttachedToWindow()) sl.invalidate();
                     }
-                    synchronized (sSearchComposeViews) {
-                        for (View cv : sSearchComposeViews) {
-                            if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
-                        }
+                    for (View cv : sSearchComposeViews) {
+                        if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
                     }
                     invalidateSearchBarLayer();
-                    synchronized (sSearchListComposeViews) {
-                        for (View cv : sSearchListComposeViews) {
-                            if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
-                        }
+                    for (View cv : sSearchListComposeViews) {
+                        if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
                     }
-                    synchronized (sSuggestItemViews) {
-                        for (View sv : sSuggestItemViews) {
-                            if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
-                        }
+                    for (View sv : sSuggestItemViews) {
+                        if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
                     }
                 }
             }
@@ -753,9 +737,7 @@ public final class AppDrawerGlassHooks {
                 if (!isRecordingSearchBlur()) {
                     Object appliedGen = rv.getTag(TAG_APPLIED_GEN);
                     if (!(appliedGen instanceof Integer) || (Integer) appliedGen != sDrawerVisualGen) {
-                        synchronized (sRecyclerViews) {
-                            sRecyclerViews.add(rv);
-                        }
+                        sRecyclerViews.add(rv);
                         applyRecyclerViewPanelGlass(rv);
                         rv.setTag(TAG_APPLIED_GEN, sDrawerVisualGen);
                     }
@@ -797,25 +779,17 @@ public final class AppDrawerGlassHooks {
                         ViewGroup vg = (ViewGroup) param.thisObject;
                         IconsBlurHook.invalidateDrawerIconsDrawOnly(vg);
                         vg.invalidate();
-                        synchronized (sSmartFolderCards) {
-                            for (View sc : sSmartFolderCards) {
-                                if (sc != null && sc.isAttachedToWindow() && sc.isShown()) sc.invalidate();
-                            }
+                        for (View sc : sSmartFolderCards) {
+                            if (sc != null && sc.isAttachedToWindow() && sc.isShown()) sc.invalidate();
                         }
-                        synchronized (sSmartEntranceCards) {
-                            for (View se : sSmartEntranceCards) {
-                                if (se != null && se.isAttachedToWindow() && se.isShown()) se.invalidate();
-                            }
+                        for (View se : sSmartEntranceCards) {
+                            if (se != null && se.isAttachedToWindow() && se.isShown()) se.invalidate();
                         }
-                        synchronized (sPredictionRows) {
-                            for (View pr : sPredictionRows) {
-                                if (pr != null && pr.isAttachedToWindow() && pr.isShown()) pr.invalidate();
-                            }
+                        for (View pr : sPredictionRows) {
+                            if (pr != null && pr.isAttachedToWindow() && pr.isShown()) pr.invalidate();
                         }
-                        synchronized (sSearchComposeViews) {
-                            for (View cv : sSearchComposeViews) {
-                                if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
-                            }
+                        for (View cv : sSearchComposeViews) {
+                            if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
                         }
                         invalidateSearchBarLayer();
                     }
@@ -1594,9 +1568,7 @@ public final class AppDrawerGlassHooks {
                         sComposeSearchBarDetected = true;
                         if (sLastTrackedSearchComposeRef.get() != acv) {
                             sLastTrackedSearchComposeRef = new WeakReference<>(acv);
-                            synchronized (sSearchComposeViews) {
-                                sSearchComposeViews.add(acv);
-                            }
+                            sSearchComposeViews.add(acv);
                         }
                         if (!isRecordingSearchBlur()) {
                             acv.getLocationOnScreen(sCardScreenLoc);
@@ -1612,9 +1584,7 @@ public final class AppDrawerGlassHooks {
                     } else if (isDrawerSearchListComposeView(acv)) {
                         if (sLastTrackedSearchListComposeRef.get() != acv) {
                             sLastTrackedSearchListComposeRef = new WeakReference<>(acv);
-                            synchronized (sSearchListComposeViews) {
-                                sSearchListComposeViews.add(acv);
-                            }
+                            sSearchListComposeViews.add(acv);
                         }
                         if (!isRecordingSearchBlur()) {
                             if (syncMovedSearchCardLayers()) {
@@ -1731,15 +1701,16 @@ public final class AppDrawerGlassHooks {
                         if (Build.VERSION.SDK_INT >= 31 && nativeCanvas.isHardwareAccelerated()
                                 && appsView != null && appsView.isAttachedToWindow() && !isRecordingSearchBlur()) {
                             try {
-                                boolean geomChanged = (iw != sLastSearchNodeW || ih != sLastSearchNodeH
-                                        || Math.abs(screenX - sLastSearchNodeX) > 0.5f
-                                        || Math.abs(screenY - sLastSearchNodeY) > 0.5f
+                                boolean sizeOrBlurChanged = (iw != sLastSearchNodeW || ih != sLastSearchNodeH
                                         || sLastSearchNodeBlurDp != GlassStyleConfig.sDrawerBlurDp
                                         || themeChanged);
+                                boolean posChanged = (Math.abs(screenX - sLastSearchNodeX) > 0.5f
+                                        || Math.abs(screenY - sLastSearchNodeY) > 0.5f);
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
-                                boolean needRecord = !hasDisplayList || geomChanged
-                                        || (sSearchBlurNodeDirty && (nowUptime - sLastSearchNodeRecordUptime >= 16L));
+                                boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 16L);
+                                boolean needRecord = !hasDisplayList || sizeOrBlurChanged
+                                        || ((posChanged || sSearchBlurNodeDirty) && throttledOk);
 
                                 if (needRecord) {
                                     setRecordingSearchBlur(true);
@@ -1749,17 +1720,26 @@ public final class AppDrawerGlassHooks {
                                     sSearchBlurNode.setPosition(0, 0, iw, ih);
                                     RecordingCanvas rc = sSearchBlurNode.beginRecording(iw, ih);
                                     try {
+                                        rc.clipRect(0, 0, iw, ih);
                                         // Base layer: blurred wallpaper backdrop for transparent gaps between Smart Drawer cards
                                         Drawable baseD = sSingleCardDrawables.get(acv);
+                                        boolean newBaseD = false;
                                         if (baseD == null) {
                                             baseD = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
                                             if (baseD != null) {
                                                 XposedInit.registerNoBorderFrostedDrawable(baseD);
                                                 sSingleCardDrawables.put(acv, baseD);
+                                                newBaseD = true;
                                             }
                                         }
                                         if (baseD != null) {
-                                            IconsBlurHook.updateDrawerFrostedDrawable(baseD, screenX, screenY, 0f, themeChanged);
+                                            if (newBaseD || themeChanged
+                                                    || Math.abs(screenX - sLastBaseDrawableX) > 0.5f
+                                                    || Math.abs(screenY - sLastBaseDrawableY) > 0.5f) {
+                                                IconsBlurHook.updateDrawerFrostedDrawable(baseD, screenX, screenY, 0f, themeChanged);
+                                                sLastBaseDrawableX = screenX;
+                                                sLastBaseDrawableY = screenY;
+                                            }
                                             baseD.setBounds(0, 0, iw, ih);
                                             baseD.draw(rc);
                                         }
@@ -1771,6 +1751,7 @@ public final class AppDrawerGlassHooks {
                                             int layerSave = (appsAlpha < 0.99f)
                                                     ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(appsAlpha * 255f))
                                                     : rc.save();
+                                            rc.clipRect(0, 0, iw, ih);
                                             rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
                                             appsView.draw(rc);
                                             rc.restoreToCount(layerSave);
@@ -1784,6 +1765,7 @@ public final class AppDrawerGlassHooks {
                                                 int layerSave = (listAlpha < 0.99f)
                                                         ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(listAlpha * 255f))
                                                         : rc.save();
+                                                rc.clipRect(0, 0, iw, ih);
                                                 rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
                                                 activeSearchList.draw(rc);
                                                 rc.restoreToCount(layerSave);
@@ -1792,12 +1774,16 @@ public final class AppDrawerGlassHooks {
                                     } finally {
                                         sSearchBlurNode.endRecording();
                                     }
-                                    if (geomChanged || !hasDisplayList) {
+                                    if (sizeOrBlurChanged || !hasDisplayList) {
                                         float blurPx = Math.max(0f, GlassStyleConfig.sDrawerBlurDp * density);
-                                        RenderEffect eff = (blurPx >= 1.0f)
-                                                ? GlassStyleConfig.createRecentsBlurEffect(blurPx)
-                                                : null;
-                                        sSearchBlurNode.setRenderEffect(eff);
+                                        if (blurPx < 1.0f) {
+                                            sCachedSearchBlurEffect = null;
+                                            sCachedSearchBlurPx = 0f;
+                                        } else if (sCachedSearchBlurEffect == null || Math.abs(blurPx - sCachedSearchBlurPx) > 0.25f) {
+                                            sCachedSearchBlurEffect = GlassStyleConfig.createRecentsBlurEffect(blurPx);
+                                            sCachedSearchBlurPx = blurPx;
+                                        }
+                                        sSearchBlurNode.setRenderEffect(sCachedSearchBlurEffect);
                                     }
                                     sLastSearchNodeW = iw;
                                     sLastSearchNodeH = ih;
@@ -1940,10 +1926,8 @@ public final class AppDrawerGlassHooks {
         sSearchBarLayerDirty = true;
         sSearchBlurNodeDirty = true;
         invalidateSearchBarCoordinatorOnly();
-        synchronized (sSearchComposeViews) {
-            for (View cv : sSearchComposeViews) {
-                if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
-            }
+        for (View cv : sSearchComposeViews) {
+            if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
         }
     }
 
@@ -1984,15 +1968,13 @@ public final class AppDrawerGlassHooks {
     }
 
     private static View findVisibleSearchListHost() {
-        synchronized (sSearchListComposeViews) {
-            for (View cv : sSearchListComposeViews) {
-                if (cv == null || !cv.isAttachedToWindow()) continue;
-                View host = (cv.getParent() instanceof View) ? (View) cv.getParent() : cv;
-                if (host.getVisibility() == View.VISIBLE && cv.getVisibility() == View.VISIBLE
-                        && host.getWidth() > 0 && host.getHeight() > 0
-                        && host.getAlpha() > 0.05f && cv.getAlpha() > 0.05f) {
-                    return host;
-                }
+        for (View cv : sSearchListComposeViews) {
+            if (cv == null || !cv.isAttachedToWindow()) continue;
+            View host = (cv.getParent() instanceof View) ? (View) cv.getParent() : cv;
+            if (host.getVisibility() == View.VISIBLE && cv.getVisibility() == View.VISIBLE
+                    && host.getWidth() > 0 && host.getHeight() > 0
+                    && host.getAlpha() > 0.05f && cv.getAlpha() > 0.05f) {
+                return host;
             }
         }
         return null;
@@ -2009,34 +1991,32 @@ public final class AppDrawerGlassHooks {
         boolean anyMoved = false;
         try {
             List<Object> toInvalidate = null;
-            synchronized (sSearchCardCoordPos) {
-                for (Map.Entry<Object, Long> e : sSearchCardCoordPos.entrySet()) {
-                    Object coord = e.getKey();
-                    if (coord == null) continue;
-                    try {
-                        if (sCoordIsAttachedMethod != null && !Boolean.TRUE.equals(sCoordIsAttachedMethod.invoke(coord))) {
-                            continue;
-                        }
-                        Object res = sCoordLocalToScreenMethod.invoke(coord, 0L);
-                        if (!(res instanceof Long)) continue;
-                        long curBits = (Long) res;
-                        Long prevBitsObj = e.getValue();
-                        if (prevBitsObj != null) {
-                            long prevBits = prevBitsObj;
-                            float curX = Float.intBitsToFloat((int) (curBits >> 32));
-                            float curY = Float.intBitsToFloat((int) (curBits & 0xFFFFFFFFL));
-                            float prevX = Float.intBitsToFloat((int) (prevBits >> 32));
-                            float prevY = Float.intBitsToFloat((int) (prevBits & 0xFFFFFFFFL));
-                            if (Math.abs(curX - prevX) >= 0.5f || Math.abs(curY - prevY) >= 0.5f) {
-                                if (toInvalidate == null) toInvalidate = new ArrayList<>(4);
-                                toInvalidate.add(coord);
-                                e.setValue(curBits);
-                            }
-                        } else {
+            for (Map.Entry<Object, Long> e : sSearchCardCoordPos.entrySet()) {
+                Object coord = e.getKey();
+                if (coord == null) continue;
+                try {
+                    if (sCoordIsAttachedMethod != null && !Boolean.TRUE.equals(sCoordIsAttachedMethod.invoke(coord))) {
+                        continue;
+                    }
+                    Object res = sCoordLocalToScreenMethod.invoke(coord, 0L);
+                    if (!(res instanceof Long)) continue;
+                    long curBits = (Long) res;
+                    Long prevBitsObj = e.getValue();
+                    if (prevBitsObj != null) {
+                        long prevBits = prevBitsObj;
+                        float curX = Float.intBitsToFloat((int) (curBits >> 32));
+                        float curY = Float.intBitsToFloat((int) (curBits & 0xFFFFFFFFL));
+                        float prevX = Float.intBitsToFloat((int) (prevBits >> 32));
+                        float prevY = Float.intBitsToFloat((int) (prevBits & 0xFFFFFFFFL));
+                        if (Math.abs(curX - prevX) >= 0.5f || Math.abs(curY - prevY) >= 0.5f) {
+                            if (toInvalidate == null) toInvalidate = new ArrayList<>(4);
+                            toInvalidate.add(coord);
                             e.setValue(curBits);
                         }
-                    } catch (Throwable ignored) {}
-                }
+                    } else {
+                        e.setValue(curBits);
+                    }
+                } catch (Throwable ignored) {}
             }
             if (toInvalidate != null) {
                 anyMoved = true;
@@ -2348,9 +2328,7 @@ public final class AppDrawerGlassHooks {
             protected void beforeHookedMethod(MethodHookParam param) {
                 if (!sPrefEnabled || !(param.thisObject instanceof View)) return;
                 View layout = (View) param.thisObject;
-                synchronized (sSearchLayouts) {
-                    sSearchLayouts.add(layout);
-                }
+                sSearchLayouts.add(layout);
                 applySearchBarGlass(layout);
                 param.setResult(null);
             }
@@ -2432,31 +2410,23 @@ public final class AppDrawerGlassHooks {
 
     private static void updateSearchPillBeforeDraw(View anchorView) {
         if (anchorView == null || isRecordingSearchBlur() || sComposeSearchBarDetected) return;
+        if (sSearchLayouts.isEmpty() && sLegacySearchScanDone) return;
         try {
             Context ctx = anchorView.getContext();
             if (ctx == null || ctx.getResources() == null) return;
             ClassLoader cl = anchorView.getClass().getClassLoader();
             int uiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
 
-            List<View> candidates = new ArrayList<>();
-            synchronized (sSearchLayouts) {
-                for (View v : sSearchLayouts) {
-                    if (v != null && v.isAttachedToWindow() && v.getVisibility() == View.VISIBLE
-                            && v.getWidth() >= 16 && v.getHeight() >= 16) {
-                        candidates.add(v);
-                    }
-                }
-            }
-            if (candidates.isEmpty()) {
-                if (sLegacySearchScanDone) return;
+            if (sSearchLayouts.isEmpty()) {
                 sLegacySearchScanDone = true;
+                List<View> foundList = new ArrayList<>(2);
                 View root = anchorView.getRootView();
-                findSearchLayoutsRecursive(root, candidates);
-                if (candidates.isEmpty() && root != null) {
+                findSearchLayoutsRecursive(root, foundList);
+                if (foundList.isEmpty() && root != null) {
                     android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
                     View pill = findBottomSearchPill(root, dm.widthPixels, dm.heightPixels, dm.density);
                     if (pill != null) {
-                        candidates.add(pill);
+                        foundList.add(pill);
                         if (!sLoggedSearchTree) {
                             sLoggedSearchTree = true;
                             Log.i(TAG, "Found bottom search pill by geometry: " + pill.getClass().getName()
@@ -2465,13 +2435,15 @@ public final class AppDrawerGlassHooks {
                         }
                     }
                 }
-                synchronized (sSearchLayouts) {
-                    for (View v : candidates) sSearchLayouts.add(v);
+                for (int i = 0; i < foundList.size(); i++) {
+                    sSearchLayouts.add(foundList.get(i));
                 }
+                if (sSearchLayouts.isEmpty()) return;
             }
 
-            for (View layout : candidates) {
-                if (layout == null || !layout.isAttachedToWindow() || layout.getVisibility() != View.VISIBLE) {
+            for (View layout : sSearchLayouts) {
+                if (layout == null || !layout.isAttachedToWindow() || layout.getVisibility() != View.VISIBLE
+                        || layout.getWidth() < 16 || layout.getHeight() < 16) {
                     continue;
                 }
 

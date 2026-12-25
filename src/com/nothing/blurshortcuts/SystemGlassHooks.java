@@ -867,6 +867,7 @@ public final class SystemGlassHooks {
         void onDetached(View host) {
             if (mKind == KIND_TOAST && host != null) {
                 SurfaceLumaSampler.detach(host);
+                SurfaceLumaSampler.restoreOriginalColors(host);
             }
             hideBlur(true);
             mBlurDrawable = null;
@@ -1027,16 +1028,20 @@ public final class SystemGlassHooks {
                     : ((mKind == KIND_OVERLAY) ? GlassStyleConfig.sOverlayOpacity : GlassStyleConfig.sToastOpacity);
             int tinted = GlassStyleConfig.adjustTintColor(ctx, baseColor, isDark, opPct);
             if (mKind == KIND_TOAST) {
-                final WeakReference<View> toastRef = new WeakReference<>(host);
-                SurfaceLumaSampler.attachOrUpdate(host, tinted, new SurfaceLumaSampler.Callback() {
-                    @Override
-                    public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
-                        View h = toastRef.get();
-                        if (h != null && h.isAttachedToWindow()) {
-                            SurfaceLumaSampler.applyToSubtree(h, fgColor, secondaryColor, false, false, false);
+                if (!SurfaceLumaSampler.isAttached(host)) {
+                    final WeakReference<View> toastRef = new WeakReference<>(host);
+                    SurfaceLumaSampler.attachOrUpdate(host, tinted, new SurfaceLumaSampler.Callback() {
+                        @Override
+                        public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
+                            View h = toastRef.get();
+                            if (h != null && h.isAttachedToWindow()) {
+                                SurfaceLumaSampler.applyToSubtree(h, fgColor, secondaryColor, true, false, false);
+                            }
                         }
-                    }
-                });
+                    });
+                } else {
+                    SurfaceLumaSampler.updateTint(host, tinted);
+                }
             }
             int finalA = Math.round(Color.alpha(tinted) * (alpha255 / 255f));
             if (finalA > 0) {
@@ -1048,7 +1053,9 @@ public final class SystemGlassHooks {
             boolean drawBorder = (mKind == KIND_POWER_MENU) ? GlassStyleConfig.sPowerBorder
                     : ((mKind == KIND_OVERLAY) ? GlassStyleConfig.sOverlayBorder : GlassStyleConfig.sToastBorder);
             if (drawBorder) {
-                int strokeColor = isDark ? 0x2EFFFFFF : 0x20000000;
+                int strokeColor = isDark
+                        ? GlassStyleConfig.GLASS_STROKE_COLOR_DARK
+                        : GlassStyleConfig.GLASS_STROKE_COLOR_LIGHT;
                 mBorderPaint.setColor(strokeColor);
                 mBorderPaint.setAlpha(Math.round(Color.alpha(strokeColor) * (alpha255 / 255f)));
                 mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.0f * density));

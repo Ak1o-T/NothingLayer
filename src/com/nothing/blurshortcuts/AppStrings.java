@@ -83,6 +83,7 @@ public final class AppStrings {
         en.put("mat_amoled_s", "Switch between standard Material surface and #000000 black");
         en.put("sec_language", "LANGUAGE");
         en.put("lang_row_t", "App language");
+        en.put("lang_system", "System default");
         en.put("lang_dialog_title", "Select language");
         en.put("sec_about", "ABOUT");
         en.put("about_desc", "Real-time frosted glass blur & live icon generator for Nothing OS.");
@@ -281,6 +282,7 @@ public final class AppStrings {
         ru.put("mat_amoled_s", "Переключение между обычным Material и чёрным #000000");
         ru.put("sec_language", "ЯЗЫК");
         ru.put("lang_row_t", "Язык интерфейса");
+        ru.put("lang_system", "Системный");
         ru.put("lang_dialog_title", "Выберите язык");
         ru.put("sec_about", "О МОДУЛЕ");
         ru.put("about_desc", "Живой блюр матового стекла и встроенный генератор иконок для Nothing OS.");
@@ -463,6 +465,7 @@ public final class AppStrings {
         zh.put("mat_amoled_s", "在标准 Material 与 #000000 纯黑之间切换");
         zh.put("sec_language", "语言");
         zh.put("lang_row_t", "界面语言");
+        zh.put("lang_system", "跟随系统");
         zh.put("lang_dialog_title", "选择语言");
         zh.put("sec_about", "关于");
         zh.put("about_desc", "Nothing OS 实时磨砂玻璃模糊与图标生成模块。");
@@ -661,6 +664,7 @@ public final class AppStrings {
         es.put("mat_amoled_s", "Alternar entre Material estándar y #000000");
         es.put("sec_language", "IDIOMA");
         es.put("lang_row_t", "Idioma de la app");
+        es.put("lang_system", "Predeterminado del sistema");
         es.put("lang_dialog_title", "Seleccionar idioma");
         es.put("sec_about", "ACERCA DE");
         es.put("about_desc", "Módulo de desenfoque cristalino en vivo y generador de iconos para Nothing OS.");
@@ -859,6 +863,7 @@ public final class AppStrings {
         de.put("mat_amoled_s", "Zwischen Standard-Material und #000000 wechseln");
         de.put("sec_language", "SPRACHE");
         de.put("lang_row_t", "App-Sprache");
+        de.put("lang_system", "Systemsprache");
         de.put("lang_dialog_title", "Sprache wählen");
         de.put("sec_about", "INFO");
         de.put("about_desc", "Echtzeit-Milchglas-Unschärfe & Live-Symbolgenerator für Nothing OS.");
@@ -1057,6 +1062,7 @@ public final class AppStrings {
         fr.put("mat_amoled_s", "Basculer entre Material standard et #000000");
         fr.put("sec_language", "LANGUE");
         fr.put("lang_row_t", "Langue de l'application");
+        fr.put("lang_system", "Langue du système");
         fr.put("lang_dialog_title", "Choisir la langue");
         fr.put("sec_about", "À PROPOS");
         fr.put("about_desc", "Module de flou verre dépoli et générateur d'icônes en direct pour Nothing OS.");
@@ -1255,6 +1261,7 @@ public final class AppStrings {
         pt.put("mat_amoled_s", "Alternar entre Material padrão e #000000");
         pt.put("sec_language", "IDIOMA");
         pt.put("lang_row_t", "Idioma do aplicativo");
+        pt.put("lang_system", "Padrão do sistema");
         pt.put("lang_dialog_title", "Escolher idioma");
         pt.put("sec_about", "SOBRE");
         pt.put("about_desc", "Módulo de desfoque vidro fosco e gerador de ícones ao vivo para Nothing OS.");
@@ -1453,6 +1460,7 @@ public final class AppStrings {
         ja.put("mat_amoled_s", "標準 Material と #000000 純黒を切り替え");
         ja.put("sec_language", "言語");
         ja.put("lang_row_t", "アプリの言語");
+        ja.put("lang_system", "システム設定");
         ja.put("lang_dialog_title", "言語を選択");
         ja.put("sec_about", "情報");
         ja.put("about_desc", "Nothing OS 向けリアルタイムすりガラスブラー＆アイコン生成モジュール。");
@@ -1651,6 +1659,7 @@ public final class AppStrings {
         ko.put("mat_amoled_s", "일반 Material과 #000000 블랙 전환");
         ko.put("sec_language", "언어");
         ko.put("lang_row_t", "앱 언어");
+        ko.put("lang_system", "시스템 기본값");
         ko.put("lang_dialog_title", "언어 선택");
         ko.put("sec_about", "정보");
         ko.put("about_desc", "Nothing OS용 실시간 프로스트 글래스 블러 및 아이콘 생성 모듈.");
@@ -1848,6 +1857,7 @@ public final class AppStrings {
         uk.put("mat_amoled_s", "Перемикання між звичайним Material і чорним #000000");
         uk.put("sec_language", "МОВА");
         uk.put("lang_row_t", "Мова інтерфейсу");
+        uk.put("lang_system", "Системна");
         uk.put("lang_dialog_title", "Оберіть мову");
         uk.put("tab_icons", "Іконки");
         uk.put("sec_about", "ПРО МОДУЛЬ");

@@ -3,10 +3,10 @@ package com.nothing.blurshortcuts;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Rect;
-import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.CompositionSamplingListener;
 import android.view.Display;
 import android.view.SurfaceControl;
@@ -34,6 +34,9 @@ public final class SurfaceLumaSampler {
     private static final int TAG_ORIG_IMG_TINT = 0x7e0b9303;
     private static final Object NULL_TINT_SENTINEL = new Object();
 
+    private static final int RECT_MOVE_THRESHOLD_PX = 48;
+    private static final long REREGISTER_MIN_INTERVAL_MS = 120L;
+
     private static final Handler sMainHandler = new Handler(Looper.getMainLooper());
     private static final Executor sMainExecutor = new Executor() {
         @Override
@@ -49,7 +52,13 @@ public final class SurfaceLumaSampler {
     private static Method sGetViewRootImpl;
     private static Method sGetSurfaceControl;
     private static boolean sReflectChecked;
-    private static boolean sSamplingAvailable = true;
+    private static volatile boolean sSamplingAvailable = true;
+
+    // 2-slot cached ColorStateLists (light/dark adaptive foreground) to avoid per-call allocations
+    private static int sCachedTintColorA;
+    private static ColorStateList sCachedTintListA;
+    private static int sCachedTintColorB;
+    private static ColorStateList sCachedTintListB;
 
     public interface Callback {
         void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor);
@@ -58,6 +67,7 @@ public final class SurfaceLumaSampler {
     private static final class SamplerState {
         final WeakReference<View> viewRef;
         final Callback callback;
+        WeakReference<View> restoreScopeRef;
         CompositionSamplingListener listener;
         SurfaceControl registeredStopLayer;
         final Rect registeredRect = new Rect();
@@ -66,8 +76,24 @@ public final class SurfaceLumaSampler {
         int tintArgb;
         float lastRawLuma = -1f;
         Boolean lastDarkBg;
+        long lastRegisterUptime;
         boolean attachListenerAdded;
         View.OnAttachStateChangeListener detachListener;
+        boolean pending;
+        boolean pendingDarkBg;
+        int pendingFg;
+        int pendingSec;
+        final Runnable applyRunnable = new Runnable() {
+            @Override
+            public void run() {
+                pending = false;
+                View v = viewRef.get();
+                if (v == null || !v.isAttachedToWindow()) return;
+                try {
+                    callback.onAdaptiveColor(pendingDarkBg, pendingFg, pendingSec);
+                } catch (Throwable ignored) {}
+            }
+        };
 
         SamplerState(View v, Callback cb, int tint) {
             this.viewRef = new WeakReference<>(v);
@@ -77,6 +103,41 @@ public final class SurfaceLumaSampler {
     }
 
     private SurfaceLumaSampler() {}
+
+    public static boolean isAvailable() {
+        return sSamplingAvailable && Build.VERSION.SDK_INT >= 29;
+    }
+
+    public static boolean isAttached(View view) {
+        if (view == null) return false;
+        Object tag = view.getTag(TAG_SAMPLER_STATE);
+        return (tag instanceof SamplerState) && ((SamplerState) tag).listener != null;
+    }
+
+    public static void setRestoreScope(View view, View restoreScope) {
+        if (view == null || restoreScope == null) return;
+        Object tag = view.getTag(TAG_SAMPLER_STATE);
+        if (tag instanceof SamplerState) {
+            ((SamplerState) tag).restoreScopeRef = new WeakReference<>(restoreScope);
+        }
+    }
+
+    /**
+     * Lightweight hot-path tint update without reflection or Callback allocation.
+     * Re-evaluates adaptive contrast only when tint changes and a luma sample exists.
+     */
+    public static void updateTint(View view, int tintArgb) {
+        if (view == null) return;
+        Object tag = view.getTag(TAG_SAMPLER_STATE);
+        if (!(tag instanceof SamplerState)) return;
+        SamplerState state = (SamplerState) tag;
+        if (state.tintArgb != tintArgb) {
+            state.tintArgb = tintArgb;
+            if (state.lastRawLuma >= 0f) {
+                dispatchLuma(state, state.lastRawLuma, view.getContext());
+            }
+        }
+    }
 
     private static void ensureReflection() {
         if (sReflectChecked) return;
@@ -111,10 +172,23 @@ public final class SurfaceLumaSampler {
         return null;
     }
 
+    private static ColorStateList getCachedColorStateList(int color) {
+        if (sCachedTintListA != null && sCachedTintColorA == color) return sCachedTintListA;
+        if (sCachedTintListB != null && sCachedTintColorB == color) return sCachedTintListB;
+        ColorStateList csl = ColorStateList.valueOf(color);
+        if (sCachedTintListA == null) {
+            sCachedTintColorA = color;
+            sCachedTintListA = csl;
+        } else {
+            sCachedTintColorB = color;
+            sCachedTintListB = csl;
+        }
+        return csl;
+    }
+
     /**
      * Attaches or updates a CompositionSamplingListener on the given SystemUI view.
-     * Safe to call repeatedly from draw() / layout hooks: re-registers only when the view's
-     * screen rect changes meaningfully (>12px) or SurfaceControl changes.
+     * Caches SurfaceControl per SamplerState and throttles re-registration (>=48px move and >=120ms).
      */
     public static void attachOrUpdate(final View view, int tintArgb, Callback callback) {
         if (view == null || callback == null || !sSamplingAvailable || Build.VERSION.SDK_INT < 29) return;
@@ -151,8 +225,14 @@ public final class SurfaceLumaSampler {
             view.addOnAttachStateChangeListener(state.detachListener);
         }
 
-        SurfaceControl sc = getSurfaceControl(view);
-        if (sc == null) return;
+        // Reuse cached SurfaceControl while valid to avoid per-call reflection
+        SurfaceControl sc = state.registeredStopLayer;
+        boolean scChanged = false;
+        if (sc == null || !sc.isValid()) {
+            sc = getSurfaceControl(view);
+            if (sc == null) return;
+            scChanged = (sc != state.registeredStopLayer);
+        }
 
         view.getLocationOnScreen(state.tmpLoc);
         int l = state.tmpLoc[0];
@@ -168,13 +248,16 @@ public final class SurfaceLumaSampler {
         if (state.tmpRect.width() <= 2 || state.tmpRect.height() <= 2) return;
 
         boolean rectMoved = state.registeredRect.isEmpty()
-                || Math.abs(state.tmpRect.left - state.registeredRect.left) > 12
-                || Math.abs(state.tmpRect.top - state.registeredRect.top) > 12
-                || Math.abs(state.tmpRect.right - state.registeredRect.right) > 12
-                || Math.abs(state.tmpRect.bottom - state.registeredRect.bottom) > 12;
+                || Math.abs(state.tmpRect.left - state.registeredRect.left) > RECT_MOVE_THRESHOLD_PX
+                || Math.abs(state.tmpRect.top - state.registeredRect.top) > RECT_MOVE_THRESHOLD_PX
+                || Math.abs(state.tmpRect.right - state.registeredRect.right) > RECT_MOVE_THRESHOLD_PX
+                || Math.abs(state.tmpRect.bottom - state.registeredRect.bottom) > RECT_MOVE_THRESHOLD_PX;
 
-        if (state.listener != null && state.registeredStopLayer == sc && !rectMoved) {
-            return;
+        long now = SystemClock.uptimeMillis();
+        if (state.listener != null && !scChanged) {
+            if (!rectMoved || (now - state.lastRegisterUptime) < REREGISTER_MIN_INTERVAL_MS) {
+                return;
+            }
         }
 
         unregisterInternal(state);
@@ -197,6 +280,7 @@ public final class SurfaceLumaSampler {
             if (d != null) displayId = d.getDisplayId();
             state.registeredStopLayer = sc;
             state.registeredRect.set(state.tmpRect);
+            state.lastRegisterUptime = now;
             CompositionSamplingListener.register(state.listener, displayId, sc, state.registeredRect);
         } catch (Throwable t1) {
             unregisterInternal(state);
@@ -212,19 +296,28 @@ public final class SurfaceLumaSampler {
         boolean isDarkBg;
         if (state.lastDarkBg != null) {
             isDarkBg = state.lastDarkBg ? (effLuma < 0.52f) : (effLuma < 0.45f);
+            if (isDarkBg == state.lastDarkBg.booleanValue()) {
+                return;
+            }
         } else {
             isDarkBg = (effLuma < 0.48f);
         }
         state.lastDarkBg = isDarkBg;
-        int fg = GlassStyleConfig.getAdaptiveForegroundColor(ctx, isDarkBg);
-        int sec = GlassStyleConfig.getAdaptiveSecondaryColor(ctx, isDarkBg);
-        try {
-            state.callback.onAdaptiveColor(isDarkBg, fg, sec);
-        } catch (Throwable ignored) {}
+        state.pendingDarkBg = isDarkBg;
+        state.pendingFg = GlassStyleConfig.getAdaptiveForegroundColor(ctx, isDarkBg);
+        state.pendingSec = GlassStyleConfig.getAdaptiveSecondaryColor(ctx, isDarkBg);
+        if (!state.pending) {
+            state.pending = true;
+            sMainHandler.post(state.applyRunnable);
+        }
     }
 
     private static void unregisterInternal(SamplerState state) {
         if (state == null) return;
+        if (state.pending) {
+            sMainHandler.removeCallbacks(state.applyRunnable);
+            state.pending = false;
+        }
         if (state.listener != null) {
             try { CompositionSamplingListener.unregister(state.listener); } catch (Throwable ignored) {}
             try { state.listener.destroy(); } catch (Throwable ignored) {}
@@ -246,6 +339,13 @@ public final class SurfaceLumaSampler {
             }
             state.attachListenerAdded = false;
             view.setTag(TAG_SAMPLER_STATE, null);
+            if (state.restoreScopeRef != null) {
+                View scope = state.restoreScopeRef.get();
+                if (scope != null) {
+                    restoreOriginalColors(scope);
+                }
+                state.restoreScopeRef = null;
+            }
         }
     }
 
@@ -259,6 +359,7 @@ public final class SurfaceLumaSampler {
         if (root == null) return;
         if (root instanceof TextView) {
             TextView tv = (TextView) root;
+            if (!tv.isEnabled()) return;
             if (saveOriginal && tv.getTag(TAG_ORIG_TEXT_COLOR) == null) {
                 ColorStateList orig = tv.getTextColors();
                 if (orig != null) tv.setTag(TAG_ORIG_TEXT_COLOR, orig);
@@ -271,18 +372,21 @@ public final class SurfaceLumaSampler {
         }
         if (tintImages && root instanceof ImageView) {
             ImageView iv = (ImageView) root;
-            if (skipViewsWithBg && iv.getBackground() != null) {
+            if (!iv.isEnabled() || iv.isSelected() || iv.isActivated()) {
                 return;
             }
-            // Skip selected/activated pill buttons (e.g. active ringer mode circle)
-            if (skipViewsWithBg && (iv.isSelected() || iv.isActivated())) {
+            if (skipViewsWithBg && iv.getBackground() != null) {
                 return;
             }
             if (saveOriginal && iv.getTag(TAG_ORIG_IMG_TINT) == null) {
                 ColorStateList orig = iv.getImageTintList();
                 iv.setTag(TAG_ORIG_IMG_TINT, orig != null ? orig : NULL_TINT_SENTINEL);
             }
-            iv.setImageTintList(ColorStateList.valueOf(fgColor));
+            ColorStateList targetCsl = getCachedColorStateList(fgColor);
+            ColorStateList cur = iv.getImageTintList();
+            if (cur != targetCsl && (cur == null || cur.getDefaultColor() != fgColor)) {
+                iv.setImageTintList(targetCsl);
+            }
             return;
         }
         if (root instanceof ViewGroup) {

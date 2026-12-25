@@ -45,7 +45,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -56,6 +60,7 @@ public class IconsBlurHook {
 
     private static final String TAG = "NothingBlurIcons";
     private static volatile boolean sLauncherHooked = false;
+    private static volatile boolean sLauncherInitializing = false;
 
     // Live user-configurable flags synced from XposedInit
     private static volatile boolean sPrefWorkspaceBlur = true;
@@ -71,8 +76,64 @@ public class IconsBlurHook {
     private static final Map<Object, Bitmap> originalInfoBitmaps = Collections.synchronizedMap(new WeakHashMap<Object, Bitmap>());
     private static final Map<Object, Boolean> generatedColorGlassInfos = Collections.synchronizedMap(new WeakHashMap<Object, Boolean>());
     // Live ClockDrawableDelegate mode: 0=system, 1=mono_dark, 2=mono_light, 3=color_glass
-    private static final Map<Object, Integer> sOrigDelegateColorFg =
-            Collections.synchronizedMap(new WeakHashMap<Object, Integer>());
+    private static final class PaintSnapshot {
+        final int alpha;
+        final int color;
+        final ColorFilter colorFilter;
+        final Paint.Style style;
+
+        PaintSnapshot(Paint p) {
+            this.alpha = p.getAlpha();
+            this.color = p.getColor();
+            this.colorFilter = p.getColorFilter();
+            this.style = p.getStyle();
+        }
+
+        void restore(Paint p) {
+            if (p == null) return;
+            p.setColor(color);
+            p.setAlpha(alpha);
+            p.setColorFilter(colorFilter);
+            if (style != null) p.setStyle(style);
+        }
+    }
+
+    private static final class DelegateSnapshot {
+        PaintSnapshot platePaint;
+        PaintSnapshot glowPaint;
+        PaintSnapshot paint;
+        PaintSnapshot monoPaint;
+        boolean hasColorFg;
+        int colorFg;
+    }
+
+    private static final Map<Object, DelegateSnapshot> sOrigDelegateSnapshots =
+            Collections.synchronizedMap(new WeakHashMap<Object, DelegateSnapshot>());
+    private static final android.util.LruCache<Bitmap, Bitmap> sCleanedBitmapLru =
+            new android.util.LruCache<>(64);
+    private static final Set<Bitmap> sCleaningInFlight =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Bitmap, Boolean>()));
+    private static final ThreadPoolExecutor sBgWorkerExecutor = new ThreadPoolExecutor(
+            1, 1, 30L, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<Runnable>(64),
+            new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "NothingLayer-IconWorker");
+                    t.setDaemon(true);
+                    t.setPriority(Thread.NORM_PRIORITY - 1);
+                    return t;
+                }
+            },
+            new ThreadPoolExecutor.DiscardOldestPolicy());
+    private static volatile boolean sBgCleanInvalidatePending = false;
+    private static final Runnable sBgCleanInvalidateRunnable = new Runnable() {
+        @Override
+        public void run() {
+            sBgCleanInvalidatePending = false;
+            invalidateActiveLauncherDrawOnly();
+        }
+    };
     private static final Object sThemeTransitionLock = new Object();
     private static final ThreadLocal<int[]> sPixelScratchBuf = new ThreadLocal<>();
     private static final Map<Object, Integer> clockDelegateModes = Collections.synchronizedMap(new WeakHashMap<Object, Integer>());
@@ -472,8 +533,9 @@ public class IconsBlurHook {
     private static final int[] screenLocation = new int[2];
 
     public static synchronized void initLauncher(ClassLoader cl) {
-        if (sLauncherHooked || cl == null) return;
-
+        if (sLauncherHooked || sLauncherInitializing || cl == null) return;
+        sLauncherInitializing = true;
+        try {
         launcherClassLoader = cl;
         Log.i(TAG, "Initializing Unified Nothing OS Icon Blur & Live Icon Generator in com.nothing.launcher");
 
@@ -512,7 +574,6 @@ public class IconsBlurHook {
 
         // Pre-cache reflection fields/methods for FastBitmapDrawable, BubbleTextView, and DragView
         initHotPathReflection(cl);
-        sLauncherHooked = true;
 
         try {
             drawableClass = XposedHelpers.findClass("com.nothing.commBase.frosted.stdview.FrostedBackdropDrawable", cl);
@@ -2116,6 +2177,12 @@ public class IconsBlurHook {
         }
 
         // Dynamic obfuscated SearchResult.getIcon() hooks are attached by DexScanner -> hookDynamicSearchIconClasses.
+        sLauncherHooked = true;
+        } catch (Throwable t) {
+            Log.e(TAG, "initLauncher failed: " + t.getMessage(), t);
+        } finally {
+            sLauncherInitializing = false;
+        }
     }
 
     private static int getViewType(View view) {
@@ -2482,6 +2549,17 @@ public class IconsBlurHook {
         return null;
     }
 
+    private static DelegateSnapshot getOrCreateDelegateSnapshot(Object delegate) {
+        synchronized (sOrigDelegateSnapshots) {
+            DelegateSnapshot snap = sOrigDelegateSnapshots.get(delegate);
+            if (snap == null) {
+                snap = new DelegateSnapshot();
+                sOrigDelegateSnapshots.put(delegate, snap);
+            }
+            return snap;
+        }
+    }
+
     private static void sanitizeDelegate(Object delegate, boolean isDark) {
         if (delegate == null) return;
         int targetFg = isDark ? 0xFFF1F1F1 : 0xFF303030;
@@ -2489,13 +2567,20 @@ public class IconsBlurHook {
 
         // 1. AutomatedIconDelegate: neutralize artificial plates/glow
         if (cName.contains("AutomatedIconDelegate")) {
+            DelegateSnapshot snap = getOrCreateDelegateSnapshot(delegate);
             try {
                 Paint pp = (Paint) XposedHelpers.getObjectField(delegate, "platePaint");
-                if (pp != null && pp.getAlpha() != 0) pp.setAlpha(0);
+                if (pp != null) {
+                    if (snap.platePaint == null) snap.platePaint = new PaintSnapshot(pp);
+                    if (pp.getAlpha() != 0) pp.setAlpha(0);
+                }
             } catch (Throwable ignored) {}
             try {
                 Paint gp = (Paint) XposedHelpers.getObjectField(delegate, "glowPaint");
-                if (gp != null && gp.getAlpha() != 0) gp.setAlpha(0);
+                if (gp != null) {
+                    if (snap.glowPaint == null) snap.glowPaint = new PaintSnapshot(gp);
+                    if (gp.getAlpha() != 0) gp.setAlpha(0);
+                }
             } catch (Throwable ignored) {}
 
             try {
@@ -2508,19 +2593,25 @@ public class IconsBlurHook {
 
         // 2. ThemedIconDelegate: neutralize plate and synchronize foreground color
         if (cName.contains("ThemedIconDelegate")) {
+            DelegateSnapshot snap = getOrCreateDelegateSnapshot(delegate);
             try {
                 Paint p = (Paint) XposedHelpers.getObjectField(delegate, "paint");
-                if (p != null && p.getAlpha() != 0) p.setAlpha(0);
+                if (p != null) {
+                    if (snap.paint == null) snap.paint = new PaintSnapshot(p);
+                    if (p.getAlpha() != 0) p.setAlpha(0);
+                }
             } catch (Throwable ignored) {}
             try {
                 int currFg = XposedHelpers.getIntField(delegate, "colorFg");
-                if (!sOrigDelegateColorFg.containsKey(delegate)) {
-                    sOrigDelegateColorFg.put(delegate, currFg);
+                if (!snap.hasColorFg) {
+                    snap.hasColorFg = true;
+                    snap.colorFg = currFg;
                 }
                 if (currFg != targetFg) {
                     XposedHelpers.setIntField(delegate, "colorFg", targetFg);
                     Paint mp = (Paint) XposedHelpers.getObjectField(delegate, "monoPaint");
                     if (mp != null) {
+                        if (snap.monoPaint == null) snap.monoPaint = new PaintSnapshot(mp);
                         mp.setColorFilter(isDark ? DARK_GLYPH_FILTER : LIGHT_GLYPH_FILTER);
                         mp.setColor(targetFg);
                     }
@@ -2530,20 +2621,33 @@ public class IconsBlurHook {
     }
 
     /**
-     * Restores stock Nothing OS circular plate alpha on ThemedIconDelegate / AutomatedIconDelegate
-     * when Built-in Icon Generator is turned OFF or an app is set to "System".
+     * Restores exact stock Nothing OS Paint & foreground fields on ThemedIconDelegate / AutomatedIconDelegate
+     * from WeakHashMap snapshots when Built-in Icon Generator is turned OFF or an app is set to "System".
      */
     private static void restoreDelegate(Object delegate) {
         if (delegate == null) return;
+        DelegateSnapshot snap = sOrigDelegateSnapshots.remove(delegate);
         String cName = delegate.getClass().getName();
         if (cName.contains("AutomatedIconDelegate")) {
             try {
                 Paint pp = (Paint) XposedHelpers.getObjectField(delegate, "platePaint");
-                if (pp != null && pp.getAlpha() == 0) pp.setAlpha(255);
+                if (pp != null) {
+                    if (snap != null && snap.platePaint != null) {
+                        snap.platePaint.restore(pp);
+                    } else if (pp.getAlpha() == 0) {
+                        pp.setAlpha(255);
+                    }
+                }
             } catch (Throwable ignored) {}
             try {
                 Paint gp = (Paint) XposedHelpers.getObjectField(delegate, "glowPaint");
-                if (gp != null && gp.getAlpha() == 0) gp.setAlpha(255);
+                if (gp != null) {
+                    if (snap != null && snap.glowPaint != null) {
+                        snap.glowPaint.restore(gp);
+                    } else if (gp.getAlpha() == 0) {
+                        gp.setAlpha(255);
+                    }
+                }
             } catch (Throwable ignored) {}
             try {
                 Object parent = XposedHelpers.getObjectField(delegate, "parentDelegate");
@@ -2555,20 +2659,29 @@ public class IconsBlurHook {
         if (cName.contains("ThemedIconDelegate")) {
             try {
                 Paint p = (Paint) XposedHelpers.getObjectField(delegate, "paint");
-                if (p != null && p.getAlpha() == 0) p.setAlpha(255);
+                if (p != null) {
+                    if (snap != null && snap.paint != null) {
+                        snap.paint.restore(p);
+                    } else if (p.getAlpha() == 0) {
+                        p.setAlpha(255);
+                    }
+                }
             } catch (Throwable ignored) {}
             try {
-                Integer origFg = sOrigDelegateColorFg.remove(delegate);
-                if (origFg != null) {
-                    XposedHelpers.setIntField(delegate, "colorFg", origFg);
+                if (snap != null && snap.hasColorFg) {
+                    XposedHelpers.setIntField(delegate, "colorFg", snap.colorFg);
                 }
                 Paint mp = (Paint) XposedHelpers.getObjectField(delegate, "monoPaint");
                 if (mp != null) {
-                    if (mp.getColorFilter() == DARK_GLYPH_FILTER || mp.getColorFilter() == LIGHT_GLYPH_FILTER) {
-                        mp.setColorFilter(null);
-                    }
-                    if (origFg != null) {
-                        mp.setColor(origFg);
+                    if (snap != null && snap.monoPaint != null) {
+                        snap.monoPaint.restore(mp);
+                    } else {
+                        if (mp.getColorFilter() == DARK_GLYPH_FILTER || mp.getColorFilter() == LIGHT_GLYPH_FILTER) {
+                            mp.setColorFilter(null);
+                        }
+                        if (snap != null && snap.hasColorFg) {
+                            mp.setColor(snap.colorFg);
+                        }
                     }
                 }
             } catch (Throwable ignored) {}
@@ -3163,6 +3276,7 @@ public class IconsBlurHook {
         // 1. Purge ALL internal caches (without holding global lock during LauncherModel reload)
         LiveIconGenerator.clearCache();
         synchronized (cleanedBitmapsDark) { cleanedBitmapsDark.clear(); }
+        sCleanedBitmapLru.evictAll();
         synchronized (cleanedBitmapsLight) { cleanedBitmapsLight.clear(); }
         synchronized (rawBitmaps) { rawBitmaps.clear(); }
         synchronized (processedDrawables) { processedDrawables.clear(); }
@@ -3171,7 +3285,7 @@ public class IconsBlurHook {
         generatedColorGlassInfos.clear();
         clockDelegateModes.clear();
         clockDelegateTouched.clear();
-        sOrigDelegateColorFg.clear();
+        sOrigDelegateSnapshots.clear();
         dragStates.clear();
         floatingAnimStates.clear();
         floatingOrigIconMap.clear();
@@ -3198,55 +3312,77 @@ public class IconsBlurHook {
             }
         }
 
-        // 3. Clear Launcher's in-memory IconCache and reload LauncherModel (skip if superseded by newer transition)
+        // 3. Offload heavy Launcher IconCache/Model reload to background worker so caller thread stays smooth
         if (sThemeTransitionGen != myGen) return;
-        try {
-            Context ctx = null;
-            Object activeLauncher = getActiveLauncher();
-            if (contextOrLauncher instanceof Context) {
-                ctx = (Context) contextOrLauncher;
-            } else if (activeLauncher instanceof Context) {
-                ctx = (Context) activeLauncher;
-            } else {
-                ctx = getApplicationContext();
-            }
-
-            ClassLoader cl = (ctx != null) ? ctx.getClassLoader() : launcherClassLoader;
-            if (cl != null) {
-                Class<?> launcherAppStateClass = XposedHelpers.findClass("com.android.launcher3.LauncherAppState", cl);
-                Object appState = XposedHelpers.callStaticMethod(launcherAppStateClass, "getInstance", ctx);
-                if (appState != null) {
-                    Object iconCache = XposedHelpers.callMethod(appState, "getIconCache");
-                    if (iconCache != null) {
-                        try {
-                            XposedHelpers.callMethod(iconCache, "clearMemoryCache");
-                        } catch (Throwable ignored) {}
-                        try {
-                            XposedHelpers.callMethod(iconCache, "updateIconParams", 0, 0);
-                        } catch (Throwable ignored) {}
+        final Object ctxOrLauncherRef = contextOrLauncher;
+        sBgWorkerExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (sThemeTransitionGen != myGen) return;
+                try {
+                    Context ctx = null;
+                    Object activeLauncher = getActiveLauncher();
+                    if (ctxOrLauncherRef instanceof Context) {
+                        ctx = (Context) ctxOrLauncherRef;
+                    } else if (activeLauncher instanceof Context) {
+                        ctx = (Context) activeLauncher;
+                    } else {
+                        ctx = getApplicationContext();
                     }
-                    try {
-                        Class<?> iconPoolClass = XposedHelpers.findClass("com.android.launcher3.icons.LauncherIcons$IconPool", cl);
-                        XposedHelpers.callStaticMethod(iconPoolClass, "clear");
-                    } catch (Throwable ignored) {}
 
-                    Object model = XposedHelpers.callMethod(appState, "getModel");
-                    if (model != null) {
-                        XposedHelpers.callMethod(model, "reloadIfActive");
+                    ClassLoader cl = (ctx != null) ? ctx.getClassLoader() : launcherClassLoader;
+                    if (cl != null && sThemeTransitionGen == myGen) {
+                        Class<?> launcherAppStateClass = XposedHelpers.findClass("com.android.launcher3.LauncherAppState", cl);
+                        Object appState = XposedHelpers.callStaticMethod(launcherAppStateClass, "getInstance", ctx);
+                        if (appState != null && sThemeTransitionGen == myGen) {
+                            Object iconCache = XposedHelpers.callMethod(appState, "getIconCache");
+                            if (iconCache != null) {
+                                try {
+                                    XposedHelpers.callMethod(iconCache, "clearMemoryCache");
+                                } catch (Throwable ignored) {}
+                                try {
+                                    XposedHelpers.callMethod(iconCache, "updateIconParams", 0, 0);
+                                } catch (Throwable ignored) {}
+                            }
+                            try {
+                                Class<?> iconPoolClass = XposedHelpers.findClass("com.android.launcher3.icons.LauncherIcons$IconPool", cl);
+                                XposedHelpers.callStaticMethod(iconPoolClass, "clear");
+                            } catch (Throwable ignored) {}
+
+                            if (sThemeTransitionGen == myGen) {
+                                Object model = XposedHelpers.callMethod(appState, "getModel");
+                                if (model != null) {
+                                    XposedHelpers.callMethod(model, "reloadIfActive");
+                                }
+                            }
+                        }
                     }
+                } catch (Throwable t) {
+                    Log.e(TAG, "Failed to reload LauncherModel on theme transition: " + t.getMessage());
+                }
+
+                // 4. Immediately sanitize and invalidate on-screen icons on main looper
+                if (sThemeTransitionGen == myGen) {
+                    sMainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (sThemeTransitionGen == myGen) {
+                                scheduleLauncherRefresh(ctxOrLauncherRef);
+                            }
+                        }
+                    });
                 }
             }
-        } catch (Throwable t) {
-            Log.e(TAG, "Failed to reload LauncherModel on theme transition: " + t.getMessage());
-        }
-
-        // 4. Immediately sanitize and invalidate on-screen icons in workspace, hotseat, and open folders
-        scheduleLauncherRefresh(contextOrLauncher);
+        });
     }
 
-    private static Bitmap getCleanedBitmap(Bitmap icon) {
+    private static Bitmap getCleanedBitmap(final Bitmap icon) {
         if (icon == null || icon.isRecycled()) return null;
 
+        Bitmap lruHit = sCleanedBitmapLru.get(icon);
+        if (lruHit != null && !lruHit.isRecycled()) {
+            return lruHit;
+        }
         synchronized (cleanedBitmapsDark) {
             java.lang.ref.WeakReference<Bitmap> cachedRef = cleanedBitmapsDark.get(icon);
             Bitmap cached = (cachedRef != null) ? cachedRef.get() : null;
@@ -3255,22 +3391,55 @@ public class IconsBlurHook {
             }
         }
 
-        try {
-            int w = icon.getWidth();
-            int h = icon.getHeight();
-            if (w < 10 || h < 10) return icon;
+        int w = icon.getWidth();
+        int h = icon.getHeight();
+        if (w < 10 || h < 10) return icon;
 
-            // Zero-allocation O(1) fast path for clean IconGen glyphs (already transparent & scaled at generation time)
-            if (icon.getConfig() != Bitmap.Config.HARDWARE) {
+        // Zero-allocation O(1) fast path for clean IconGen glyphs (already transparent & scaled at generation time)
+        if (icon.getConfig() != Bitmap.Config.HARDWARE) {
+            try {
                 int a1 = (icon.getPixel(w / 2, h / 6) >>> 24);
                 int a2 = (icon.getPixel(w / 6, h / 2) >>> 24);
                 if (a1 == 0 && a2 == 0) {
                     synchronized (cleanedBitmapsDark) {
                         cleanedBitmapsDark.put(icon, new java.lang.ref.WeakReference<>(icon));
                     }
+                    sCleanedBitmapLru.put(icon, icon);
                     return icon;
                 }
+            } catch (Throwable ignored) {}
+        }
+
+        // On UI thread, never block the frame with a full w*h pixel scan: return raw icon now and clean off-thread
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            if (sCleaningInFlight.add(icon)) {
+                sBgWorkerExecutor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Bitmap cleaned = cleanBitmapSync(icon);
+                            if (cleaned != null && cleaned != icon && !sBgCleanInvalidatePending) {
+                                sBgCleanInvalidatePending = true;
+                                sMainHandler.post(sBgCleanInvalidateRunnable);
+                            }
+                        } finally {
+                            sCleaningInFlight.remove(icon);
+                        }
+                    }
+                });
             }
+            return icon;
+        }
+
+        return cleanBitmapSync(icon);
+    }
+
+    private static Bitmap cleanBitmapSync(Bitmap icon) {
+        if (icon == null || icon.isRecycled()) return icon;
+        try {
+            int w = icon.getWidth();
+            int h = icon.getHeight();
+            if (w < 10 || h < 10) return icon;
 
             Bitmap swBitmap;
             if (icon.getConfig() == Bitmap.Config.HARDWARE || !icon.isMutable()) {
@@ -3278,6 +3447,7 @@ public class IconsBlurHook {
             } else {
                 swBitmap = icon;
             }
+            if (swBitmap == null) return icon;
 
             int pixelCount = w * h;
             int[] pixels = sPixelScratchBuf.get();
@@ -3317,6 +3487,7 @@ public class IconsBlurHook {
             if (hasDisk) {
                 if (swBitmap == icon) {
                     swBitmap = icon.copy(Bitmap.Config.ARGB_8888, true);
+                    if (swBitmap == null) return icon;
                     swBitmap.getPixels(pixels, 0, w, 0, 0, w, h);
                 }
 
@@ -3347,6 +3518,8 @@ public class IconsBlurHook {
                     cleanedBitmapsDark.put(icon, new java.lang.ref.WeakReference<>(swBitmap));
                     cleanedBitmapsDark.put(swBitmap, new java.lang.ref.WeakReference<>(swBitmap));
                 }
+                sCleanedBitmapLru.put(icon, swBitmap);
+                sCleanedBitmapLru.put(swBitmap, swBitmap);
                 return swBitmap;
             }
         } catch (Throwable ignored) {}
@@ -3354,6 +3527,7 @@ public class IconsBlurHook {
         synchronized (cleanedBitmapsDark) {
             cleanedBitmapsDark.put(icon, new java.lang.ref.WeakReference<>(icon));
         }
+        sCleanedBitmapLru.put(icon, icon);
         return icon;
     }
 
@@ -4193,13 +4367,20 @@ public class IconsBlurHook {
                             try {
                                 XposedHelpers.setObjectField(delegate, "monoIcon", themed);
                             } catch (Throwable ignored) {}
+                            DelegateSnapshot snap = getOrCreateDelegateSnapshot(delegate);
                             try {
                                 Paint pp = (Paint) XposedHelpers.getObjectField(delegate, "platePaint");
-                                if (pp != null && pp.getAlpha() != 0) pp.setAlpha(0);
+                                if (pp != null) {
+                                    if (snap.platePaint == null) snap.platePaint = new PaintSnapshot(pp);
+                                    if (pp.getAlpha() != 0) pp.setAlpha(0);
+                                }
                             } catch (Throwable ignored) {}
                             try {
                                 Paint gp = (Paint) XposedHelpers.getObjectField(delegate, "glowPaint");
-                                if (gp != null && gp.getAlpha() != 0) gp.setAlpha(0);
+                                if (gp != null) {
+                                    if (snap.glowPaint == null) snap.glowPaint = new PaintSnapshot(gp);
+                                    if (gp.getAlpha() != 0) gp.setAlpha(0);
+                                }
                             } catch (Throwable ignored) {}
                         }
                     } catch (Throwable ignored) {}
