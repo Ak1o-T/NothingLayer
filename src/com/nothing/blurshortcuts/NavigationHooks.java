@@ -448,12 +448,49 @@ public final class NavigationHooks {
 
             final Path bgPath = new Path();
             final float[] cornerRadii = new float[8];
+            final Paint backBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            backBorderPaint.setStyle(Paint.Style.STROKE);
+
+            Method getVriTmp = null;
+            Method createBbdTmp = null;
+            Method setBlurRTmp = null;
+            Method setCorner4Tmp = null;
+            Method setCorner1Tmp = null;
+            Method setBbdColorTmp = null;
+            try {
+                getVriTmp = View.class.getMethod("getViewRootImpl");
+                getVriTmp.setAccessible(true);
+                Class<?> vriCls = Class.forName("android.view.ViewRootImpl");
+                createBbdTmp = vriCls.getMethod("createBackgroundBlurDrawable");
+                createBbdTmp.setAccessible(true);
+                Class<?> bbdCls = cl.loadClass("com.android.internal.graphics.drawable.BackgroundBlurDrawable");
+                setBlurRTmp = bbdCls.getMethod("setBlurRadius", int.class);
+                setBlurRTmp.setAccessible(true);
+                try {
+                    setCorner4Tmp = bbdCls.getMethod("setCornerRadius", float.class, float.class, float.class, float.class);
+                    setCorner4Tmp.setAccessible(true);
+                } catch (Throwable ignored) {}
+                try {
+                    setCorner1Tmp = bbdCls.getMethod("setCornerRadius", float.class);
+                    setCorner1Tmp.setAccessible(true);
+                } catch (Throwable ignored) {}
+                try {
+                    setBbdColorTmp = bbdCls.getMethod("setColor", int.class);
+                    setBbdColorTmp.setAccessible(true);
+                } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {}
+            final Method fGetVri = getVriTmp;
+            final Method fCreateBbd = createBbdTmp;
+            final Method fSetBlurR = setBlurRTmp;
+            final Method fSetCorner4 = setCorner4Tmp;
+            final Method fSetCorner1 = setCorner1Tmp;
+            final Method fSetBbdColor = setBbdColorTmp;
+            final int TAG_BACK_BLUR = 0x7e0b9401;
 
             Method onDraw = panelCls.getDeclaredMethod("onDraw", Canvas.class);
             XposedBridge.hookMethod(onDraw, new XC_MethodHook() {
                 private int cachedUiMode = -1;
                 private long lastColorCheckMs = 0L;
-                private int cachedBgColor = 0;
                 private int cachedArrowColor = 0;
                 private boolean paintStyleWasFill = false;
 
@@ -470,9 +507,18 @@ public final class NavigationHooks {
                     return fallbackColor;
                 }
 
+                private void hideBackBlur(View self) {
+                    Object tag = self.getTag(TAG_BACK_BLUR);
+                    if (tag instanceof Drawable) {
+                        Drawable bd = (Drawable) tag;
+                        try { bd.setAlpha(0); bd.setVisible(false, false); } catch (Throwable ignored) {}
+                    }
+                }
+
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (!sPrefBackGestureAosp) {
+                        if (param.thisObject instanceof View) hideBackBlur((View) param.thisObject);
                         if (paintStyleWasFill) {
                             try {
                                 Paint arrowPaint = (Paint) arrowPaintF.get(param.thisObject);
@@ -489,35 +535,119 @@ public final class NavigationHooks {
                         Paint bgPaint = (Paint) bgPaintF.get(self);
                         Context c = self.getContext();
                         int uiMode = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                        boolean night = (uiMode == Configuration.UI_MODE_NIGHT_YES);
                         long nowMs = android.os.SystemClock.uptimeMillis();
                         if (uiMode != cachedUiMode || (nowMs - lastColorCheckMs) > 1000L) {
-                            boolean night = (uiMode == Configuration.UI_MODE_NIGHT_YES);
-                            cachedBgColor = night
-                                    ? resolveSysColor(c, android.R.color.system_accent1_700, 0xFF33353A)
-                                    : resolveSysColor(c, android.R.color.system_accent1_200, 0xFFD4D7DF);
-                            cachedArrowColor = night
-                                    ? resolveSysColor(c, android.R.color.system_accent1_100, 0xFFE8EAED)
-                                    : resolveSysColor(c, android.R.color.system_accent1_900, 0xFF1A1C1E);
+                            cachedArrowColor = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)
+                                    ? (night
+                                            ? resolveSysColor(c, android.R.color.system_accent1_100, 0xF2FFFFFF)
+                                            : resolveSysColor(c, android.R.color.system_accent1_900, 0xE6141416))
+                                    : GlassStyleConfig.getAdaptiveForegroundColor(c, night);
                             cachedUiMode = uiMode;
                             lastColorCheckMs = nowMs;
                         }
-                        bgPaint.setColor(cachedBgColor);
-                        arrowPaint.setColor(cachedArrowColor);
-                        arrowPaint.setStyle(Paint.Style.FILL);
-                        paintStyleWasFill = true;
-                        float dotR = arrowPaint.getStrokeWidth();
 
                         float halfH = pos(self, bgHeightF) * BACK_BG_SCALE * 0.5f;
                         float width = pos(self, bgWidthF) * BACK_BG_SCALE;
                         float edge = pos(self, edgeCornerF) * BACK_BG_SCALE;
                         float far = pos(self, farCornerF) * BACK_BG_SCALE;
                         boolean left = isLeftF.getBoolean(self);
+                        float hTrans = pos(self, horizTransF);
+                        float vTrans = pos(self, vertTransF);
+                        float s = pos(self, scaleF);
+                        float pivotX = pos(self, scalePivotXF);
+                        float bgAlpha = pos(self, bgAlphaF);
+                        int bgAlpha255 = Math.max(0, Math.min(255, Math.round(255f * bgAlpha)));
+
+                        // 1. Hardware SurfaceFlinger BackgroundBlurDrawable matching exact capsule geometry
+                        float density = c.getResources().getDisplayMetrics().density;
+                        int blurPx = Math.round(GlassStyleConfig.sOverlayBlurDp * density);
+                        if (blurPx > 0 && bgAlpha255 > 4 && width > 2f && halfH > 1f && s > 0.05f
+                                && fGetVri != null && fCreateBbd != null && fSetBlurR != null) {
+                            Drawable bd = (self.getTag(TAG_BACK_BLUR) instanceof Drawable)
+                                    ? (Drawable) self.getTag(TAG_BACK_BLUR) : null;
+                            if (bd == null) {
+                                try {
+                                    Object vri = fGetVri.invoke(self);
+                                    if (vri == null && self.getRootView() != null) {
+                                        vri = fGetVri.invoke(self.getRootView());
+                                    }
+                                    if (vri != null) {
+                                        Object created = fCreateBbd.invoke(vri);
+                                        if (created instanceof Drawable) {
+                                            bd = (Drawable) created;
+                                            if (fSetBbdColor != null) fSetBbdColor.invoke(bd, 0);
+                                            self.setTag(TAG_BACK_BLUR, bd);
+                                            final Drawable createdBd = bd;
+                                            self.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                                                @Override public void onViewAttachedToWindow(View v) {}
+                                                @Override public void onViewDetachedFromWindow(View v) {
+                                                    try { createdBd.setAlpha(0); createdBd.setVisible(false, false); } catch (Throwable ignored) {}
+                                                    if (v.getTag(TAG_BACK_BLUR) == createdBd) v.setTag(TAG_BACK_BLUR, null);
+                                                    v.removeOnAttachStateChangeListener(this);
+                                                }
+                                            });
+                                        }
+                                    }
+                                } catch (Throwable ignored) {}
+                            }
+                            if (bd != null) {
+                                float lx0 = pivotX + (0f - pivotX) * s;
+                                float lx1 = pivotX + (width - pivotX) * s;
+                                float vx0 = hTrans + lx0;
+                                float vx1 = hTrans + lx1;
+                                float cy = self.getHeight() * 0.5f + vTrans;
+                                float vy0 = cy - halfH * s;
+                                float vy1 = cy + halfH * s;
+                                if (!left) {
+                                    float vw = self.getWidth();
+                                    float nx0 = vw - vx1;
+                                    float nx1 = vw - vx0;
+                                    vx0 = nx0;
+                                    vx1 = nx1;
+                                }
+                                int bl = Math.round(Math.min(vx0, vx1));
+                                int br = Math.round(Math.max(vx0, vx1));
+                                int bt = Math.round(Math.min(vy0, vy1));
+                                int bb = Math.round(Math.max(vy0, vy1));
+                                if (br - bl > 2 && bb - bt > 2) {
+                                    try {
+                                        fSetBlurR.invoke(bd, blurPx);
+                                        float eR = Math.max(0f, edge * s);
+                                        float fR = Math.max(0f, far * s);
+                                        if (fSetCorner4 != null) {
+                                            if (left) fSetCorner4.invoke(bd, eR, fR, eR, fR);
+                                            else fSetCorner4.invoke(bd, fR, eR, fR, eR);
+                                        } else if (fSetCorner1 != null) {
+                                            fSetCorner1.invoke(bd, Math.min(eR, fR));
+                                        }
+                                        bd.setBounds(bl, bt, br, bb);
+                                        bd.setAlpha(bgAlpha255);
+                                        bd.setVisible(true, false);
+                                        bd.draw(canvas);
+                                    } catch (Throwable ignored) {}
+                                } else {
+                                    hideBackBlur(self);
+                                }
+                            }
+                        } else {
+                            hideBackBlur(self);
+                        }
+
+                        // 2. Translucent frosted glass tint (Nothing / Material You + Overlay density)
+                        int baseTint = night ? 0x991C1D21 : 0xA8F2F3F7;
+                        int frostedTint = GlassStyleConfig.adjustTintColor(c, baseTint, night, GlassStyleConfig.sOverlayOpacity);
+                        int tintA = Math.max(0, Math.min(255, Math.round(android.graphics.Color.alpha(frostedTint) * bgAlpha)));
+                        bgPaint.setColor((frostedTint & 0x00FFFFFF) | (tintA << 24));
+                        arrowPaint.setColor(cachedArrowColor);
+                        arrowPaint.setStyle(Paint.Style.FILL);
+                        paintStyleWasFill = true;
+                        float dotR = arrowPaint.getStrokeWidth();
 
                         canvas.save();
                         if (!left) canvas.scale(-1f, 1f, self.getWidth() * 0.5f, 0f);
-                        canvas.translate(pos(self, horizTransF), self.getHeight() * 0.5f + pos(self, vertTransF));
-                        float s = pos(self, scaleF);
-                        canvas.scale(s, s, pos(self, scalePivotXF), 0f);
+                        canvas.translate(hTrans, self.getHeight() * 0.5f + vTrans);
+                        canvas.scale(s, s, pivotX, 0f);
 
                         RectF rect = (RectF) bgRectF.get(self);
                         rect.set(0f, -halfH, width, halfH);
@@ -527,9 +657,16 @@ public final class NavigationHooks {
                         cornerRadii[6] = edge; cornerRadii[7] = edge;
                         bgPath.reset();
                         bgPath.addRoundRect(rect, cornerRadii, Path.Direction.CW);
-                        float bgAlpha = pos(self, bgAlphaF);
-                        bgPaint.setAlpha(Math.max(0, Math.min(255, (int) (255f * bgAlpha))));
-                        canvas.drawPath(bgPath, bgPaint);
+                        if (tintA > 0) {
+                            canvas.drawPath(bgPath, bgPaint);
+                        }
+                        if (GlassStyleConfig.sOverlayBorder && bgAlpha255 > 4) {
+                            int sc = night ? GlassStyleConfig.GLASS_STROKE_COLOR_DARK : GlassStyleConfig.GLASS_STROKE_COLOR_LIGHT;
+                            int sa = Math.max(0, Math.min(255, Math.round(android.graphics.Color.alpha(sc) * bgAlpha)));
+                            backBorderPaint.setColor((sc & 0x00FFFFFF) | (sa << 24));
+                            backBorderPaint.setStrokeWidth(Math.max(1.5f, 1.0f * density) / Math.max(0.25f, s));
+                            canvas.drawPath(bgPath, backBorderPaint);
+                        }
 
                         float dx = pos(self, arrowLengthF) * BACK_ARROW_SCALE;
                         float dy = pos(self, arrowHeightF) * BACK_ARROW_SCALE;
