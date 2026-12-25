@@ -2758,6 +2758,8 @@ public final class AppDrawerGlassHooks {
             }
         });
 
+        final boolean[] shiftHooked = new boolean[]{false};
+
         XC_MethodHook styleSheetHook = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
@@ -2766,13 +2768,36 @@ public final class AppDrawerGlassHooks {
                     synchronized (sSmartFullSheets) {
                         sSmartFullSheets.add(sheet);
                     }
-                    applySmartFullSheetGlass(sheet, true);
+                    applySmartFullSheetGlass(sheet, false);
+                }
+            }
+        };
+        XC_MethodHook openSheetHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (param.thisObject instanceof View) {
+                    View sheet = (View) param.thisObject;
+                    synchronized (sSmartFullSheets) {
+                        sSmartFullSheets.add(sheet);
+                    }
+                    applySmartFullSheetGlass(sheet, !shiftHooked[0]);
+                    if (sPrefEnabled && sheet instanceof ViewGroup) {
+                        final ViewGroup sheetVg = (ViewGroup) sheet;
+                        sheetVg.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (sPrefEnabled && sheetVg.isAttachedToWindow()) {
+                                    IconsBlurHook.invalidateDrawerIconsDrawOnly(sheetVg);
+                                }
+                            }
+                        }, 320L);
+                    }
                 }
             }
         };
         XposedBridge.hookAllMethods(smartFullSheetCls, "onFinishInflate", styleSheetHook);
         XposedBridge.hookAllMethods(smartFullSheetCls, "onAttachedToWindow", styleSheetHook);
-        XposedBridge.hookAllMethods(smartFullSheetCls, "open", styleSheetHook);
+        XposedBridge.hookAllMethods(smartFullSheetCls, "open", openSheetHook);
         XposedBridge.hookAllMethods(smartFullSheetCls, "setupSheet", styleSheetHook);
 
         XC_MethodHook closeSheetHook = new XC_MethodHook() {
@@ -2786,7 +2811,6 @@ public final class AppDrawerGlassHooks {
                 setAppsViewBackdropBlur(false);
             }
         };
-        XposedBridge.hookAllMethods(smartFullSheetCls, "handleClose", closeSheetHook);
         XposedBridge.hookAllMethods(smartFullSheetCls, "onCloseComplete", closeSheetHook);
         XposedBridge.hookAllMethods(smartFullSheetCls, "onDetachedFromWindow", closeSheetHook);
 
@@ -2828,7 +2852,7 @@ public final class AppDrawerGlassHooks {
                 break;
             }
         }
-        // Re-anchor icon FrostedBackdropDrawable wallpaper offsets during SmartFullSheet slide-up open animation
+        // Re-anchor icon FrostedBackdropDrawable wallpaper offsets & frame-lock appsView fade during SmartFullSheet open/close
         Class<?> shiftCls = smartFullSheetCls;
         while (shiftCls != null && !shiftCls.getName().startsWith("android.")) {
             try {
@@ -2842,12 +2866,15 @@ public final class AppDrawerGlassHooks {
                         if (!(param.thisObject instanceof ViewGroup)) return;
                         float shift = (param.args != null && param.args.length > 0 && param.args[0] instanceof Float)
                                 ? (Float) param.args[0] : 1f;
+                        float clamped = Math.max(0f, Math.min(1f, shift));
+                        setAppsViewBackdropAlpha(clamped * clamped);
                         long now = android.os.SystemClock.uptimeMillis();
                         if (shift > 0.01f && (now - lastShiftInvalidateMs) < 8L) return;
                         lastShiftInvalidateMs = now;
                         IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) param.thisObject);
                     }
                 });
+                shiftHooked[0] = true;
                 break;
             } catch (NoSuchMethodException ignored) {
                 shiftCls = shiftCls.getSuperclass();
@@ -3013,19 +3040,29 @@ public final class AppDrawerGlassHooks {
 
             if (applyBackdropBlur) {
                 setAppsViewBackdropBlur(sPrefEnabled);
-                if (sPrefEnabled && sheet instanceof ViewGroup) {
-                    final ViewGroup sheetVg = (ViewGroup) sheet;
-                    sheetVg.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (sPrefEnabled && sheetVg.isAttachedToWindow()) {
-                                IconsBlurHook.invalidateDrawerIconsDrawOnly(sheetVg);
-                            }
-                        }
-                    }, 320L);
-                }
             }
             sheet.invalidate();
+        } catch (Throwable ignored) {}
+    }
+
+    private static void setAppsViewBackdropAlpha(float alpha) {
+        View appsView = sAppsViewRef.get();
+        if (appsView == null) return;
+        try {
+            sAppsViewBackdropBlurred = (alpha < 0.999f);
+            if (Math.abs(appsView.getAlpha() - alpha) > 0.002f) {
+                appsView.setAlpha(alpha);
+            }
+            synchronized (sSearchComposeViews) {
+                for (View cv : sSearchComposeViews) {
+                    if (cv != null && cv.getParent() instanceof View) {
+                        View p = (View) cv.getParent();
+                        if (Math.abs(p.getAlpha() - alpha) > 0.002f) {
+                            p.setAlpha(alpha);
+                        }
+                    }
+                }
+            }
         } catch (Throwable ignored) {}
     }
 
