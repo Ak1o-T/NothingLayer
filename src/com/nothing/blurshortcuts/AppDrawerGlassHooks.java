@@ -3054,27 +3054,18 @@ public final class AppDrawerGlassHooks {
                 return;
             }
             sAppsViewBackdropBlurred = true;
-            Context ctx = appsView.getContext();
-            float density = (ctx != null && ctx.getResources() != null)
-                    ? ctx.getResources().getDisplayMetrics().density : 3.0f;
-            float blurPx = (GlassStyleConfig.sDrawerBlurDp > 0)
-                    ? Math.max(8f, Math.min(90f, GlassStyleConfig.sDrawerBlurDp * density * 1.25f))
-                    : 0f;
-            RenderEffect eff = (Build.VERSION.SDK_INT >= 31 && blurPx >= 1.0f)
-                    ? RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                    : null;
             if (Build.VERSION.SDK_INT >= 31) {
-                appsView.setRenderEffect(eff);
+                appsView.setRenderEffect(null);
             }
             appsView.animate().cancel();
-            appsView.animate().alpha(0.18f).setDuration(180).start();
+            appsView.animate().alpha(0.0f).setDuration(140).start();
             synchronized (sSearchComposeViews) {
                 for (View cv : sSearchComposeViews) {
                     if (cv != null && cv.getParent() instanceof View) {
                         View p = (View) cv.getParent();
-                        if (Build.VERSION.SDK_INT >= 31) p.setRenderEffect(eff);
+                        if (Build.VERSION.SDK_INT >= 31) p.setRenderEffect(null);
                         p.animate().cancel();
-                        p.animate().alpha(0.12f).setDuration(180).start();
+                        p.animate().alpha(0.0f).setDuration(140).start();
                     }
                 }
             }

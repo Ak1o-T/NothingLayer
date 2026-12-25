@@ -6,7 +6,7 @@
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `792fa597abda…74de10d3`).
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `4b0461278dcf…a994e437`).
 - **Безопасность и надёжность (P0):** валидация APK + потоковый лимит 50 МиБ и реальный 60с таймаут `su` (отдельный reader-поток) в `UpdateChecker`; `sPrefIconGenEnabled`-гард; `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` (UID 2000 → `SecurityException`, подтверждено); актуальные `DisplayMetrics` при повороте в `NavigationHooks`; main-looper гард `refreshLive()` в `AppDrawerGlassHooks`.
 - **Пресеты и плоский блюр (`SettingsActivity.java`, `BlurPrefs.java`, `GlassStyleConfig.java`, `XposedInit.java`, `NavigationHooks.java`):** 4 встроенных пресета выровнены по всем 9 зонам (`35/25`, `58/58`, `78/75`, `100/90`) и не трогают `border`/`tint`; `DEFAULT_GLASS_BORDER = false`; убран `1.18×` буст Recents и AGSL-шейдер `HUN_FROSTED_AGSL`; капсула жеста «Назад» (`BackPanel`) получила аппаратный плоский `BackgroundBlurDrawable` и отдельную 9-ю зону в «Кастомизации стекла» (10 языков).
 - **Калибровка и миграция (`BlurPrefs.java`, `XposedInit.java`, `PrefsProvider.java`):**
@@ -17,7 +17,7 @@ Xposed/LSPosed-модуль визуальных/анимационных улу
   - `SurfaceLumaSampler`: `registerGen++` в `unregisterInternal()` + проверка `state.listener == this` в callback.
   - `XposedInit.triggerVisualPrefsRefresh()`: слайдеры Volume без своего сэмплера наследуют `mainVolHasSample` от `sIdVolumeBg`.
   - `IconsBlurHook`: при отказе очереди `CleanBitmapTask` перепланируется без жёсткого лимита (backoff 150→800 мс); `clearIconCaches()` увеличивает `sThemeTransitionGen`, а записи кэшей проверяют поколение под `sThemeTransitionLock`.
-  - `AppDrawerGlassHooks` / `IconsBlurHook`: `listRelMoved` проверяет X и Y; пилюля поиска использует `extractNodeScreenPos()`; в `SmartFullSheet` подавлены `title_container` (фон), `scroll_mask` и `maskView` при скролле, иконки сохраняют контрастную подложку `folderPlateHighlightPaint` (1-в-1 с главным экраном App Drawer) и синхронизируют оффсет обоев по `setTranslationShift` + `SCROLL_STATE_IDLE`.
+  - `AppDrawerGlassHooks` / `IconsBlurHook`: `listRelMoved` проверяет X и Y; пилюля поиска использует `extractNodeScreenPos()`; в `SmartFullSheet` подавлены `title_container` (фон), `scroll_mask` и `maskView` при скролле, `appsView`/поиск полностью скрываются (`alpha → 0f`, без призрачных рамок), иконки сохраняют `folderPlateHighlightPaint` и синхронизируют оффсет обоев по `setTranslationShift` + `SCROLL_STATE_IDLE`.
 - **QA-скрипт (`tools/qa_gfxinfo.sh`):** жёсткие state-гейты `NotificationShade`, `VolumeDialog`, `StateManager:AllApps/Overview/Normal`; проверка `launcher_home` до открытия и после закрытия, `drawer_open` до и после скролла; ожидание скрытия `VolumeDialog` до/после; лог-проверка по всем 12 тегам модуля + `AndroidRuntime`.
 
 ## Свежие замеры `./tools/qa_gfxinfo.sh` (2 полных прогона, invalid=0, retries=0)
