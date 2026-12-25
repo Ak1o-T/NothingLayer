@@ -6,7 +6,7 @@
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `ecbf4d4b6380…bb569c45`).
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `b9c7b985dd8f…5fd50dad`).
 - **Безопасность и надёжность (P0):** валидация APK + потоковый лимит 50 МиБ и реальный 60с таймаут `su` (отдельный reader-поток) в `UpdateChecker`; `sPrefIconGenEnabled`-гард; `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` (UID 2000 → `SecurityException`, подтверждено); актуальные `DisplayMetrics` при повороте в `NavigationHooks`; main-looper гард `refreshLive()` в `AppDrawerGlassHooks`.
 - **Пресеты и плоский блюр (`SettingsActivity.java`, `BlurPrefs.java`, `GlassStyleConfig.java`, `XposedInit.java`):** 4 встроенных пресета выровнены по всем 8 зонам (`35/25`, `58/58`, `78/75`, `100/90`) и не перезаписывают `border`/`tint`; `DEFAULT_GLASS_BORDER = false`; в Recents убран `1.18×` буст насыщенности; полностью удалён AGSL-шейдер `HUN_FROSTED_AGSL` (верхний блик + зерно) в HUN и Recents — везде чистый плоский блюр.
 - **Калибровка и миграция (`BlurPrefs.java`, `XposedInit.java`, `PrefsProvider.java`):**
@@ -17,7 +17,7 @@ Xposed/LSPosed-модуль визуальных/анимационных улу
   - `SurfaceLumaSampler`: `registerGen++` в `unregisterInternal()` + проверка `state.listener == this` в callback.
   - `XposedInit.triggerVisualPrefsRefresh()`: слайдеры Volume без своего сэмплера наследуют `mainVolHasSample` от `sIdVolumeBg`.
   - `IconsBlurHook`: при отказе очереди `CleanBitmapTask` перепланируется без жёсткого лимита (backoff 150→800 мс); `clearIconCaches()` увеличивает `sThemeTransitionGen`, а записи кэшей проверяют поколение под `sThemeTransitionLock`.
-  - `AppDrawerGlassHooks`: `listRelMoved` проверяет X и Y (`sLastSearchListRelX/Y`).
+  - `AppDrawerGlassHooks`: `listRelMoved` проверяет X и Y (`sLastSearchListRelX/Y`); координаты пилюли поиска переведены на `extractNodeScreenPos()` (`LayoutCoordinates.localToScreen`), устранён сдвиг фона вправо.
 - **QA-скрипт (`tools/qa_gfxinfo.sh`):** жёсткие state-гейты `NotificationShade`, `VolumeDialog`, `StateManager:AllApps/Overview/Normal`; проверка `launcher_home` до открытия и после закрытия, `drawer_open` до и после скролла; ожидание скрытия `VolumeDialog` до/после; лог-проверка по всем 12 тегам модуля + `AndroidRuntime`.
 
 ## Свежие замеры `./tools/qa_gfxinfo.sh` (2 полных прогона, invalid=0, retries=0)

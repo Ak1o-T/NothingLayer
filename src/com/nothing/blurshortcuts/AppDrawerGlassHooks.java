@@ -1688,11 +1688,9 @@ public final class AppDrawerGlassHooks {
                                 }
                             } catch (Throwable ignored) {}
                         }
-                        acv.getLocationOnScreen(sCardScreenLoc);
-                        nativeCanvas.getMatrix(sComposeCanvasMatrix);
-                        sComposeCanvasMatrix.getValues(sComposeMatrixValues);
-                        float screenX = sCardScreenLoc[0] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_X];
-                        float screenY = sCardScreenLoc[1] + sComposeMatrixValues[android.graphics.Matrix.MTRANS_Y];
+                        extractNodeScreenPos(param.thisObject, acv, nativeCanvas, sTmpScreenXY, false);
+                        float screenX = sTmpScreenXY[0];
+                        float screenY = sTmpScreenXY[1];
                         float pillRadius = h / 2.0f;
                         int iw = Math.round(w);
                         int ih = Math.round(h);
