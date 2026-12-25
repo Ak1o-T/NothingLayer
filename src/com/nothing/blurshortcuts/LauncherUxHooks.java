@@ -911,6 +911,18 @@ public final class LauncherUxHooks {
         return true;
     }
 
+    private static boolean hasDeepShortcutDescendant(ViewGroup vg, int depth) {
+        if (vg == null || depth > 4) return false;
+        int n = vg.getChildCount();
+        for (int i = 0; i < n; i++) {
+            View c = vg.getChildAt(i);
+            if (c == null) continue;
+            if (c.getClass().getName().contains("DeepShortcut")) return true;
+            if (c instanceof ViewGroup && hasDeepShortcutDescendant((ViewGroup) c, depth + 1)) return true;
+        }
+        return false;
+    }
+
     private static void styleHomeOptionChildren(ViewGroup rootPopup, ViewGroup vg, int depth, boolean enabled) {
         if (vg == null || depth > 6) return;
         int n = vg.getChildCount();
@@ -921,11 +933,25 @@ public final class LauncherUxHooks {
             String cn = c.getClass().getName();
             boolean isLeafShortcut = cn.contains("DeepShortcut");
             Drawable bg = c.getBackground();
+            if (c instanceof ViewGroup && !isLeafShortcut && hasDeepShortcutDescendant((ViewGroup) c, 0)) {
+                // Wrapper container around individual DeepShortcutView pills: clear its bg so no double oval pokes out
+                if (enabled) {
+                    if (bg != null) {
+                        if (c.getTag(TAG_HOME_OPT_ORIG_BG) == null && !(bg instanceof HomeOptionGlassDrawable)) {
+                            c.setTag(TAG_HOME_OPT_ORIG_BG, bg);
+                        }
+                        c.setBackground(null);
+                    }
+                } else {
+                    Object orig = c.getTag(TAG_HOME_OPT_ORIG_BG);
+                    if (orig instanceof Drawable) c.setBackground((Drawable) orig);
+                }
+                styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled);
+                continue;
+            }
             if (bg != null) {
                 applyGlassToViewIfEligible(c, enabled);
             }
-            // Always recurse into wrapper containers (LinearLayout, FrameLayout, ViewPager, RecyclerView, etc.)
-            // so nested DeepShortcutViews inside pagers/rows get styled too.
             if (c instanceof ViewGroup && !isLeafShortcut) {
                 styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled);
             }
@@ -981,7 +1007,7 @@ public final class LauncherUxHooks {
             boolean themeChanged = (mLastUiMode != -1 && mLastUiMode != uiMode);
             mLastUiMode = uiMode;
             float density = ctx.getResources().getDisplayMetrics().density;
-            float radius = h * 0.5f;
+            float radius = Math.min(28f * density, h * 0.5f);
 
             mRectF.set(b);
             mPath.reset();
