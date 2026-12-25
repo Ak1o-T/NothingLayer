@@ -696,8 +696,10 @@ public class XposedInit implements IXposedHookLoadPackage {
                             if (vctx != null && vctx.getResources() != null) {
                                 boolean isDark = (vctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                                         == Configuration.UI_MODE_NIGHT_YES;
-                                int tintColor = GlassStyleConfig.adjustTintColor(
-                                        vctx, getFrostedBackdropColor(vctx, isDark), isDark, GlassStyleConfig.sVolOpacity);
+                                int tintColor = GlassStyleConfig.applyLightReadabilityBoost(
+                                        GlassStyleConfig.adjustTintColor(
+                                                vctx, getFrostedBackdropColor(vctx, isDark), isDark, GlassStyleConfig.sVolOpacity),
+                                        isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST);
                                 int strokeColor = isDark
                                         ? GlassStyleConfig.VOLUME_STROKE_COLOR_DARK
                                         : GlassStyleConfig.VOLUME_STROKE_COLOR_LIGHT;
@@ -2033,6 +2035,26 @@ public class XposedInit implements IXposedHookLoadPackage {
             try {
                 Class<?> nsslCls = cl.loadClass("com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout");
                 try { sNsslIsExpandedMethod = nsslCls.getMethod("isExpanded"); sNsslIsExpandedMethod.setAccessible(true); } catch (Throwable ignored) {}
+                try {
+                    XposedBridge.hookAllMethods(nsslCls, "setIsExpanded", new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                            sNsslView = (View) param.thisObject;
+                            if (param.args.length > 0 && param.args[0] instanceof Boolean) {
+                                boolean expanded = (Boolean) param.args[0];
+                                boolean changed = (expanded != sShadeExpandedCached);
+                                sShadeExpandedCached = expanded;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                                if (changed) {
+                                    sHunStateGen++;
+                                    if (expanded && sStatusBarState != 1) {
+                                        clearAllNotificationBlurs();
+                                    }
+                                }
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) {}
                 XposedBridge.hookAllConstructors(nsslCls, new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
@@ -3670,7 +3692,9 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
 
-        int tintColor = GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sVolOpacity);
+        int tintColor = GlassStyleConfig.applyLightReadabilityBoost(
+                GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sVolOpacity),
+                isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST);
         int strokeColor = isDark ? GlassStyleConfig.VOLUME_STROKE_COLOR_DARK : GlassStyleConfig.VOLUME_STROKE_COLOR_LIGHT;
         int strokeWidth = GlassStyleConfig.sVolBorder
                 ? Math.max(2, Math.round(1.0f * ctx.getResources().getDisplayMetrics().density))
@@ -4219,12 +4243,10 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         // 4. Render authentic Nothing OS translucent Lucent frosted tint over the blur
-        int frostedColor = GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sHunOpacity);
+        int frostedColor = GlassStyleConfig.applyLightReadabilityBoost(
+                GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sHunOpacity),
+                isDark, GlassStyleConfig.sHunOpacity, GlassStyleConfig.HUN_LIGHT_TINT_ALPHA_BOOST);
         int baseTintAlpha = Color.alpha(frostedColor);
-        if (!isDark && GlassStyleConfig.sHunOpacity == BlurPrefs.DEFAULT_GLASS_OPACITY) {
-            baseTintAlpha = Math.min(GlassStyleConfig.HUN_LIGHT_TINT_ALPHA_MAX,
-                    baseTintAlpha + GlassStyleConfig.HUN_LIGHT_TINT_ALPHA_BOOST);
-        }
         int animTintAlpha = Math.round(baseTintAlpha * combinedAlpha);
         if (animTintAlpha > 0) {
             glassTintPaint.setColor((frostedColor & 0x00FFFFFF) | (animTintAlpha << 24));
@@ -4360,6 +4382,15 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static boolean isRowHun(View row) {
         if (row == null) return false;
+        // When the notification shade is expanded (SHADE expanded or SHADE_LOCKED),
+        // no notification row may keep HUN glass blur — shade cards must stay native stock.
+        if (isShadeExpanded()) {
+            if (Boolean.TRUE.equals(row.getTag(TAG_KEY_WAS_HUN))) {
+                row.setTag(TAG_KEY_WAS_HUN, null);
+                row.setTag(TAG_KEY_HUN_CACHE_STAMP, null);
+            }
+            return false;
+        }
         // Safe Lockscreen fast-path: only active once sStatusBarState has been resolved from SystemUI
         if (sStatusBarStateResolved && sStatusBarState == 1 && !Boolean.TRUE.equals(row.getTag(TAG_KEY_WAS_HUN))) {
             return false;
@@ -5906,7 +5937,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 String mn = m.getName();
                 if (mn.equals("onLayout") || mn.equals("onRecentsViewScroll") || mn.equals("updateAlpha")
                         || mn.equals("setContentAlpha") || mn.equals("setVisibility") || mn.equals("onAttachedToWindow")
-                        || mn.equals("onFinishInflate") || mn.startsWith("update")) {
+                        || mn.equals("onFinishInflate") || mn.equals("onDraw") || mn.startsWith("update")) {
                     try {
                         m.setAccessible(true);
                         XposedBridge.hookMethod(m, new XC_MethodHook() {
@@ -5974,24 +6005,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                     }
                 });
             } catch (Throwable ignored) {}
-            // Intercept any late setBackground / setBackgroundDrawable on ClearAllButton only (not globally on View.class)
-            try {
-                XC_MethodHook clearAllSetBgHook = new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                        if (param.thisObject instanceof View
-                                && param.args.length > 0
-                                && !(param.args[0] instanceof RecentsFrostedDrawable)) {
-                            View v = (View) param.thisObject;
-                            v.setBackgroundTintList(null);
-                            Drawable orig = (param.args[0] instanceof Drawable) ? (Drawable) param.args[0] : null;
-                            param.args[0] = getOrCreateRecentsFrosted(v, true, 0f, orig, RecentsFrostedDrawable.KIND_CLEAR_ALL);
-                        }
-                    }
-                };
-                try { XposedBridge.hookAllMethods(clearAllCls, "setBackgroundDrawable", clearAllSetBgHook); } catch (Throwable ignored) {}
-                try { XposedBridge.hookAllMethods(clearAllCls, "setBackground", clearAllSetBgHook); } catch (Throwable ignored) {}
-            } catch (Throwable ignored) {}
+            // Note: ClearAllButton inherits setBackground/setBackgroundDrawable from View; late overwrites
+            // are caught without a global View hook by ensureRecentsPreDraw and ClearAllButton lifecycle hooks.
             Log.i(TAG, "Hooked ClearAllButton for Recents frosted glass blur!");
         } catch (Throwable t) {
             Log.e(TAG, "ClearAllButton hook check: " + t.getMessage());
@@ -6479,6 +6494,14 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
                 Drawable bg = target.getBackground();
                 RecentsFrostedDrawable rfd = (bg instanceof RecentsFrostedDrawable) ? (RecentsFrostedDrawable) bg : null;
+                if (rfd == null) {
+                    Object tagRfd = target.getTag(TAG_KEY_RECENTS_FROSTED);
+                    if (tagRfd instanceof RecentsFrostedDrawable && ((RecentsFrostedDrawable) tagRfd).isClearAllKind()) {
+                        rfd = (RecentsFrostedDrawable) tagRfd;
+                        target.setBackgroundTintList(null);
+                        target.setBackground(rfd);
+                    }
+                }
 
                 // Compute effective visibility & alpha (including all parent containers + on-screen check)
                 // so BackgroundBlurDrawable NEVER gets stuck when ClearAllButton / pill / menu hides or fades out!

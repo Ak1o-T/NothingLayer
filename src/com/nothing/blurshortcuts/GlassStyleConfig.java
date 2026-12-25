@@ -17,7 +17,8 @@ public final class GlassStyleConfig {
 
     // Default optical constants
     public static final float HUN_BLUR_RADIUS_DP = 32.0f;
-    public static final int HUN_LIGHT_TINT_ALPHA_BOOST = 24;
+    public static final int HUN_LIGHT_TINT_ALPHA_BOOST = 44;
+    public static final int VOL_LIGHT_TINT_ALPHA_BOOST = 38;
     public static final int HUN_LIGHT_TINT_ALPHA_MAX = 225;
     public static final int[] HUN_BORDER_COLORS_DARK = new int[]{0x64FFFFFF, 0x20FFFFFF, 0x36FFFFFF};
     public static final int[] HUN_BORDER_COLORS_LIGHT = new int[]{0x22000000, 0x16000000, 0x26000000};
@@ -193,6 +194,19 @@ public final class GlassStyleConfig {
         float scale = opacityToScale(opacityPct);
         int newA = clamp(Math.round(a * scale), 0, 242);
         return Color.argb(newA, clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255));
+    }
+
+    /**
+     * Adds a smooth light-theme legibility veil for foreground text surfaces (HUN & Volume)
+     * so dark text stays crisp over dark/busy backgrounds even around 35-50% density,
+     * while tapering smoothly to 0 at 0% opacity.
+     */
+    public static int applyLightReadabilityBoost(int argb, boolean isDark, int opacityPct, int maxBoost) {
+        if (isDark || opacityPct <= 0 || maxBoost <= 0) return argb;
+        float factor = Math.min(1.0f, opacityPct / 40.0f);
+        int boost = Math.round(maxBoost * factor);
+        int newA = clamp(Color.alpha(argb) + boost, 0, HUN_LIGHT_TINT_ALPHA_MAX);
+        return (newA << 24) | (argb & 0x00FFFFFF);
     }
 
     /**
