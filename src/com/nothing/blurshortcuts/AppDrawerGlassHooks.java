@@ -174,6 +174,8 @@ public final class AppDrawerGlassHooks {
     private static int sLastSearchNodeH = -1;
     private static float sLastSearchNodeX = Float.NaN;
     private static float sLastSearchNodeY = Float.NaN;
+    private static float sLastSearchRelX = Float.NaN;
+    private static float sLastSearchRelY = Float.NaN;
     private static int sLastSearchNodeBlurDp = -1;
     private static float sCachedSearchBlurPx = -1f;
     private static RenderEffect sCachedSearchBlurEffect = null;
@@ -630,7 +632,7 @@ public final class AppDrawerGlassHooks {
                     for (View cv : sSearchComposeViews) {
                         if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
                     }
-                    invalidateSearchBarLayer();
+                    invalidateSearchBarCoordinatorOnly();
                     for (View cv : sSearchListComposeViews) {
                         if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
                     }
@@ -1575,7 +1577,6 @@ public final class AppDrawerGlassHooks {
                             if (sCardScreenLoc[1] != sLastSearchBarScreenY || sSearchBarLayerDirty) {
                                 sLastSearchBarScreenY = sCardScreenLoc[1];
                                 sSearchBarLayerDirty = false;
-                                sSearchBlurNodeDirty = true;
                                 invalidateSearchBarCoordinatorOnly();
                             }
                         }
@@ -1704,13 +1705,17 @@ public final class AppDrawerGlassHooks {
                                 boolean sizeOrBlurChanged = (iw != sLastSearchNodeW || ih != sLastSearchNodeH
                                         || sLastSearchNodeBlurDp != GlassStyleConfig.sDrawerBlurDp
                                         || themeChanged);
-                                boolean posChanged = (Math.abs(screenX - sLastSearchNodeX) > 0.5f
-                                        || Math.abs(screenY - sLastSearchNodeY) > 0.5f);
+                                appsView.getLocationOnScreen(sAppsViewScreenLoc);
+                                float relX = sAppsViewScreenLoc[0] - screenX;
+                                float relY = sAppsViewScreenLoc[1] - screenY;
+                                boolean relMoved = Float.isNaN(sLastSearchRelX)
+                                        || Math.abs(relX - sLastSearchRelX) > 2.0f
+                                        || Math.abs(relY - sLastSearchRelY) > 2.0f;
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
                                 boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 16L);
                                 boolean needRecord = !hasDisplayList || sizeOrBlurChanged
-                                        || ((posChanged || sSearchBlurNodeDirty) && throttledOk);
+                                        || ((sSearchBlurNodeDirty || relMoved) && throttledOk);
 
                                 if (needRecord) {
                                     setRecordingSearchBlur(true);
@@ -1746,13 +1751,12 @@ public final class AppDrawerGlassHooks {
                                         // Foreground content behind pill:
                                         // 1. Draw appsView (Smart Drawer / Default List icons when visible)
                                         if (appsView.getVisibility() == View.VISIBLE && appsView.getAlpha() > 0.05f) {
-                                            appsView.getLocationOnScreen(sAppsViewScreenLoc);
                                             float appsAlpha = appsView.getAlpha();
                                             int layerSave = (appsAlpha < 0.99f)
                                                     ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(appsAlpha * 255f))
                                                     : rc.save();
                                             rc.clipRect(0, 0, iw, ih);
-                                            rc.translate(sAppsViewScreenLoc[0] - screenX, sAppsViewScreenLoc[1] - screenY);
+                                            rc.translate(relX, relY);
                                             appsView.draw(rc);
                                             rc.restoreToCount(layerSave);
                                         }
@@ -1789,6 +1793,8 @@ public final class AppDrawerGlassHooks {
                                     sLastSearchNodeH = ih;
                                     sLastSearchNodeX = screenX;
                                     sLastSearchNodeY = screenY;
+                                    sLastSearchRelX = relX;
+                                    sLastSearchRelY = relY;
                                     sLastSearchNodeBlurDp = GlassStyleConfig.sDrawerBlurDp;
                                     sLastSearchNodeRecordUptime = nowUptime;
                                     sSearchBlurNodeDirty = false;

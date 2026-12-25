@@ -156,6 +156,7 @@ public class SettingsActivity extends Activity {
         mPrefs = BlurPrefs.openPrefs(this, wr);
         mWorldReadable = wr[0];
         migrateGlassBlurToPercentIfNeeded();
+        migrateGlassBlurScaleV3IfNeeded();
 
         if (savedInstanceState != null) {
             mCurrentTab = savedInstanceState.getInt("tab", TAB_BLUR);
@@ -197,6 +198,83 @@ public class SettingsActivity extends Activity {
             }
         }
         ed.putBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V2, true);
+        ed.apply();
+        BlurPrefs.broadcastAll(this, mPrefs);
+    }
+
+    private static int migrateLinearBlurPctToGamma(int v) {
+        if (v <= 0) return 0;
+        if (v >= 100) return 100;
+        return Math.max(0, Math.min(100, (int) Math.round(100.0 * Math.pow(v / 100.0, 2.0 / 3.0))));
+    }
+
+    private static int migrateLinearOpacityPctToGamma(int v) {
+        if (v <= 0) return 0;
+        if (v >= 100) return 100;
+        double oldScale = (v <= 50) ? (v / 50.0) : (1.0 + ((v - 50.0) / 50.0) * 0.85);
+        double norm = Math.max(0.0, Math.min(1.0, oldScale / 2.1));
+        return Math.max(0, Math.min(100, (int) Math.round(100.0 * Math.pow(norm, 1.0 / 1.6))));
+    }
+
+    /**
+     * One-time V3 migration: remaps existing linear 0..100% blur/opacity prefs (and custom presets)
+     * onto the perceptual gamma curves (p^1.5 blur, p^1.6 opacity) so stock 50% -> 63% (32dp / 1.0x).
+     */
+    private void migrateGlassBlurScaleV3IfNeeded() {
+        if (mPrefs == null || mPrefs.getBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V3, false)) return;
+        SharedPreferences.Editor ed = mPrefs.edit();
+        for (int i = 0; i < ALL_GLASS_BLUR_KEYS.length; i++) {
+            String k = ALL_GLASS_BLUR_KEYS[i];
+            if (mPrefs.contains(k)) {
+                int oldV = mPrefs.getInt(k, -1);
+                if (oldV >= 0 && oldV <= 100) {
+                    ed.putInt(k, migrateLinearBlurPctToGamma(oldV));
+                }
+            }
+        }
+        for (int i = 0; i < ALL_GLASS_OPACITY_KEYS.length; i++) {
+            String k = ALL_GLASS_OPACITY_KEYS[i];
+            if (mPrefs.contains(k)) {
+                int oldV = mPrefs.getInt(k, -1);
+                if (oldV >= 0 && oldV <= 100) {
+                    ed.putInt(k, migrateLinearOpacityPctToGamma(oldV));
+                }
+            }
+        }
+        String rawPresets = mPrefs.getString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, "");
+        if (rawPresets != null && !rawPresets.isEmpty()) {
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(rawPresets);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject obj = arr.optJSONObject(i);
+                    if (obj == null) continue;
+                    JSONObject bMap = obj.optJSONObject("blur");
+                    if (bMap != null) {
+                        java.util.Iterator<String> it = bMap.keys();
+                        while (it.hasNext()) {
+                            String k = it.next();
+                            int oldV = bMap.optInt(k, -1);
+                            if (oldV >= 0 && oldV <= 100) {
+                                bMap.put(k, migrateLinearBlurPctToGamma(oldV));
+                            }
+                        }
+                    }
+                    JSONObject oMap = obj.optJSONObject("opacity");
+                    if (oMap != null) {
+                        java.util.Iterator<String> it = oMap.keys();
+                        while (it.hasNext()) {
+                            String k = it.next();
+                            int oldV = oMap.optInt(k, -1);
+                            if (oldV >= 0 && oldV <= 100) {
+                                oMap.put(k, migrateLinearOpacityPctToGamma(oldV));
+                            }
+                        }
+                    }
+                }
+                ed.putString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, arr.toString());
+            } catch (Throwable ignored) {}
+        }
+        ed.putBoolean(BlurPrefs.KEY_GLASS_BLUR_SCALE_V3, true);
         ed.apply();
         BlurPrefs.broadcastAll(this, mPrefs);
     }

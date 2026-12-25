@@ -95,21 +95,25 @@ for i in 1 2; do
     sleep 1.8
 done
 
-# 3. Volume panel (missedVsync == 0)
+# 3. Volume panel (jank <= 2.0%, p99 <= 24ms, missedVsync == 0)
 ${ADB} shell dumpsys gfxinfo com.android.systemui reset >/dev/null
 ${ADB} shell input keyevent KEYCODE_VOLUME_UP
 sleep 1.0
 ${ADB} shell input keyevent KEYCODE_VOLUME_DOWN
 sleep 2.2
-check_run "Volume" com.android.systemui -1 -1 0
+check_run "Volume" com.android.systemui 2.0 24 0
 
-# 4. Recents (missedVsync == 0)
-${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
-${ADB} shell input keyevent KEYCODE_APP_SWITCH
-sleep 2.0
-${ADB} shell input keyevent KEYCODE_HOME
-sleep 1.8
-check_run "Recents" com.nothing.launcher -1 -1 0
+# 4. Recents (3 separate runs, jank <= 2.0%, p99 <= 24ms, missedVsync == 0)
+for i in 1 2 3; do
+    ${ADB} shell input keyevent KEYCODE_HOME
+    sleep 1.2
+    ${ADB} shell dumpsys gfxinfo com.nothing.launcher reset >/dev/null
+    ${ADB} shell input keyevent KEYCODE_APP_SWITCH
+    sleep 2.0
+    ${ADB} shell input keyevent KEYCODE_HOME
+    sleep 1.8
+    check_run "Recents #${i}" com.nothing.launcher 2.0 24 0
+done
 
 # 5. PrefsProvider UID 2000 rejection check
 if ${ADB} shell su 2000 content call --uri content://com.nothing.blurshortcuts.prefs --method get_prefs 2>&1 | grep -q "SecurityException"; then

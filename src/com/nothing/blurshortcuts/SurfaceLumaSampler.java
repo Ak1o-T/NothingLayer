@@ -36,6 +36,7 @@ public final class SurfaceLumaSampler {
 
     private static final int RECT_MOVE_THRESHOLD_PX = 48;
     private static final long REREGISTER_MIN_INTERVAL_MS = 120L;
+    private static final int MAX_CONSECUTIVE_FAILURES = 3;
 
     private static final Handler sMainHandler = new Handler(Looper.getMainLooper());
     private static final Executor sMainExecutor = new Executor() {
@@ -53,6 +54,7 @@ public final class SurfaceLumaSampler {
     private static Method sGetSurfaceControl;
     private static boolean sReflectChecked;
     private static volatile boolean sSamplingAvailable = true;
+    private static int sConsecutiveRegisterFailures = 0;
 
     // 2-slot cached ColorStateLists (light/dark adaptive foreground) to avoid per-call allocations
     private static int sCachedTintColorA;
@@ -83,6 +85,7 @@ public final class SurfaceLumaSampler {
         boolean pendingDarkBg;
         int pendingFg;
         int pendingSec;
+        boolean deferredReregisterPending;
         final Runnable applyRunnable = new Runnable() {
             @Override
             public void run() {
@@ -92,6 +95,16 @@ public final class SurfaceLumaSampler {
                 try {
                     callback.onAdaptiveColor(pendingDarkBg, pendingFg, pendingSec);
                 } catch (Throwable ignored) {}
+            }
+        };
+        final Runnable deferredReregisterRunnable = new Runnable() {
+            @Override
+            public void run() {
+                deferredReregisterPending = false;
+                View v = viewRef.get();
+                if (v != null && v.isAttachedToWindow() && v.isShown()) {
+                    attachOrUpdate(v, tintArgb, null);
+                }
             }
         };
 
@@ -108,10 +121,26 @@ public final class SurfaceLumaSampler {
         return sSamplingAvailable && Build.VERSION.SDK_INT >= 29;
     }
 
-    public static boolean isAttached(View view) {
+    public static boolean hasState(View view) {
+        return view != null && (view.getTag(TAG_SAMPLER_STATE) instanceof SamplerState);
+    }
+
+    public static boolean isRegistered(View view) {
         if (view == null) return false;
         Object tag = view.getTag(TAG_SAMPLER_STATE);
         return (tag instanceof SamplerState) && ((SamplerState) tag).listener != null;
+    }
+
+    public static boolean hasValidSample(View view) {
+        if (view == null) return false;
+        Object tag = view.getTag(TAG_SAMPLER_STATE);
+        if (!(tag instanceof SamplerState)) return false;
+        SamplerState st = (SamplerState) tag;
+        return st.listener != null && st.lastRawLuma >= 0f && st.lastDarkBg != null;
+    }
+
+    public static boolean isAttached(View view) {
+        return isRegistered(view);
     }
 
     public static void setRestoreScope(View view, View restoreScope) {
@@ -188,10 +217,12 @@ public final class SurfaceLumaSampler {
 
     /**
      * Attaches or updates a CompositionSamplingListener on the given SystemUI view.
-     * Caches SurfaceControl per SamplerState and throttles re-registration (>=48px move and >=120ms).
+     * Safe and allocation-free on hot draw paths: callers can pass null callback once hasState(view) is true.
+     * Caches SurfaceControl per SamplerState and throttles re-registration (>=48px move and >=120ms,
+     * scheduling a deferred retry when motion stops within the 120ms window).
      */
     public static void attachOrUpdate(final View view, int tintArgb, Callback callback) {
-        if (view == null || callback == null || !sSamplingAvailable || Build.VERSION.SDK_INT < 29) return;
+        if (view == null || !sSamplingAvailable || Build.VERSION.SDK_INT < 29) return;
         if (!view.isAttachedToWindow() || !view.isShown()) return;
         int w = view.getWidth();
         int h = view.getHeight();
@@ -207,6 +238,7 @@ public final class SurfaceLumaSampler {
                 dispatchLuma(state, state.lastRawLuma, view.getContext());
             }
         } else {
+            if (callback == null) return;
             state = new SamplerState(view, callback, tintArgb);
             view.setTag(TAG_SAMPLER_STATE, state);
         }
@@ -255,7 +287,16 @@ public final class SurfaceLumaSampler {
 
         long now = SystemClock.uptimeMillis();
         if (state.listener != null && !scChanged) {
-            if (!rectMoved || (now - state.lastRegisterUptime) < REREGISTER_MIN_INTERVAL_MS) {
+            if (!rectMoved) {
+                return;
+            }
+            long elapsed = now - state.lastRegisterUptime;
+            if (elapsed < REREGISTER_MIN_INTERVAL_MS) {
+                if (!state.deferredReregisterPending) {
+                    state.deferredReregisterPending = true;
+                    sMainHandler.postDelayed(state.deferredReregisterRunnable,
+                            Math.max(16L, REREGISTER_MIN_INTERVAL_MS - elapsed));
+                }
                 return;
             }
         }
@@ -282,10 +323,16 @@ public final class SurfaceLumaSampler {
             state.registeredRect.set(state.tmpRect);
             state.lastRegisterUptime = now;
             CompositionSamplingListener.register(state.listener, displayId, sc, state.registeredRect);
+            sConsecutiveRegisterFailures = 0;
         } catch (Throwable t1) {
             unregisterInternal(state);
             if (t1 instanceof NoClassDefFoundError || t1 instanceof NoSuchMethodError || t1 instanceof SecurityException) {
                 sSamplingAvailable = false;
+            } else {
+                sConsecutiveRegisterFailures++;
+                if (sConsecutiveRegisterFailures >= MAX_CONSECUTIVE_FAILURES) {
+                    sSamplingAvailable = false;
+                }
             }
         }
     }
@@ -317,6 +364,10 @@ public final class SurfaceLumaSampler {
         if (state.pending) {
             sMainHandler.removeCallbacks(state.applyRunnable);
             state.pending = false;
+        }
+        if (state.deferredReregisterPending) {
+            sMainHandler.removeCallbacks(state.deferredReregisterRunnable);
+            state.deferredReregisterPending = false;
         }
         if (state.listener != null) {
             try { CompositionSamplingListener.unregister(state.listener); } catch (Throwable ignored) {}

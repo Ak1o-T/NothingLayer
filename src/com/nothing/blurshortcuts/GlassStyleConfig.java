@@ -200,15 +200,19 @@ public final class GlassStyleConfig {
 
     /**
      * Fallback-only light-theme legibility veil for foreground text surfaces (HUN & Volume).
-     * When SurfaceLumaSampler is available, adaptive foreground contrast handles legibility directly
-     * without making light glass artificially denser than dark glass.
+     * When adaptiveSampleActive is true (SurfaceLumaSampler has a valid sample for this view),
+     * adaptive foreground contrast handles legibility directly without making light glass denser.
      */
-    public static int applyLightReadabilityBoost(int argb, boolean isDark, int opacityPct, int maxBoost) {
-        if (isDark || opacityPct <= 0 || maxBoost <= 0 || SurfaceLumaSampler.isAvailable()) return argb;
+    public static int applyLightReadabilityBoost(int argb, boolean isDark, int opacityPct, int maxBoost, boolean adaptiveSampleActive) {
+        if (isDark || opacityPct <= 0 || maxBoost <= 0 || adaptiveSampleActive) return argb;
         float factor = Math.min(1.0f, opacityPct / 40.0f);
         int boost = Math.round(maxBoost * factor);
         int newA = clamp(Color.alpha(argb) + boost, 0, HUN_LIGHT_TINT_ALPHA_MAX);
         return (newA << 24) | (argb & 0x00FFFFFF);
+    }
+
+    public static int applyLightReadabilityBoost(int argb, boolean isDark, int opacityPct, int maxBoost) {
+        return applyLightReadabilityBoost(argb, isDark, opacityPct, maxBoost, false);
     }
 
     /**

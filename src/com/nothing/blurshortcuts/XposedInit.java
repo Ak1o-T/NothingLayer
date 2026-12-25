@@ -233,6 +233,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static Field sDrawingAppearAnimationField = null;
     private static Field sCustomOutlineField = null;
     private static Field sShelfIconsField = null;
+    private static Field sShelfIconsActualWidthField = null;
     private static Method sShelfIconsGetActualWidthMethod = null;
     private static boolean sShelfIconsMethodLookedUp = false;
     private static final Rect sTmpClipRect = new Rect();
@@ -285,6 +286,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final int TAG_KEY_IS_NORMAL_BG = 0x7e0b9121;
     private static final int TAG_KEY_SHOW_NO_BG = 0x7e0b9122;
     private static final int TAG_KEY_SHELF_ALIGNED_RIGHT = 0x7e0b9123;
+    private static final int TAG_KEY_SHELF_ICONS_WIDTH = 0x7e0b9124;
     private static final Object NO_RIPPLE_SENTINEL = new Object();
     private static volatile boolean sLauncherInitialized = false;
     private static volatile boolean sLauncherInitializing = false;
@@ -706,7 +708,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 int tintColor = GlassStyleConfig.applyLightReadabilityBoost(
                                         GlassStyleConfig.adjustTintColor(
                                                 vctx, getFrostedBackdropColor(vctx, isDark), isDark, GlassStyleConfig.sVolOpacity),
-                                        isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST);
+                                        isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST,
+                                        SurfaceLumaSampler.hasValidSample(v));
                                 int strokeColor = isDark
                                         ? GlassStyleConfig.VOLUME_STROKE_COLOR_DARK
                                         : GlassStyleConfig.VOLUME_STROKE_COLOR_LIGHT;
@@ -1983,7 +1986,15 @@ public class XposedInit implements IXposedHookLoadPackage {
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         sStatusBarStateController = param.thisObject;
                         if (param.args.length > 0 && param.args[0] instanceof Integer) {
-                            onStatusBarStateChanged(sStatusBarState, (Integer) param.args[0]);
+                            int newState = (Integer) param.args[0];
+                            if (newState == 1) {
+                                sShadeExpandedCached = false;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            } else if (newState == 2) {
+                                sShadeExpandedCached = true;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            }
+                            onStatusBarStateChanged(sStatusBarState, newState);
                         }
                     }
                 });
@@ -1992,7 +2003,15 @@ public class XposedInit implements IXposedHookLoadPackage {
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         sStatusBarStateController = param.thisObject;
                         if (param.args.length > 0 && param.args[0] instanceof Integer) {
-                            onStatusBarStateChanged(sStatusBarState, (Integer) param.args[0]);
+                            int newState = (Integer) param.args[0];
+                            if (newState == 1) {
+                                sShadeExpandedCached = false;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            } else if (newState == 2) {
+                                sShadeExpandedCached = true;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            }
+                            onStatusBarStateChanged(sStatusBarState, newState);
                         }
                     }
                 });
@@ -2014,7 +2033,15 @@ public class XposedInit implements IXposedHookLoadPackage {
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         sAmbientState = param.thisObject;
                         if (param.args.length > 0 && param.args[0] instanceof Integer) {
-                            onStatusBarStateChanged(sStatusBarState, (Integer) param.args[0]);
+                            int newState = (Integer) param.args[0];
+                            if (newState == 1) {
+                                sShadeExpandedCached = false;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            } else if (newState == 2) {
+                                sShadeExpandedCached = true;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            }
+                            onStatusBarStateChanged(sStatusBarState, newState);
                         }
                     }
                 });
@@ -2076,7 +2103,15 @@ public class XposedInit implements IXposedHookLoadPackage {
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         sNsslView = (View) param.thisObject;
                         if (param.args.length > 0 && param.args[0] instanceof Integer) {
-                            onStatusBarStateChanged(sStatusBarState, (Integer) param.args[0]);
+                            int newState = (Integer) param.args[0];
+                            if (newState == 1) {
+                                sShadeExpandedCached = false;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            } else if (newState == 2) {
+                                sShadeExpandedCached = true;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            }
+                            onStatusBarStateChanged(sStatusBarState, newState);
                         }
                     }
                 });
@@ -2271,7 +2306,15 @@ public class XposedInit implements IXposedHookLoadPackage {
                             try { sStatusBarStateController = XposedHelpers.getObjectField(param.thisObject, "mStatusBarStateController"); } catch (Throwable ignored) {}
                         }
                         if (param.args.length > 0 && param.args[0] instanceof Integer) {
-                            onStatusBarStateChanged(sStatusBarState, (Integer) param.args[0]);
+                            int newState = (Integer) param.args[0];
+                            if (newState == 1) {
+                                sShadeExpandedCached = false;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            } else if (newState == 2) {
+                                sShadeExpandedCached = true;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            }
+                            onStatusBarStateChanged(sStatusBarState, newState);
                         }
                     }
                 });
@@ -2294,7 +2337,15 @@ public class XposedInit implements IXposedHookLoadPackage {
                             try { sStatusBarStateController = XposedHelpers.getObjectField(param.thisObject, "mStatusBarStateController"); } catch (Throwable ignored) {}
                         }
                         if (param.args.length > 0 && param.args[0] instanceof Integer) {
-                            onStatusBarStateChanged(sStatusBarState, (Integer) param.args[0]);
+                            int newState = (Integer) param.args[0];
+                            if (newState == 1) {
+                                sShadeExpandedCached = false;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            } else if (newState == 2) {
+                                sShadeExpandedCached = true;
+                                sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
+                            }
+                            onStatusBarStateChanged(sStatusBarState, newState);
                         }
                     }
                 });
@@ -2952,13 +3003,26 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 Object shelfIcons = (sShelfIconsField != null) ? sShelfIconsField.get(row) : null;
                                 if (shelfIcons != null) {
                                     if (!sShelfIconsMethodLookedUp) {
+                                        sShelfIconsActualWidthField = HookUtils.findFieldSafe(shelfIcons.getClass(), "mActualWidth");
                                         sShelfIconsGetActualWidthMethod = HookUtils.findMethodSafe(shelfIcons.getClass(), "getActualWidth");
                                         sShelfIconsMethodLookedUp = true;
                                     }
-                                    if (sShelfIconsGetActualWidthMethod != null) {
-                                        int iw = (Integer) sShelfIconsGetActualWidthMethod.invoke(shelfIcons);
-                                        if (iw > 0 && iw < bgView.getWidth()) actualWidth = iw;
+                                    int iw = 0;
+                                    if (sShelfIconsActualWidthField != null) {
+                                        Object val = sShelfIconsActualWidthField.get(shelfIcons);
+                                        if (val instanceof Number) iw = ((Number) val).intValue();
+                                    } else if (sShelfIconsGetActualWidthMethod != null) {
+                                        int siW = (shelfIcons instanceof View) ? ((View) shelfIcons).getWidth() : -1;
+                                        int siC = (shelfIcons instanceof ViewGroup) ? ((ViewGroup) shelfIcons).getChildCount() : -1;
+                                        Object wTag = bgView.getTag(TAG_KEY_SHELF_ICONS_WIDTH);
+                                        if (wTag instanceof int[] && ((int[]) wTag)[0] == siW && ((int[]) wTag)[1] == siC) {
+                                            iw = ((int[]) wTag)[2];
+                                        } else {
+                                            iw = (Integer) sShelfIconsGetActualWidthMethod.invoke(shelfIcons);
+                                            bgView.setTag(TAG_KEY_SHELF_ICONS_WIDTH, new int[]{ siW, siC, iw });
+                                        }
                                     }
+                                    if (iw > 0 && iw < bgView.getWidth()) actualWidth = iw;
                                 }
                             } catch (Throwable ignored) {}
                         }
@@ -3711,9 +3775,9 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
 
+        final int baseVolTint = GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sVolOpacity);
         int tintColor = GlassStyleConfig.applyLightReadabilityBoost(
-                GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sVolOpacity),
-                isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST);
+                baseVolTint, isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST, false);
         int strokeColor = isDark ? GlassStyleConfig.VOLUME_STROKE_COLOR_DARK : GlassStyleConfig.VOLUME_STROKE_COLOR_LIGHT;
         int strokeWidth = GlassStyleConfig.sVolBorder
                 ? Math.max(2, Math.round(1.0f * ctx.getResources().getDisplayMetrics().density))
@@ -3759,21 +3823,39 @@ public class XposedInit implements IXposedHookLoadPackage {
         if (sIdVolumeBg != 0) {
             final View bgView = root.findViewById(sIdVolumeBg);
             if (bgView != null) {
-                setupVolumeCapsuleBlur(bgView, tintColor, strokeWidth, strokeColor);
-                if (!SurfaceLumaSampler.isAttached(bgView)) {
+                int volTint = GlassStyleConfig.applyLightReadabilityBoost(
+                        baseVolTint, isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST,
+                        SurfaceLumaSampler.hasValidSample(bgView));
+                setupVolumeCapsuleBlur(bgView, volTint, strokeWidth, strokeColor);
+                if (!SurfaceLumaSampler.hasState(bgView)) {
                     final WeakReference<View> volRootRef = new WeakReference<>(root);
-                    SurfaceLumaSampler.attachOrUpdate(bgView, tintColor, new SurfaceLumaSampler.Callback() {
+                    final WeakReference<View> volBgRef = new WeakReference<>(bgView);
+                    SurfaceLumaSampler.attachOrUpdate(bgView, volTint, new SurfaceLumaSampler.Callback() {
                         @Override
                         public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
                             View r = volRootRef.get();
                             if (r != null && r.isAttachedToWindow()) {
                                 SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, true, true, true);
                             }
+                            View b = volBgRef.get();
+                            if (b != null && b.getBackground() instanceof BlurredCapsuleDrawable) {
+                                Context bctx = b.getContext();
+                                if (bctx != null && bctx.getResources() != null) {
+                                    boolean dk = (bctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                                            == Configuration.UI_MODE_NIGHT_YES;
+                                    if (!dk) {
+                                        int unboosted = GlassStyleConfig.adjustTintColor(
+                                                bctx, getFrostedBackdropColor(bctx, false), false, GlassStyleConfig.sVolOpacity);
+                                        ((BlurredCapsuleDrawable) b.getBackground()).setColor(unboosted);
+                                        SurfaceLumaSampler.updateTint(b, unboosted);
+                                    }
+                                }
+                            }
                         }
                     });
                     SurfaceLumaSampler.setRestoreScope(bgView, root);
                 } else {
-                    SurfaceLumaSampler.updateTint(bgView, tintColor);
+                    SurfaceLumaSampler.attachOrUpdate(bgView, volTint, null);
                 }
             }
         }
@@ -3782,23 +3864,41 @@ public class XposedInit implements IXposedHookLoadPackage {
         if (sIdRingerBg != 0) {
             final View ringerBg = root.findViewById(sIdRingerBg);
             if (ringerBg != null) {
-                setupVolumeCapsuleBlur(ringerBg, tintColor, strokeWidth, strokeColor);
-                if (!SurfaceLumaSampler.isAttached(ringerBg)) {
+                int ringerTint = GlassStyleConfig.applyLightReadabilityBoost(
+                        baseVolTint, isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST,
+                        SurfaceLumaSampler.hasValidSample(ringerBg));
+                setupVolumeCapsuleBlur(ringerBg, ringerTint, strokeWidth, strokeColor);
+                if (!SurfaceLumaSampler.hasState(ringerBg)) {
                     final ViewParent ringerParent = ringerBg.getParent();
                     final View ringerScope = (ringerParent instanceof View) ? (View) ringerParent : ringerBg;
                     final WeakReference<View> ringerRef = new WeakReference<>(ringerScope);
-                    SurfaceLumaSampler.attachOrUpdate(ringerBg, tintColor, new SurfaceLumaSampler.Callback() {
+                    final WeakReference<View> ringerBgRef = new WeakReference<>(ringerBg);
+                    SurfaceLumaSampler.attachOrUpdate(ringerBg, ringerTint, new SurfaceLumaSampler.Callback() {
                         @Override
                         public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
                             View scope = ringerRef.get();
                             if (scope != null && scope.isAttachedToWindow()) {
                                 SurfaceLumaSampler.applyToSubtree(scope, fgColor, secondaryColor, true, true, true);
                             }
+                            View b = ringerBgRef.get();
+                            if (b != null && b.getBackground() instanceof BlurredCapsuleDrawable) {
+                                Context bctx = b.getContext();
+                                if (bctx != null && bctx.getResources() != null) {
+                                    boolean dk = (bctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                                            == Configuration.UI_MODE_NIGHT_YES;
+                                    if (!dk) {
+                                        int unboosted = GlassStyleConfig.adjustTintColor(
+                                                bctx, getFrostedBackdropColor(bctx, false), false, GlassStyleConfig.sVolOpacity);
+                                        ((BlurredCapsuleDrawable) b.getBackground()).setColor(unboosted);
+                                        SurfaceLumaSampler.updateTint(b, unboosted);
+                                    }
+                                }
+                            }
                         }
                     });
                     SurfaceLumaSampler.setRestoreScope(ringerBg, ringerScope);
                 } else {
-                    SurfaceLumaSampler.updateTint(ringerBg, tintColor);
+                    SurfaceLumaSampler.attachOrUpdate(ringerBg, ringerTint, null);
                 }
             }
         }
@@ -4296,22 +4396,26 @@ public class XposedInit implements IXposedHookLoadPackage {
         // 4. Render authentic Nothing OS translucent Lucent frosted tint over the blur
         int frostedColor = GlassStyleConfig.applyLightReadabilityBoost(
                 GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sHunOpacity),
-                isDark, GlassStyleConfig.sHunOpacity, GlassStyleConfig.HUN_LIGHT_TINT_ALPHA_BOOST);
+                isDark, GlassStyleConfig.sHunOpacity, GlassStyleConfig.HUN_LIGHT_TINT_ALPHA_BOOST,
+                SurfaceLumaSampler.hasValidSample(bgView));
         int baseTintAlpha = Color.alpha(frostedColor);
         if (row != null && combinedAlpha > 0.1f) {
-            if (!SurfaceLumaSampler.isAttached(bgView)) {
+            if (!SurfaceLumaSampler.hasState(bgView)) {
                 final WeakReference<View> hunRowRef = new WeakReference<>(row);
+                final WeakReference<View> hunBgRef = new WeakReference<>(bgView);
                 SurfaceLumaSampler.attachOrUpdate(bgView, frostedColor, new SurfaceLumaSampler.Callback() {
                     @Override
                     public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
                         View r = hunRowRef.get();
                         if (r != null && r.isAttachedToWindow() && isRowHun(r)) {
                             SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, true, false, true);
+                            View b = hunBgRef.get();
+                            if (b != null) b.invalidate();
                         }
                     }
                 });
             } else {
-                SurfaceLumaSampler.updateTint(bgView, frostedColor);
+                SurfaceLumaSampler.attachOrUpdate(bgView, frostedColor, null);
             }
         }
         int animTintAlpha = Math.round(baseTintAlpha * combinedAlpha);
@@ -4415,15 +4519,13 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static boolean isShadeExpanded() {
         if (sStatusBarState == 2) return true;
-        if (sShadeExpandedHookActive) {
-            return sShadeExpandedCached;
-        }
         long now = android.os.SystemClock.uptimeMillis();
-        if (now - sShadeExpandedCheckUptime < 16L) {
+        long interval = sShadeExpandedHookActive ? 500L : 16L;
+        if (now - sShadeExpandedCheckUptime < interval) {
             return sShadeExpandedCached;
         }
         sShadeExpandedCheckUptime = now;
-        boolean expanded = false;
+        boolean expanded = sShadeExpandedCached;
         if (sNsslView != null && sNsslIsExpandedMethod != null) {
             try {
                 expanded = Boolean.TRUE.equals(sNsslIsExpandedMethod.invoke(sNsslView));
@@ -7121,6 +7223,9 @@ public class XposedInit implements IXposedHookLoadPackage {
             });
         }
 
+        private int mLastAppliedFgColor = 0;
+        private static int sRecentsArrowId = -1;
+
         private void applyAdaptiveColorIfNeeded(View host, Context ctx, float rawLuma, int frostedColor) {
             float effLuma = GlassStyleConfig.blendLuminanceWithTint(rawLuma, frostedColor);
             boolean isDarkBg;
@@ -7131,7 +7236,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                 isDarkBg = (effLuma < 0.48f);
             }
             int fgColor = GlassStyleConfig.getAdaptiveForegroundColor(ctx, isDarkBg);
+            if (mLastAdaptiveDarkBg != null && mLastAdaptiveDarkBg.booleanValue() == isDarkBg
+                    && mLastAppliedFgColor == fgColor) {
+                return;
+            }
             mLastAdaptiveDarkBg = isDarkBg;
+            mLastAppliedFgColor = fgColor;
             applyAdaptiveForegroundToView(host, mKind, fgColor);
         }
 
@@ -7148,9 +7258,13 @@ public class XposedInit implements IXposedHookLoadPackage {
                     return;
                 }
                 if (kind == KIND_PILL && host instanceof ViewGroup) {
-                    Context ctx = host.getContext();
-                    int arrowId = (ctx != null) ? ctx.getResources().getIdentifier("icon_arrow", "id", ctx.getPackageName()) : 0;
-                    tintRecentsSubtree((ViewGroup) host, fgColor, arrowId, true);
+                    if (sRecentsArrowId < 0) {
+                        Context ctx = host.getContext();
+                        sRecentsArrowId = (ctx != null)
+                                ? ctx.getResources().getIdentifier("icon_arrow", "id", ctx.getPackageName())
+                                : 0;
+                    }
+                    tintRecentsSubtree((ViewGroup) host, fgColor, sRecentsArrowId, true);
                     return;
                 }
                 if (kind == KIND_MENU && host instanceof ViewGroup) {

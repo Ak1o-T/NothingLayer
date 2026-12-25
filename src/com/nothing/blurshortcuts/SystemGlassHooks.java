@@ -1028,7 +1028,7 @@ public final class SystemGlassHooks {
                     : ((mKind == KIND_OVERLAY) ? GlassStyleConfig.sOverlayOpacity : GlassStyleConfig.sToastOpacity);
             int tinted = GlassStyleConfig.adjustTintColor(ctx, baseColor, isDark, opPct);
             if (mKind == KIND_TOAST) {
-                if (!SurfaceLumaSampler.isAttached(host)) {
+                if (!SurfaceLumaSampler.hasState(host)) {
                     final WeakReference<View> toastRef = new WeakReference<>(host);
                     SurfaceLumaSampler.attachOrUpdate(host, tinted, new SurfaceLumaSampler.Callback() {
                         @Override
@@ -1040,7 +1040,7 @@ public final class SystemGlassHooks {
                         }
                     });
                 } else {
-                    SurfaceLumaSampler.updateTint(host, tinted);
+                    SurfaceLumaSampler.attachOrUpdate(host, tinted, null);
                 }
             }
             int finalA = Math.round(Color.alpha(tinted) * (alpha255 / 255f));
