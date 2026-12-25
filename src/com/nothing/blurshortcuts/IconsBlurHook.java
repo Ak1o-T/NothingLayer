@@ -2066,7 +2066,7 @@ public class IconsBlurHook {
                                 state.drawable.setBounds(0, 0, blurBounds.width(), blurBounds.height());
                                 state.drawable.draw(canvas);
 
-                                if ((inFolder || inAllApps) && !AppDrawerGlassHooks.isInsideSmartFullSheet(view)) {
+                                if (inFolder || inAllApps) {
                                     // Highlight icons inside folders & frosted App Drawer panels:
                                     // In light mode: soft milky white overlay (lighter tone).
                                     // In dark mode: soft dark smoked glass overlay (darker tone) so it matches
