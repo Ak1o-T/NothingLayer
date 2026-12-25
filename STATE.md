@@ -6,26 +6,28 @@
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (0.71 MiB, R8, SHA-256 `daa353c9…1682fe`).
-- **Безопасность (P0):** валидация APK + 60с таймаут `su` в `UpdateChecker`; `sPrefIconGenEnabled`-гард; `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` (UID 2000 → `SecurityException`).
-- **Калибровка и миграция (`BlurPrefs.java`, `XposedInit.java`, `SettingsActivity.java`):**
-  - Идемпотентная V2+V3 миграция в `BlurPrefs.openPrefs()` + in-memory fallback для `!V2 && !V3` и `V2 && !V3` в `XposedInit.applyPrefsMap()` (проверено на бэкапе XML: `32/28/22/15/28/28/28/32` → `63/58/49/57/58/58/58/63`, opacity `50→63`, бэкап восстановлен).
-  - На устройстве в `blur_prefs.xml`: `63/58/49/57/58/58/58/63`, opacity `63`, V2=true, V3=true, пресет «Серидина» `54/55`.
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `f386f0731d1d…a2b6e0b7c`).
+- **Безопасность (P0):** валидация APK + 60с таймаут `su` в `UpdateChecker`; `sPrefIconGenEnabled`-гард; `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` (UID 2000 → `SecurityException`, подтверждено).
+- **Пресеты стекла (`SettingsActivity.java`):** 4 встроенных пресета выровнены по всем 8 зонам (`35/25`, `58/58`, `78/75`, `100/90`) и больше не перезаписывают обводки (`border`) и `tint`. Дефолты сброса (`BlurPrefs.DEFAULT_GLASS_*`) без изменений.
+- **Калибровка и миграция (`BlurPrefs.java`, `XposedInit.java`, `PrefsProvider.java`):**
+  - Идемпотентная V2+V3 миграция в `BlurPrefs.openPrefs()` + in-memory fallback: `normalizePrefsMap()` и `PrefsProvider` сохраняют `_internal_glass_blur_pct_v2/v3`; fallback в `applyPrefsMap()` зеркалит дисковую миграцию (V2 dp→pct в диапазоне, затем V3 gamma).
+  - После перезапуска SystemUI и Launcher на устройстве в их `nothing_layer_prefs_cache.xml` присутствуют V2=true/V3=true, значения в `blur_prefs.xml` остаются `63/58/49/57/58/58/58/63`, opacity `63`; повторной миграции нет (`32/28/22/15 dp` для HUN/Volume/Recents/Widget).
 - **SurfaceLumaSampler / Volume / App Drawer / IconsBlurHook:**
-  - `SurfaceLumaSampler`: `registerGen++` в `unregisterInternal()` + проверка `state.listener == this` в callback (устаревшие сэмплы гарантированно отбрасываются).
+  - `SurfaceLumaSampler`: `registerGen++` в `unregisterInternal()` + проверка `state.listener == this` в callback.
   - `XposedInit.triggerVisualPrefsRefresh()`: слайдеры Volume без своего сэмплера наследуют `mainVolHasSample` от `sIdVolumeBg`.
-  - `IconsBlurHook`: при отказе очереди `CleanBitmapTask` перепланируется с задержкой 150 мс (до 2 попыток); `clearIconCaches()` чистит `sCleanedBitmapLru` и `sAlreadyCleanedBitmaps`.
-  - `AppDrawerGlassHooks`: `listRelMoved` проверяет и X, и Y (`sLastSearchListRelX/Y`).
-- **QA-скрипт (`tools/qa_gfxinfo.sh`):** жёсткие state-детекторы `StateManager:AllApps` / `StateManager:Overview` / `NotificationShade` / `VolumeDialog` (проверено на HOME: `drawer=false recents=false`; открыты: `true`), прогрев, мин. число кадров, учёт INVALID/retries.
+  - `IconsBlurHook`: при отказе очереди `CleanBitmapTask` перепланируется без жёсткого лимита (backoff 150→800 мс); `clearIconCaches()` увеличивает `sThemeTransitionGen`, а записи кэшей проверяют поколение под `sThemeTransitionLock`.
+  - `AppDrawerGlassHooks`: `listRelMoved` проверяет X и Y (`sLastSearchListRelX/Y`).
+- **QA-скрипт (`tools/qa_gfxinfo.sh`):** жёсткие state-гейты `NotificationShade`, `VolumeDialog`, `StateManager:AllApps/Overview/Normal`; проверка `launcher_home` до открытия и после закрытия, `drawer_open` до и после скролла; ожидание скрытия `VolumeDialog` до/после; лог-проверка по всем 12 тегам модуля + `AndroidRuntime`.
 
-## Замеры `./tools/qa_gfxinfo.sh` (2 прогона, per-zone prefs `63/58/49/57/58/58/58/63`, invalid=0, retries=0)
-- **Volume (≤2%/≤24мс/0):** `1.67%/18мс/0` и `1.64%/17мс/0` — **PASS** (2/2)
-- **AppDrawer Scroll (≤1.5%/≤24мс/0):** jank `0.38–1.16%`, p99 `15–19мс`, missed `1` — **FAIL** (только по `missed=1`)
-- **AppDrawer Open (≤1.5%/≤24мс/0):** jank `2.10–2.79%`, p99 `42–125мс`, missed `1` — **FAIL**
-- **Shade (3×, ≤2%/≤24мс/0):** med `3.36–3.77%`, p99 `44мс`, missed `4–6` — **FAIL**. По пофреймовому `atrace` (ТОП-5 `38.5–56.3мс`): нативный `traversal` `18.8–28.8мс` + `animation` `12.1–20.5мс` + `trimMemory` `5.8–12.1мс` (`Record View#draw()` 0–6.4мс).
-- **Recents (3×, ≤2%/≤24мс/0):** med `4.72–5.56%`, p99 `25–27мс`, missed `1` — **FAIL**. По пофреймовому `atrace` (428 кадров, >24мс только 1 кадр `26.4мс`): `postAndWait` `18.2мс` на `RT Drawing 1260×2800` (`19.7мс`, `copyImageInto` `10.4мс`).
-- **PrefsProvider / CrashLog / Logcat:** **PASS** (0 крашей, 0 ошибок в обоих прогонах).
+## Свежие замеры `./tools/qa_gfxinfo.sh` (2 полных прогона, invalid=0, retries=0)
+- **Volume (≤2%/≤24мс/0):** прогон 1 `3.28%/21мс/0` FAIL, прогон 2 `1.64%/13мс/0` PASS (1/2).
+- **AppDrawer Open (≤1.5%/≤24мс/0):** jank `1.59–3.25%`, p99 `38–81мс`, missed `1–2` — FAIL.
+- **AppDrawer Scroll (≤1.5%/≤24мс/0):** jank `0.76–1.14%`, p99 `16–34мс`, missed `1–2` — FAIL (jank в норме, но missed > 0).
+- **Shade (3×, ≤2%/≤24мс/0):** jank `3.04–4.83%`, p99 `42–61мс`, missed `3–7` — FAIL.
+- **Recents (3×, ≤2%/≤24мс/0):** jank `3.91–9.30%`, p99 `22–27мс`, missed `0–2` — FAIL.
+- **PrefsProvider / CrashLog / Logcat (все теги модуля):** PASS (0 крашей, 0 ошибок).
 
 ## Грабли
 - `build_env` — локальный симлинк на тулчейн, не коммитить.
 - В `bin/` лежат рабочие png/xml (игнорируются git) — не удалять.
+- На устройстве `XSharedPreferences` недоступен (`ClassNotFoundException`): реальные prefs идут через `PrefsProvider`, поэтому фильтрация `_internal_*` в нём ломала определение уже выполненной V3-миграции.

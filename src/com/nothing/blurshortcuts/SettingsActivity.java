@@ -3851,23 +3851,17 @@ public class SettingsActivity extends Activity {
                 s("glass_preset_clear"), s("glass_preset_balanced"),
                 s("glass_preset_frosted"), s("glass_preset_ultra")
         };
-        // Per-zone preset vectors matching [HUN, VOL, RECENTS, WIDGET, TOAST, POWER, OVERLAY, DRAWER]
-        // Balanced equals the exact per-zone stock defaults (63/58/49/57/58/58/58/63, opacity 63).
-        final int[][] pBlurVecs = new int[][]{
-                {25, 22, 18, 22, 22, 22, 22, 25},
-                {63, 58, 49, 57, 58, 58, 58, 63},
-                {82, 76, 66, 75, 76, 76, 76, 82},
-                {100, 94, 84, 92, 94, 94, 94, 100}
-        };
-        final int[] pOpacs = new int[]{20, 63, 78, 90};
+        // Uniform blur & opacity across all 8 glass zones; leaves user's border & tint choices intact.
+        final int[] pBlurs = new int[]{35, 58, 78, 100};
+        final int[] pOpacs = new int[]{25, 58, 75, 90};
         for (int i = 0; i < pNames.length; i++) {
-            final int[] bVec = pBlurVecs[i];
+            final int bVal = pBlurs[i];
             final int oVal = pOpacs[i];
-            TextView chip = createPresetChip(pNames[i] + "  " + bVec[0] + "/" + oVal, false);
+            TextView chip = createPresetChip(pNames[i] + "  " + bVal + "/" + oVal, false);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    applyZoneGlassPreset(bVec, oVal, true, uiRefreshers);
+                    applyUniformGlassPreset(bVal, oVal, uiRefreshers);
                 }
             });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
@@ -4059,14 +4053,10 @@ public class SettingsActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
-    private void applyZoneGlassPreset(int[] blurVec, int opacityPct, boolean border, List<Runnable> uiRefreshers) {
+    private void applyUniformGlassPreset(int blurPct, int opacityPct, List<Runnable> uiRefreshers) {
         SharedPreferences.Editor ed = mPrefs.edit();
-        for (int i = 0; i < ALL_GLASS_BLUR_KEYS.length; i++) {
-            int b = (blurVec != null && i < blurVec.length) ? blurVec[i] : ALL_GLASS_BLUR_DEFS[i];
-            ed.putInt(ALL_GLASS_BLUR_KEYS[i], b);
-        }
+        for (String k : ALL_GLASS_BLUR_KEYS) ed.putInt(k, blurPct);
         for (String k : ALL_GLASS_OPACITY_KEYS) ed.putInt(k, opacityPct);
-        for (String k : ALL_GLASS_BORDER_KEYS) ed.putBoolean(k, border);
         ed.apply();
         for (Runnable r : uiRefreshers) r.run();
         BlurPrefs.broadcastAll(this, mPrefs);
