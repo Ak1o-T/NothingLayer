@@ -89,9 +89,7 @@ public final class LauncherPerfAndAnimHooks {
         }
     }
 
-    // =========================================================================
     // 25. Lighter Launcher Main Thread
-    // =========================================================================
     private static final Map<Long, Float> sCornerRadiusCache =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static WeakReference<Object> sTaskbarRootRef = null;
@@ -234,9 +232,7 @@ public final class LauncherPerfAndAnimHooks {
         Log.i(TAG, "Lighter launcher main thread hooks installed");
     }
 
-    // =========================================================================
     // 23. Smoother App Animations (500ms easeOutExpo)
-    // =========================================================================
     private static final long ANIM_DURATION_MS = 500L;
 
     private static void installAnimExpo(ClassLoader cl) {

@@ -1,5 +1,11 @@
 package com.nothing.blurshortcuts;
 
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.drawable.Drawable;
+import android.view.SurfaceControl;
+import android.view.View;
+import android.view.ViewParent;
 import android.view.animation.Interpolator;
 
 import java.lang.reflect.Field;
@@ -21,6 +27,14 @@ public final class HookUtils {
     private static final ConcurrentHashMap<String, Object> sFieldCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Object> sMethodCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Object> sPrefixedMethodCache = new ConcurrentHashMap<>();
+
+    private static volatile boolean sBlurReflectChecked = false;
+    private static Method sGetViewRootImpl;
+    private static Method sGetSurfaceControl;
+    private static Method sCreateBackgroundBlurDrawable;
+    private static Method sSetBlurRadius;
+    private static Method sSetCornerRadiusSingle;
+    private static Method sSetCornerRadiusQuad;
 
     public static final Interpolator EASE_OUT_EXPO = new Interpolator() {
         @Override
@@ -158,5 +172,144 @@ public final class HookUtils {
             sPrefixedMethodCache.put(key, NOT_FOUND);
         }
         return fallback;
+    }
+
+    public static boolean isDarkMode(Context ctx) {
+        if (ctx == null) return false;
+        return (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    public static boolean isDescendantOf(View child, View ancestor) {
+        if (child == null || ancestor == null) return false;
+        if (child == ancestor) return true;
+        ViewParent p = child.getParent();
+        while (p instanceof View) {
+            if (p == ancestor) return true;
+            p = p.getParent();
+        }
+        return false;
+    }
+
+    public static float computeEffectiveAlpha(View view) {
+        float a = 1.0f;
+        View cur = view;
+        int guard = 0;
+        while (cur != null && guard++ < 16) {
+            if (cur.getVisibility() != View.VISIBLE) return 0f;
+            a *= cur.getAlpha();
+            if (a < 0.01f) return 0f;
+            ViewParent p = cur.getParent();
+            cur = (p instanceof View) ? (View) p : null;
+        }
+        return Math.max(0f, Math.min(1f, a));
+    }
+
+    private static void ensureBlurReflection(ClassLoader cl) {
+        if (sBlurReflectChecked) return;
+        sBlurReflectChecked = true;
+        try {
+            sGetViewRootImpl = View.class.getMethod("getViewRootImpl");
+            sGetViewRootImpl.setAccessible(true);
+        } catch (Throwable ignored) {}
+        try {
+            Class<?> vriCls = (cl != null)
+                    ? cl.loadClass("android.view.ViewRootImpl")
+                    : Class.forName("android.view.ViewRootImpl");
+            sCreateBackgroundBlurDrawable = vriCls.getMethod("createBackgroundBlurDrawable");
+            sCreateBackgroundBlurDrawable.setAccessible(true);
+            try {
+                sGetSurfaceControl = vriCls.getMethod("getSurfaceControl");
+                sGetSurfaceControl.setAccessible(true);
+            } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
+        try {
+            Class<?> bbdCls = (cl != null)
+                    ? cl.loadClass("com.android.internal.graphics.drawable.BackgroundBlurDrawable")
+                    : Class.forName("com.android.internal.graphics.drawable.BackgroundBlurDrawable");
+            sSetBlurRadius = bbdCls.getMethod("setBlurRadius", int.class);
+            sSetBlurRadius.setAccessible(true);
+            try {
+                sSetCornerRadiusSingle = bbdCls.getMethod("setCornerRadius", float.class);
+                sSetCornerRadiusSingle.setAccessible(true);
+            } catch (Throwable ignored) {}
+            try {
+                sSetCornerRadiusQuad = bbdCls.getMethod("setCornerRadius", float.class, float.class, float.class, float.class);
+                sSetCornerRadiusQuad.setAccessible(true);
+            } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
+    }
+
+    public static Drawable createBackgroundBlurDrawable(View view, ClassLoader cl) {
+        if (view == null) return null;
+        ensureBlurReflection(cl);
+        if (sGetViewRootImpl == null || sCreateBackgroundBlurDrawable == null) return null;
+        try {
+            Object vri = sGetViewRootImpl.invoke(view);
+            if (vri == null && view.getRootView() != null) {
+                vri = sGetViewRootImpl.invoke(view.getRootView());
+            }
+            if (vri != null) {
+                Object d = sCreateBackgroundBlurDrawable.invoke(vri);
+                if (d instanceof Drawable) return (Drawable) d;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    public static void setBlurRadius(Drawable d, int radiusPx) {
+        if (d == null) return;
+        ensureBlurReflection(d.getClass().getClassLoader());
+        if (sSetBlurRadius == null) return;
+        try {
+            sSetBlurRadius.invoke(d, radiusPx);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void setBlurCornerRadius(Drawable d, float radiusPx) {
+        if (d == null) return;
+        ensureBlurReflection(d.getClass().getClassLoader());
+        if (sSetCornerRadiusSingle != null) {
+            try {
+                sSetCornerRadiusSingle.invoke(d, radiusPx);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        if (sSetCornerRadiusQuad != null) {
+            try {
+                sSetCornerRadiusQuad.invoke(d, radiusPx, radiusPx, radiusPx, radiusPx);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    public static void setBlurCornerRadii(Drawable d, float tl, float tr, float br, float bl) {
+        if (d == null) return;
+        ensureBlurReflection(d.getClass().getClassLoader());
+        if (sSetCornerRadiusQuad != null) {
+            try {
+                sSetCornerRadiusQuad.invoke(d, tl, tr, br, bl);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        setBlurCornerRadius(d, tl);
+    }
+
+    public static SurfaceControl getSurfaceControl(View view) {
+        if (view == null) return null;
+        ensureBlurReflection(null);
+        if (sGetViewRootImpl == null || sGetSurfaceControl == null) return null;
+        try {
+            Object vri = sGetViewRootImpl.invoke(view);
+            if (vri == null && view.getRootView() != null) {
+                vri = sGetViewRootImpl.invoke(view.getRootView());
+            }
+            if (vri != null) {
+                Object sc = sGetSurfaceControl.invoke(vri);
+                if (sc instanceof SurfaceControl && ((SurfaceControl) sc).isValid()) {
+                    return (SurfaceControl) sc;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
     }
 }

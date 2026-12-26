@@ -76,9 +76,7 @@ public final class LauncherUxHooks {
         installHomeMenuBlur(cl);
     }
 
-    // =========================================================================
     // 27. App Drawer Back Gesture
-    // =========================================================================
     private static final long DRAWER_CLOSE_MS = 300L;
     private static final float DRAWER_PULLBACK_SCALE = 0.96f;
     private static final int ANIM_VERTICAL_PROGRESS = 0;
@@ -222,9 +220,7 @@ public final class LauncherUxHooks {
         }
     }
 
-    // =========================================================================
     // 28. One-Handed Reach (ThumbReach)
-    // =========================================================================
     private static final float TR_EDGE_DP = 36f;
     private static final float TR_TRIGGER_DP = 14f;
     private static final float TR_BOTTOM_EXCLUDE_DP = 72f;
@@ -810,9 +806,7 @@ public final class LauncherUxHooks {
         finishThumbReach(sItems);
     }
 
-    // =========================================================================
     // Home Screen Long-Press OptionsPopupView Frosted Glass Blur (Native HWUI)
-    // =========================================================================
     private static final int TAG_HOME_OPT_ORIG_BG = 0x7e0b9501;
     private static ClassLoader sLauncherCl;
 

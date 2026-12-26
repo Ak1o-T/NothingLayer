@@ -78,9 +78,7 @@ public final class LockscreenAnimHooks {
         installWakeSleepAnim(cl);
     }
 
-    // =========================================================================
     // 1. AOD Widget Crossfade
-    // =========================================================================
     private static final long CROSSFADE_DURATION_MS = 500L;
     private static final java.util.Map<View, ValueAnimator> sRunningCrossfades =
             java.util.Collections.synchronizedMap(new WeakHashMap<View, ValueAnimator>());
@@ -289,9 +287,7 @@ public final class LockscreenAnimHooks {
         }
     }
 
-    // =========================================================================
     // 2. Unlock Zoom Animation (80% -> 100% easeOutExpo)
-    // =========================================================================
     private static final float ZOOM_DURATION_MS = 500f;
     private static final float ZOOM_START_SCALE = 0.8f;
     private static final float ZOOM_MAX_FRAME_MS = 50f;
@@ -615,9 +611,7 @@ public final class LockscreenAnimHooks {
         });
     }
 
-    // =========================================================================
     // 3. Better Wake / Sleep Animations (smooth lockscreen-content rise & fade, never moving StatusBar/Scrim)
-    // =========================================================================
     private static final long WAKE_DURATION_MS = 340L;
     private static final long WAKE_OLED_DELAY_MS = 30L;
     private static final long SLEEP_DURATION_MS = 180L;
@@ -707,7 +701,7 @@ public final class LockscreenAnimHooks {
                 out.add(kgRoot);
                 if (sIdNotificationStack != 0) {
                     View stack = root.findViewById(sIdNotificationStack);
-                    if (stack != null && stack.isShown() && !isDescendantOf(stack, kgRoot)) {
+                    if (stack != null && stack.isShown() && !HookUtils.isDescendantOf(stack, kgRoot)) {
                         out.add(stack);
                     }
                 }
@@ -723,15 +717,6 @@ public final class LockscreenAnimHooks {
             }
         }
         return out;
-    }
-
-    private static boolean isDescendantOf(View child, View ancestor) {
-        android.view.ViewParent p = child.getParent();
-        while (p instanceof View) {
-            if (p == ancestor) return true;
-            p = p.getParent();
-        }
-        return false;
     }
 
     private static boolean shouldAnimateAlpha(View v) {

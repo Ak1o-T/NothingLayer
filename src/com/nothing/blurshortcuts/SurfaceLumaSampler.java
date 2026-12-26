@@ -61,9 +61,6 @@ public final class SurfaceLumaSampler {
         }
     };
 
-    private static Method sGetViewRootImpl;
-    private static Method sGetSurfaceControl;
-    private static boolean sReflectChecked;
     private static volatile boolean sSamplingAvailable = true;
 
     // 2-slot cached ColorStateLists (light/dark adaptive foreground) to avoid per-call allocations
@@ -185,37 +182,8 @@ public final class SurfaceLumaSampler {
         }
     }
 
-    private static void ensureReflection() {
-        if (sReflectChecked) return;
-        sReflectChecked = true;
-        try {
-            sGetViewRootImpl = View.class.getMethod("getViewRootImpl");
-            sGetViewRootImpl.setAccessible(true);
-            Class<?> vriCls = Class.forName("android.view.ViewRootImpl");
-            sGetSurfaceControl = vriCls.getMethod("getSurfaceControl");
-            sGetSurfaceControl.setAccessible(true);
-        } catch (Throwable t) {
-            sSamplingAvailable = false;
-        }
-    }
-
     private static SurfaceControl getSurfaceControl(View v) {
-        if (v == null || !sSamplingAvailable) return null;
-        ensureReflection();
-        if (sGetViewRootImpl == null || sGetSurfaceControl == null) return null;
-        try {
-            Object vri = sGetViewRootImpl.invoke(v);
-            if (vri == null && v.getRootView() != null) {
-                vri = sGetViewRootImpl.invoke(v.getRootView());
-            }
-            if (vri != null) {
-                Object sc = sGetSurfaceControl.invoke(vri);
-                if (sc instanceof SurfaceControl && ((SurfaceControl) sc).isValid()) {
-                    return (SurfaceControl) sc;
-                }
-            }
-        } catch (Throwable ignored) {}
-        return null;
+        return sSamplingAvailable ? HookUtils.getSurfaceControl(v) : null;
     }
 
     private static ColorStateList getCachedColorStateList(int color) {

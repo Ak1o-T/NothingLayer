@@ -88,9 +88,7 @@ public final class MotionHooks {
         sPrefHapticNoThrottle = hapticNoThrottle;
     }
 
-    // =========================================================================
     // 1. App Transition & Recents Depth Blur (com.nothing.launcher)
-    // =========================================================================
     private static final float FULL_BLUR_DEPTH = 0.7f;
     private static final float CLEAR_BY_DEPTH = 0.35f;
     private static float sLastDepth = 0f;
@@ -267,9 +265,7 @@ public final class MotionHooks {
         return flags;
     }
 
-    // =========================================================================
     // 2. Volume Dialog Motion (com.android.systemui)
-    // =========================================================================
     private static final long VOLUME_DURATION_MS = 480L;
 
     private static final class VolumeTrack {
@@ -405,9 +401,7 @@ public final class MotionHooks {
         }
     }
 
-    // =========================================================================
     // 3. Heads-Up Fly-in / Fly-out (com.android.systemui)
-    // =========================================================================
     private static final long HUN_DURATION_MS = 480L;
     private static final float HUN_SHADOW_DP = 16f;
     private static final float BAR_IN_START = 0.6f;
@@ -777,9 +771,7 @@ public final class MotionHooks {
         } catch (Throwable ignored) {}
     }
 
-    // =========================================================================
     // 4. Screen Corners at Glass Radius (Nothing Phone (3) / Metroid: 115 -> 127 px)
-    // =========================================================================
     public static synchronized void initGlassCornerRadius(ClassLoader cl) {
         if (sGlassCornerInstalled) return;
         sGlassCornerInstalled = true;
@@ -832,9 +824,7 @@ public final class MotionHooks {
         }
     }
 
-    // =========================================================================
     // 5. Quick Settings Expand / Collapse Motion (QQS <-> QS easeOutExpo)
-    // =========================================================================
     public static synchronized void initShadeQsExpo(ClassLoader cl) {
         if (sShadeQsInstalled || cl == null) return;
         sShadeQsInstalled = true;
@@ -924,9 +914,7 @@ public final class MotionHooks {
         }
     }
 
-    // =========================================================================
     // 6. Smooth Notification -> Pop-up Window (single path + easeOutExpo settle)
-    // =========================================================================
     private static final String POPUP_PREFS = "nothing_blur_popup_targets";
     private static final float POPUP_SMALL_FACTOR = 2f / 3f;
     private static final float POPUP_DRAG_SHARE = 0.5f;
@@ -1288,9 +1276,7 @@ public final class MotionHooks {
         }
     }
 
-    // =========================================================================
     // 7. No Lost Haptics on Fast Taps (system_server: NtVibratorManagerImpl)
-    // =========================================================================
     public static synchronized void initHapticNoThrottle(ClassLoader cl) {
         if (sHapticNoThrottleInstalled || cl == null) return;
         sHapticNoThrottleInstalled = true;

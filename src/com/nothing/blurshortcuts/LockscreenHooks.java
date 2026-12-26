@@ -60,9 +60,7 @@ public final class LockscreenHooks {
         sPrefMediaSpacing = mediaSpacing;
     }
 
-    // =========================================================================
     // Compose reflection helper (targets host SystemUI classloader)
-    // =========================================================================
     private static final class ComposeHelper {
         final Class<?> modifierCls;
         final Method paddingMethod;
@@ -128,9 +126,7 @@ public final class LockscreenHooks {
         }
     }
 
-    // =========================================================================
     // 1. Launcher side: Hide navigation gesture handle on lock screen
-    // =========================================================================
     private static final long SYSUI_BOUNCER_SHOWING = 1L << 3;
     private static final long SYSUI_KEYGUARD_SHOWING = 1L << 6;
     private static final long SYSUI_KEYGUARD_OCCLUDED = 1L << 9;
@@ -169,9 +165,7 @@ public final class LockscreenHooks {
         }
     }
 
-    // =========================================================================
     // 2. SystemUI side: Shortcuts spacing, Indication offset, Unlock sound once, Media spacing
-    // =========================================================================
     private static volatile boolean sUnlockSoundPlayed = false;
     private static volatile int sUnlockHideSeq = 0;
     private static volatile int sCachedNavMode = -1;
@@ -530,9 +524,7 @@ public final class LockscreenHooks {
         }
     }
 
-    // =========================================================================
     // 3. System framework side (android): No black flash on unlock
-    // =========================================================================
     private static final long MAX_WALLPAPER_KEEP_MS = 600L;
     private static final int TYPE_NOTIFICATION_SHADE = 2040;
     private static volatile long sKeepWallpaperSince = 0L;
@@ -625,9 +617,7 @@ public final class LockscreenHooks {
         }
     }
 
-    // =========================================================================
     // Reflection utilities
-    // =========================================================================
     private static Object getLockscreenElementKey(ClassLoader cl, String getter, String nested) {
         try {
             String base = "com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys";

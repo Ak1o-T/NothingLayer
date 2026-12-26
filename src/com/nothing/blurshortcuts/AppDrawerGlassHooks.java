@@ -1234,9 +1234,7 @@ public final class AppDrawerGlassHooks {
         } catch (Throwable ignored) {}
     }
 
-    // =========================================================================
     // Top 4-icon pinned/predicted card (PredictionRowView)
-    // =========================================================================
     private static void hookPredictionRowView(Class<?> predRowCls) {
         sPredBgPaintField = findFieldSafe(predRowCls, "mDefaultDrawerBGPaint");
         sPredBgRadiusField = findFieldSafe(predRowCls, "mDefaultBGRadius");
@@ -1300,9 +1298,7 @@ public final class AppDrawerGlassHooks {
         } catch (Throwable ignored) {}
     }
 
-    // =========================================================================
     // Smart Drawer category cards (SmartFolderIcon: "Соцсети", "Развлечения", ...)
-    // =========================================================================
     private static void hookSmartFolderIcon(Class<?> smartFolderCardCls) {
         XposedBridge.hookAllMethods(smartFolderCardCls, "dispatchDraw", new XC_MethodHook() {
             @Override
@@ -1353,9 +1349,7 @@ public final class AppDrawerGlassHooks {
         } catch (Throwable ignored) {}
     }
 
-    // =========================================================================
     // Smart Drawer "Hidden Apps" card (SmartEntranceIcon: "Скрытые")
-    // =========================================================================
     private static void hookSmartEntranceIcon(Class<?> smartEntranceCardCls) {
         sEntranceContainerField = findFieldSafe(smartEntranceCardCls, "folderIconContainer");
 
@@ -1708,9 +1702,7 @@ public final class AppDrawerGlassHooks {
         } catch (Throwable ignored) {}
     }
 
-    // =========================================================================
     // Compose bottom search pill (app:id/drawer_search_bar -> AndroidComposeView + BackgroundNode)
-    // =========================================================================
     private static void hookComposeSearchBar(final ClassLoader cl) {
         try {
             Class<?> acvCls = findClassSafe("androidx.compose.ui.platform.AndroidComposeView", cl);
@@ -1893,7 +1885,7 @@ public final class AppDrawerGlassHooks {
                                 float listRelX = Float.NaN;
                                 float listRelY = Float.NaN;
                                 boolean listRelMoved = false;
-                                if (activeSearchList != null && !isDescendantOf(activeSearchList, appsView)) {
+                                if (activeSearchList != null && !HookUtils.isDescendantOf(activeSearchList, appsView)) {
                                     activeSearchList.getLocationOnScreen(sAppsViewScreenLoc);
                                     listRelX = sAppsViewScreenLoc[0] - screenX;
                                     listRelY = sAppsViewScreenLoc[1] - screenY;
@@ -1935,7 +1927,7 @@ public final class AppDrawerGlassHooks {
                                             rc.restoreToCount(layerSave);
                                         }
                                         // 2. Also draw drawer_search_list when it sits as a sibling of appsView
-                                        if (activeSearchList != null && !isDescendantOf(activeSearchList, appsView)) {
+                                        if (activeSearchList != null && !HookUtils.isDescendantOf(activeSearchList, appsView)) {
                                             float listAlpha = activeSearchList.getAlpha();
                                             if (listAlpha > 0.05f) {
                                                 int layerSave = (listAlpha < 0.99f)
@@ -2146,38 +2138,12 @@ public final class AppDrawerGlassHooks {
         }
     }
 
-    private static boolean isDescendantOf(View child, View ancestor) {
-        if (child == null || ancestor == null) return false;
-        if (child == ancestor) return true;
-        android.view.ViewParent p = child.getParent();
-        while (p != null) {
-            if (p == ancestor) return true;
-            p = p.getParent();
-        }
-        return false;
-    }
-
     static boolean isInsideSmartFullSheet(View v) {
         if (v == null || sSmartFullSheetCls == null) return false;
         android.view.ViewParent p = v.getParent();
         while (p != null) {
             if (sSmartFullSheetCls.isInstance(p)) return true;
             p = p.getParent();
-        }
-        return false;
-    }
-
-    private static boolean isSearchModeActive() {
-        // Primary, exact source of truth from Launcher3: ActivityAllAppsContainerView.mIsSearching
-        View appsView = sAppsViewRef.get();
-        if (appsView != null && sIsSearchingField != null) {
-            try {
-                return sIsSearchingField.getBoolean(appsView);
-            } catch (Throwable ignored) {}
-        }
-        // Fallback if mIsSearching field is unavailable
-        if (sLastSearchListCardCount > 0 && sLastSearchListDrawUptime >= sLastDrawerRvDrawUptime) {
-            return true;
         }
         return false;
     }
@@ -2826,9 +2792,7 @@ public final class AppDrawerGlassHooks {
         }
     }
 
-    // =========================================================================
     // Empty-search 2x4 Suggested Apps card (SuggestItemView -> live FrostedBackdropDrawable)
-    // =========================================================================
     private static void hookSuggestItemView(Class<?> suggestItemCls) {
         sSuggestBgRadiusField = findFieldSafe(suggestItemCls, "bgRadius");
 
@@ -2914,9 +2878,7 @@ public final class AppDrawerGlassHooks {
         } catch (Throwable ignored) {}
     }
 
-    // =========================================================================
     // Opened Smart Folder / Hidden Apps sheet (SmartFullSheet -> full-screen frosted blur)
-    // =========================================================================
     private static void hookSmartFullSheet(Class<?> smartFullSheetCls) {
         sSmartSheetMaskViewField = findFieldSafe(smartFullSheetCls, "maskView");
         sSmartSheetColorScrimField = findFieldSafe(smartFullSheetCls, "mColorScrim");
@@ -3298,8 +3260,7 @@ public final class AppDrawerGlassHooks {
 
     private static boolean isDarkMode(Context ctx) {
         if (ctx == null || ctx.getResources() == null) return true;
-        return (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
+        return HookUtils.isDarkMode(ctx);
     }
 
     private static Context getControllerContext(Object controller) {

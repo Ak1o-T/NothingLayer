@@ -48,12 +48,7 @@ public final class SystemGlassHooks {
     private static volatile boolean sPrefPowerMenuBlur = true;
     private static boolean sInstalled = false;
 
-    private static Method sGetViewRootImpl;
-    private static Method sCreateBackgroundBlurDrawable;
-    private static Method sSetBlurRadius;
-    private static Method sSetCornerRadius;
     private static Method sCurrentAppMethod;
-    private static boolean sReflectInit = false;
 
     private SystemGlassHooks() {}
 
@@ -63,42 +58,16 @@ public final class SystemGlassHooks {
         sPrefPowerMenuBlur = powerMenuBlur;
     }
 
-    private static void ensureReflection(ClassLoader cl) {
-        if (sReflectInit) return;
-        sReflectInit = true;
-        try {
-            sGetViewRootImpl = View.class.getMethod("getViewRootImpl");
-            sGetViewRootImpl.setAccessible(true);
-        } catch (Throwable ignored) {}
-        try {
-            Class<?> vriCls = Class.forName("android.view.ViewRootImpl");
-            sCreateBackgroundBlurDrawable = vriCls.getMethod("createBackgroundBlurDrawable");
-            sCreateBackgroundBlurDrawable.setAccessible(true);
-        } catch (Throwable ignored) {}
-        try {
-            Class<?> bbdCls = (cl != null)
-                    ? cl.loadClass("com.android.internal.graphics.drawable.BackgroundBlurDrawable")
-                    : Class.forName("com.android.internal.graphics.drawable.BackgroundBlurDrawable");
-            sSetBlurRadius = bbdCls.getMethod("setBlurRadius", int.class);
-            sSetBlurRadius.setAccessible(true);
-            sSetCornerRadius = bbdCls.getMethod("setCornerRadius", float.class);
-            sSetCornerRadius.setAccessible(true);
-        } catch (Throwable ignored) {}
-    }
-
     public static synchronized void initSystemUI(ClassLoader cl) {
         if (sInstalled || cl == null) return;
         sInstalled = true;
-        ensureReflection(cl);
 
         hookToasts(cl);
         hookClipboardAndScreenshot(cl);
         hookPowerMenu(cl);
     }
 
-    // =========================================================================
     // 1. Toast Notifications (SystemUIToast + ToastUI)
-    // =========================================================================
     private static void hookToasts(ClassLoader cl) {
         try {
             Class<?> toastCls = cl.loadClass("com.android.systemui.toast.SystemUIToast");
@@ -137,9 +106,7 @@ public final class SystemGlassHooks {
         return root;
     }
 
-    // =========================================================================
     // 2. Screenshot & Clipboard Overlay
-    // =========================================================================
     private static void hookClipboardAndScreenshot(ClassLoader cl) {
         try {
             Class<?> clipCls = cl.loadClass("com.android.systemui.clipboardoverlay.ClipboardOverlayView");
@@ -327,8 +294,7 @@ public final class SystemGlassHooks {
         if (ctx == null) return;
         GlassStyleConfig.disableForceDark(v);
         float d = ctx.getResources().getDisplayMetrics().density;
-        boolean isDark = (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
+        boolean isDark = HookUtils.isDarkMode(ctx);
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
         circle.setColor(GlassStyleConfig.adjustTintColor(
@@ -522,9 +488,7 @@ public final class SystemGlassHooks {
         } catch (Throwable ignored) {}
     }
 
-    // =========================================================================
     // 3. Android 17-Style Power Menu (Single Frosted Glass Container Card + Circular Buttons)
-    // =========================================================================
     private static void hookPowerMenu(ClassLoader cl) {
         // 3a. ActionsDialogLiteDelegate (Android 17 / Nothing OS 5.0): clear opaque ScrimDrawable & enable live blur
         XC_MethodHook dialogWindowHook = new XC_MethodHook() {
@@ -655,8 +619,7 @@ public final class SystemGlassHooks {
         Context ctx = itemView.getContext();
         if (ctx == null) return;
         GlassStyleConfig.disableForceDark(itemView);
-        boolean isDark = (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
+        boolean isDark = HookUtils.isDarkMode(ctx);
 
         // Remove any opaque outer rectangular box on the item root so it floats cleanly inside the glass card
         if (itemView.getBackground() != null && !(itemView.getBackground() instanceof LiveGlassDrawable)) {
@@ -689,26 +652,10 @@ public final class SystemGlassHooks {
         }
     }
 
-    // =========================================================================
     // Shared 120Hz Animation-Synchronized LiveGlassDrawable
-    // =========================================================================
     private static final int KIND_TOAST = 1;
     private static final int KIND_OVERLAY = 2;
     private static final int KIND_POWER_MENU = 3;
-
-    private static float computeEffectiveAlpha(View view) {
-        float a = 1.0f;
-        View cur = view;
-        int guard = 0;
-        while (cur != null && guard++ < 16) {
-            if (cur.getVisibility() != View.VISIBLE) return 0f;
-            a *= cur.getAlpha();
-            if (a < 0.01f) return 0f;
-            ViewParent p = cur.getParent();
-            cur = (p instanceof View) ? (View) p : null;
-        }
-        return Math.max(0f, Math.min(1f, a));
-    }
 
     private static float computeMinScale(View view) {
         float s = 1.0f;
@@ -815,7 +762,7 @@ public final class SystemGlassHooks {
                         if (mKind == KIND_OVERLAY && h instanceof ImageView) {
                             stripBakedCircleFromIcon((ImageView) h);
                         }
-                        float effA = computeEffectiveAlpha(h);
+                        float effA = HookUtils.computeEffectiveAlpha(h);
                         float minScale = computeMinScale(h);
                         if (effA < 0.02f) {
                             if (!mBlurHidden) {
@@ -898,38 +845,28 @@ public final class SystemGlassHooks {
 
         void ensureBlurDrawable(View host) {
             if (mBlurDrawable != null || host == null) return;
-            if (sGetViewRootImpl == null || sCreateBackgroundBlurDrawable == null) return;
-            try {
-                Object vri = sGetViewRootImpl.invoke(host);
-                if (vri == null && host.getRootView() != null) {
-                    vri = sGetViewRootImpl.invoke(host.getRootView());
-                }
-                if (vri != null) {
-                    Object created = sCreateBackgroundBlurDrawable.invoke(vri);
-                    if (created instanceof Drawable) {
-                        mBlurDrawable = (Drawable) created;
-                        mLastBlurR = -1;
-                        mLastCornerR = -1f;
-                        // Pre-warm overlay blur layer with alpha=0 so Frame 0 has zero 1-frame SurfaceFlinger pop-in
-                        if (mKind == KIND_OVERLAY) {
-                            Context ctx = host.getContext();
-                            if (ctx != null) {
-                                float d = ctx.getResources().getDisplayMetrics().density;
-                                int blurPx = Math.round(GlassStyleConfig.sOverlayBlurDp * d);
-                                if (blurPx > 0 && sSetBlurRadius != null) {
-                                    try { sSetBlurRadius.invoke(mBlurDrawable, blurPx); mLastBlurR = blurPx; } catch (Throwable ignored) {}
-                                }
-                                float cPx = mCornerDp * d;
-                                if (sSetCornerRadius != null) {
-                                    try { sSetCornerRadius.invoke(mBlurDrawable, cPx); mLastCornerR = cPx; } catch (Throwable ignored) {}
-                                }
-                                mBlurDrawable.setAlpha(0);
-                                mBlurDrawable.setVisible(true, false);
-                            }
-                        }
+            Drawable created = HookUtils.createBackgroundBlurDrawable(host, null);
+            if (created == null) return;
+            mBlurDrawable = created;
+            mLastBlurR = -1;
+            mLastCornerR = -1f;
+            // Pre-warm overlay blur layer with alpha=0 so Frame 0 has zero 1-frame SurfaceFlinger pop-in
+            if (mKind == KIND_OVERLAY) {
+                Context ctx = host.getContext();
+                if (ctx != null) {
+                    float d = ctx.getResources().getDisplayMetrics().density;
+                    int blurPx = Math.round(GlassStyleConfig.sOverlayBlurDp * d);
+                    if (blurPx > 0) {
+                        HookUtils.setBlurRadius(mBlurDrawable, blurPx);
+                        mLastBlurR = blurPx;
                     }
+                    float cPx = mCornerDp * d;
+                    HookUtils.setBlurCornerRadius(mBlurDrawable, cPx);
+                    mLastCornerR = cPx;
+                    mBlurDrawable.setAlpha(0);
+                    mBlurDrawable.setVisible(true, false);
                 }
-            } catch (Throwable ignored) {}
+            }
         }
 
         void hideBlur() {
@@ -964,7 +901,7 @@ public final class SystemGlassHooks {
             int w = b.width();
             int h = b.height();
             int alpha255 = getAlpha();
-            float effA = computeEffectiveAlpha(host);
+            float effA = HookUtils.computeEffectiveAlpha(host);
             int blurAlpha255 = Math.max(0, Math.min(255, Math.round(alpha255 * effA)));
             if (w <= 0 || h <= 0 || blurAlpha255 <= 6 || !host.isShown()) {
                 hideBlur();
@@ -987,8 +924,7 @@ public final class SystemGlassHooks {
             Context ctx = host.getContext();
             if (ctx == null) return;
             float density = ctx.getResources().getDisplayMetrics().density;
-            boolean isDark = (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                    == Configuration.UI_MODE_NIGHT_YES;
+            boolean isDark = HookUtils.isDarkMode(ctx);
             float cornerPx = mPill ? (Math.min(w, h) / 2.0f)
                     : Math.min(mCornerDp * density, Math.min(w, h) / 2.0f);
 
@@ -1009,17 +945,13 @@ public final class SystemGlassHooks {
                 float radiusScale = (mKind == KIND_TOAST) ? effA : 1.0f;
                 int blurPx = Math.round(blurDp * density * radiusScale);
                 if (mBlurDrawable != null && blurPx > 0) {
-                    if (blurPx != mLastBlurR && sSetBlurRadius != null) {
-                        try {
-                            sSetBlurRadius.invoke(mBlurDrawable, blurPx);
-                            mLastBlurR = blurPx;
-                        } catch (Throwable ignored) {}
+                    if (blurPx != mLastBlurR) {
+                        HookUtils.setBlurRadius(mBlurDrawable, blurPx);
+                        mLastBlurR = blurPx;
                     }
-                    if (Math.abs(cornerPx - mLastCornerR) > 0.25f && sSetCornerRadius != null) {
-                        try {
-                            sSetCornerRadius.invoke(mBlurDrawable, cornerPx);
-                            mLastCornerR = cornerPx;
-                        } catch (Throwable ignored) {}
+                    if (Math.abs(cornerPx - mLastCornerR) > 0.25f) {
+                        HookUtils.setBlurCornerRadius(mBlurDrawable, cornerPx);
+                        mLastCornerR = cornerPx;
                     }
                     int leadX = (mKind == KIND_OVERLAY) ? Math.max(-140, Math.min(140, Math.round(mEmaVx * 1.15f))) : 0;
                     int leadY = (mKind == KIND_OVERLAY) ? Math.max(-140, Math.min(140, Math.round(mEmaVy * 1.15f))) : 0;

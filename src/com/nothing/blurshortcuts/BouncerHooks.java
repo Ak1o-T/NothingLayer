@@ -74,9 +74,7 @@ public final class BouncerHooks {
         installAodWakeLean(cl);
     }
 
-    // =========================================================================
     // 1. Larger bouncer prompt (14sp -> 20sp)
-    // =========================================================================
     private static final long UNIT_TYPE_SP = 0x1_0000_0000L;
     private static final long SP_14 = packSp(14f);
     private static final long SP_20 = packSp(20f);
@@ -204,9 +202,7 @@ public final class BouncerHooks {
         }
     }
 
-    // =========================================================================
     // 2. Better PIN pad (round translucent circles + even 20dp spacing)
-    // =========================================================================
     private static final float PIN_SPACING_DP = 20f;
     private static final long PIN_BUTTON_COLOR = 0x26FFFFFFL << 32;
     private static final ThreadLocal<Integer> sPinDepth = new ThreadLocal<Integer>() {
@@ -289,9 +285,7 @@ public final class BouncerHooks {
         }
     }
 
-    // =========================================================================
     // 3. PIN dots under the prompt
-    // =========================================================================
     private static final float PIN_DOTS_GAP_DP = 16f;
     private static final ThreadLocal<Boolean> sInPinTop = new ThreadLocal<>();
 
@@ -455,9 +449,7 @@ public final class BouncerHooks {
         }
     }
 
-    // =========================================================================
     // 4. Emergency call aligned with under-display fingerprint sensor
-    // =========================================================================
     private static volatile Float sCachedSensorY = null;
 
     private static Float getSensorCenterY() {
@@ -609,9 +601,7 @@ public final class BouncerHooks {
         }
     }
 
-    // =========================================================================
     // 5. Bouncer follows your finger (1:1 translation + smooth easeOutExpo settle)
-    // =========================================================================
     private static final float EXPO_SCALE = 1f - (float) Math.pow(2.0, -10.0);
 
     private static Float getHalfScreenDp() {
@@ -708,9 +698,7 @@ public final class BouncerHooks {
         }
     }
 
-    // =========================================================================
     // 6. Lighter wake from AOD (async cover release + skip status icon audit & looper statsd)
-    // =========================================================================
     private static volatile Method sGetAuthMethodVm = null;
     private static volatile Class<?> sGetAuthMethodVmClass = null;
 
@@ -848,9 +836,7 @@ public final class BouncerHooks {
         }
     }
 
-    // =========================================================================
     // Reflection / Proxy utilities
-    // =========================================================================
     private interface Fn1Body {
         Object invoke(Object arg) throws Throwable;
     }

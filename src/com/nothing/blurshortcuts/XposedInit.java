@@ -78,7 +78,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static volatile Object sStatusBarStateController = null;
     private static volatile Object sAmbientState = null;
     private static volatile Object sStatusBarKeyguardViewManager = null;
-    private static volatile Object sKeyguardStateController = null;
     private static volatile Object sPrimaryBouncerInteractor = null;
     private static volatile Object sSysUiState = null;
     private static volatile int sStatusBarState = 1; // 1 = KEYGUARD, 0 = SHADE, 2 = SHADE_LOCKED
@@ -98,26 +97,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static volatile boolean sKscClearPostPending = false;
     private static volatile boolean sInitialized = false;
     private static volatile boolean sInitializing = false;
-
-    private static View getKeyguardRootView(View anyView) {
-        if (sKeyguardRootView != null) return sKeyguardRootView;
-        if (anyView != null) {
-            try {
-                View root = anyView.getRootView();
-                if (root != null) {
-                    int id = root.getResources().getIdentifier("keyguard_root_view", "id", "com.android.systemui");
-                    if (id != 0) {
-                        View krv = root.findViewById(id);
-                        if (krv != null) {
-                            sKeyguardRootView = krv;
-                            return krv;
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {}
-        }
-        return null;
-    }
 
     private static void syncNotificationAlpha(float alpha) {
         if (sStatusBarState == 1 && sNsslView != null) {
@@ -236,7 +215,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static Method sShelfIconsGetActualWidthMethod = null;
     private static boolean sShelfIconsMethodLookedUp = false;
     private static final Rect sTmpClipRect = new Rect();
-    private static volatile long sLastHunDiagUptime = 0L;
     private static Method sIsChildInGroupMethod = null;
     private static Method sIsGroupExpandedMethod = null;
     private static Field sShelfActualWidthField = null;
@@ -275,8 +253,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final int TAG_KEY_RECENTS_PREDRAW = 0x7e0b9117;
     private static final int TAG_KEY_VOL_DECOR_HOOKED = 0x7e0b9118;
     private static final int TAG_KEY_VOL_ATTACH_HOOKED = 0x7e0b9119;
-    private static final int TAG_KEY_ORIG_BG_TINT = 0x7e0b911a;
-    private static final int TAG_KEY_ORIG_ARROW_BG = 0x7e0b911b;
     private static final int TAG_KEY_SNAPSHOT_BLUR_NODE = 0x7e0b911c;
     private static final int TAG_KEY_BG_REGISTERED = 0x7e0b911d;
     private static final int TAG_KEY_VOL_STYLE_SIG = 0x7e0b911e;
@@ -286,11 +262,8 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final int TAG_KEY_SHOW_NO_BG = 0x7e0b9122;
     private static final int TAG_KEY_SHELF_ALIGNED_RIGHT = 0x7e0b9123;
     private static final int TAG_KEY_SHELF_ICONS_WIDTH = 0x7e0b9124;
-    private static final Object NO_RIPPLE_SENTINEL = new Object();
     private static volatile boolean sLauncherInitialized = false;
     private static volatile boolean sLauncherInitializing = false;
-    private static final Map<ValueAnimator, boolean[]> sHookedRevealAnimators =
-            Collections.synchronizedMap(new WeakHashMap<ValueAnimator, boolean[]>());
 
     private static final ConcurrentHashMap<Class<?>, Field> sVolDialogFieldCache = new ConcurrentHashMap<>();
     private static Method sTaskCornerRadiusGetMethod = null;
@@ -334,10 +307,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final Paint glassBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint solidBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint sHunBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private static LinearGradient sCachedHunBorderGrad = null;
-    private static int sCachedBorderL = -1, sCachedBorderT = -1, sCachedBorderR = -1, sCachedBorderB = -1;
-    private static boolean sCachedBorderDark = false;
 
     static {
         glassTintPaint.setStyle(Paint.Style.FILL);
@@ -765,8 +734,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         if (bg instanceof BlurredCapsuleDrawable) {
                             Context vctx = v.getContext();
                             if (vctx != null && vctx.getResources() != null) {
-                                boolean isDark = (vctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                                        == Configuration.UI_MODE_NIGHT_YES;
+                                boolean isDark = HookUtils.isDarkMode(vctx);
                                 boolean adaptiveActive = SurfaceLumaSampler.hasValidSample(v);
                                 if (!adaptiveActive && !SurfaceLumaSampler.hasState(v)) {
                                     adaptiveActive = mainVolHasSample;
@@ -3280,9 +3248,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     canvas.save();
                     canvas.clipPath(sClipPath);
 
-                    // =========================================================
                     // 3-VERSION NOTIFICATION RENDERER DISPATCHER
-                    // =========================================================
                     if (isHun) {
                         // Version 3: Floating Heads-Up Notification Card (Zero-lag motion & frosted glass)
                         renderHeadsUpCard(canvas, bgView, row, drawLeft, drawTop, drawRight, drawBottom,
@@ -3581,8 +3547,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         if (capsuleView == null) return;
         Context vctx = capsuleView.getContext();
         if (vctx == null || vctx.getResources() == null) return;
-        boolean isDark = (vctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
+        boolean isDark = HookUtils.isDarkMode(vctx);
         boolean adaptiveActive = SurfaceLumaSampler.hasValidSample(capsuleView);
         if (!adaptiveActive && !SurfaceLumaSampler.hasState(capsuleView) && sIdVolumeBg != 0) {
             synchronized (sVolumeStyledViews) {
@@ -3935,8 +3900,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                             if (b != null && b.getBackground() instanceof BlurredCapsuleDrawable) {
                                 Context bctx = b.getContext();
                                 if (bctx != null && bctx.getResources() != null) {
-                                    boolean dk = (bctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                                            == Configuration.UI_MODE_NIGHT_YES;
+                                    boolean dk = HookUtils.isDarkMode(bctx);
                                     if (!dk) {
                                         int unboosted = GlassStyleConfig.adjustTintColor(
                                                 bctx, getFrostedBackdropColor(bctx, false), false, GlassStyleConfig.sVolOpacity);
@@ -3992,8 +3956,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                             if (b != null && b.getBackground() instanceof BlurredCapsuleDrawable) {
                                 Context bctx = b.getContext();
                                 if (bctx != null && bctx.getResources() != null) {
-                                    boolean dk = (bctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                                            == Configuration.UI_MODE_NIGHT_YES;
+                                    boolean dk = HookUtils.isDarkMode(bctx);
                                     if (!dk) {
                                         int unboosted = GlassStyleConfig.adjustTintColor(
                                                 bctx, getFrostedBackdropColor(bctx, false), false, GlassStyleConfig.sVolOpacity);
@@ -4137,10 +4100,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
     }
 
-    // =========================================================================
     // 3 NOTIFICATION RENDERERS: LOCKSCREEN (BLUR) | SHADE (NO BLUR) | HEADS-UP
-    // =========================================================================
-
     /**
      * Mode 1: Lockscreen Frosted Glass Card (Version 1 - Blur)
      * Authentic Nothing OS FrostedBackdropDrawable (exact widget frosted glass blur & tint)
@@ -5181,15 +5141,6 @@ public class XposedInit implements IXposedHookLoadPackage {
         return arr;
     }
 
-    private static Object extractContent(Object target, String fieldName) {
-        if (target == null) return null;
-        try {
-            return XposedHelpers.getObjectField(target, fieldName);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
     private static void applyKeyguardAlpha(final float alpha, final boolean isBouncerToLs) {
         if (Math.abs(sKeyguardAlpha - alpha) < 0.003f) return;
         sKeyguardAlpha = alpha;
@@ -5851,8 +5802,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         int h = bottom - top;
         if (w <= 4 || h <= 4) return;
         boolean isDark = ctx != null
-                && (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
+                && HookUtils.isDarkMode(ctx);
         int matOverlay = GlassStyleConfig.getMaterialYouOverlayColor(ctx, isDark, opacityPct);
         if (matOverlay == 0) return;
         int ovA = Math.round(Color.alpha(matOverlay) * (alpha255 / 255f));
@@ -5873,8 +5823,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         int h = bottom - top;
         if (w <= 4 || h <= 4) return;
         boolean isDark = ctx != null
-                && (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
+                && HookUtils.isDarkMode(ctx);
         float density = (ctx != null && ctx.getResources() != null)
                 ? ctx.getResources().getDisplayMetrics().density : 2.5f;
         float strokeW = Math.max(1.5f, 1.05f * density);
@@ -6046,8 +5995,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                             if (ctxObj instanceof Context) ctx = (Context) ctxObj;
                         }
                         boolean isDark = ctx != null
-                                && (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                                == Configuration.UI_MODE_NIGHT_YES;
+                                && HookUtils.isDarkMode(ctx);
                         int origColor = (Integer) param.args[1];
                         param.args[1] = GlassStyleConfig.adjustTintColor(ctx, origColor, isDark, opacityPct);
                     } catch (Throwable ignored) {}
@@ -6070,8 +6018,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         Object ctxObj = XposedHelpers.getObjectField(d, "context");
                         Context ctx = (ctxObj instanceof Context) ? (Context) ctxObj : sAppContext;
                         boolean isDark = ctx != null
-                                && (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                                == Configuration.UI_MODE_NIGHT_YES;
+                                && HookUtils.isDarkMode(ctx);
                         Object tpObj = XposedHelpers.getObjectField(d, "tintPaint");
                         if (tpObj instanceof Paint) {
                             Paint tp = (Paint) tpObj;
@@ -6207,10 +6154,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
     }
 
-    // =========================================================================
     // NOTHING LAUNCHER (RECENTS / OVERVIEW) FROSTED GLASS BLUR
-    // =========================================================================
-
     private static synchronized void initLauncher(ClassLoader cl) {
         if (cl == null || sLauncherInitialized || sLauncherInitializing) return;
         try {
@@ -6956,75 +6900,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final int[] sRecentsBorderColorsDark = GlassStyleConfig.RECENTS_BORDER_COLORS_DARK;
     private static final int[] sRecentsBorderColorsLight = GlassStyleConfig.RECENTS_BORDER_COLORS_LIGHT;
     private static final float[] sRecentsBorderStops = GlassStyleConfig.BORDER_GRADIENT_STOPS;
-
-    private static void syncTaskMenuRevealAnimator(final View menuView, final boolean closing) {
-        if (menuView == null) return;
-        try {
-            View optionLayout = null;
-            try {
-                Object ol = XposedHelpers.callMethod(menuView, "getOptionLayout");
-                if (ol instanceof View) optionLayout = (View) ol;
-            } catch (Throwable ignored) {}
-            final View target = (optionLayout != null) ? optionLayout : menuView;
-            Drawable bg = target.getBackground();
-            if (!(bg instanceof RecentsFrostedDrawable)) return;
-            final RecentsFrostedDrawable rfd = (RecentsFrostedDrawable) bg;
-
-            Object animObj = null;
-            try { animObj = XposedHelpers.getObjectField(menuView, "revealAnimator"); } catch (Throwable ignored) {}
-            if (animObj instanceof ValueAnimator) {
-                ValueAnimator va = (ValueAnimator) animObj;
-                final boolean[] closingBox;
-                synchronized (sHookedRevealAnimators) {
-                    boolean[] existing = sHookedRevealAnimators.get(va);
-                    if (existing != null) {
-                        existing[0] = closing;
-                        return;
-                    }
-                    closingBox = new boolean[]{closing};
-                    sHookedRevealAnimators.put(va, closingBox);
-                }
-                final android.graphics.Outline tmpOutline = new android.graphics.Outline();
-                final Rect tmpRect = new Rect();
-                va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                    @Override
-                    public void onAnimationUpdate(ValueAnimator animation) {
-                        try {
-                            int relBottom = -1;
-                            android.view.ViewOutlineProvider vop = menuView.getOutlineProvider();
-                            if (vop != null && Build.VERSION.SDK_INT >= 24) {
-                                tmpOutline.setEmpty();
-                                vop.getOutline(menuView, tmpOutline);
-                                if (tmpOutline.getRect(tmpRect) && tmpRect.width() > 0) {
-                                    relBottom = tmpRect.bottom - target.getTop();
-                                }
-                            }
-                            if (relBottom < 0 && target.getHeight() > 0) {
-                                float frac = animation.getAnimatedFraction();
-                                float revealFrac = closingBox[0] ? (1.0f - frac) : frac;
-                                relBottom = Math.round(target.getHeight() * revealFrac);
-                            }
-                            if (relBottom >= 0) {
-                                rfd.setRevealBottom(Math.max(0, relBottom));
-                                target.invalidate();
-                            }
-                        } catch (Throwable ignored) {}
-                    }
-                });
-                va.addListener(new android.animation.AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(android.animation.Animator animation) {
-                        boolean isClosing = closingBox[0];
-                        rfd.setRevealBottom(isClosing ? 0 : -1);
-                        if (isClosing) {
-                            rfd.hideWindowBlur();
-                        }
-                        target.invalidate();
-                    }
-                });
-            }
-        } catch (Throwable ignored) {}
-    }
 
     private static final class SnapshotBlurCache {
         RenderNode node;

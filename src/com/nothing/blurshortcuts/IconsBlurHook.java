@@ -2383,14 +2383,6 @@ public class IconsBlurHook {
         return VIEW_TYPE_UNKNOWN;
     }
 
-    private static boolean isInsideFolder(View view) {
-        return getViewType(view) == VIEW_TYPE_FOLDER;
-    }
-
-    private static boolean isInsideAllApps(View view) {
-        return getViewType(view) == VIEW_TYPE_ALL_APPS;
-    }
-
     private static void initHotPathReflection(ClassLoader cl) {
         if (cl == null) return;
         try {
@@ -2450,20 +2442,6 @@ public class IconsBlurHook {
             }
         }
         return null;
-    }
-
-    private static float getSpringValue(Object springObj) {
-        if (springObj == null) return 0f;
-        try {
-            if (springValueField == null) {
-                springValueField = findFieldRecursive(springObj.getClass(), "mValue");
-            }
-            Object v = (springValueField != null)
-                    ? springValueField.get(springObj)
-                    : XposedHelpers.getObjectField(springObj, "mValue");
-            if (v instanceof Number) return ((Number) v).floatValue();
-        } catch (Throwable ignored) {}
-        return 0f;
     }
 
     private static DragState getOrCreateDragState(View dragView) {
@@ -2542,33 +2520,6 @@ public class IconsBlurHook {
             parent = pv.getParent();
         }
         return false;
-    }
-
-    private static boolean isViewAtRest(View view) {
-        if (view == null) return false;
-        if (Math.abs(view.getScaleX() - 1.0f) > 0.01f || Math.abs(view.getScaleY() - 1.0f) > 0.01f) {
-            return false;
-        }
-        if (Math.abs(view.getTranslationX()) > 0.5f || Math.abs(view.getTranslationY()) > 0.5f) {
-            return false;
-        }
-
-        ViewParent parent = view.getParent();
-        while (parent instanceof View) {
-            View pv = (View) parent;
-            if (Math.abs(pv.getScaleX() - 1.0f) > 0.01f || Math.abs(pv.getScaleY() - 1.0f) > 0.01f) {
-                return false;
-            }
-            if (Math.abs(pv.getTranslationX()) > 0.5f || Math.abs(pv.getTranslationY()) > 0.5f) {
-                return false;
-            }
-            String pName = pv.getClass().getName();
-            if (pName.contains("DragLayer") || pName.contains("LauncherRootView")) {
-                break;
-            }
-            parent = pv.getParent();
-        }
-        return true;
     }
 
     private static void computeRestingLocation(View view, int[] outLoc) {
@@ -4421,80 +4372,6 @@ public class IconsBlurHook {
         } catch (Throwable t) {
             Log.e(TAG, "Error in ensureItemInfoHasThemedIcon: " + t.getMessage());
         }
-    }
-
-    private static void ensureViewHasThemedIcon(TextView view) {
-        if (view == null) return;
-        try {
-            Object tag = view.getTag();
-            if (tag != null && themedViewTags.get(view) == tag) {
-                return;
-            }
-            Bitmap themed = null;
-            if (tag != null) {
-                ensureItemInfoHasThemedIcon(tag);
-                themed = resolveThemedIconFromItemInfo(tag);
-            }
-            if (themed == null && view.getText() != null) {
-                String t = view.getText().toString().trim().toLowerCase();
-                if (!t.isEmpty()) {
-                    themed = appIconsByTitle.get(t);
-                }
-            }
-            if (themed != null) {
-                Drawable[] cds = view.getCompoundDrawables();
-                if (cds != null && cds.length > 1 && cds[1] != null) {
-                    Drawable d = cds[1];
-                    try {
-                        Object info = XposedHelpers.getObjectField(d, "bitmapInfo");
-                        if (info != null) {
-                            Bitmap curr = (Bitmap) XposedHelpers.getObjectField(info, "icon");
-                            if (curr != themed) {
-                                XposedHelpers.setObjectField(info, "icon", themed);
-                            }
-                        }
-                    } catch (Throwable ignored) {}
-                    try {
-                        Bitmap curr = (Bitmap) XposedHelpers.getObjectField(d, "mBitmap");
-                        if (curr != themed) {
-                            XposedHelpers.setObjectField(d, "mBitmap", themed);
-                        }
-                    } catch (Throwable ignored) {}
-                    try {
-                        Object delegate = XposedHelpers.getObjectField(d, "delegate");
-                        if (delegate != null) {
-                            try {
-                                Object delInfo = XposedHelpers.getObjectField(delegate, "bitmapInfo");
-                                if (delInfo != null) {
-                                    XposedHelpers.setObjectField(delInfo, "icon", themed);
-                                }
-                            } catch (Throwable ignored) {}
-                            try {
-                                XposedHelpers.setObjectField(delegate, "monoIcon", themed);
-                            } catch (Throwable ignored) {}
-                            DelegateSnapshot snap = getOrCreateDelegateSnapshot(delegate);
-                            try {
-                                Paint pp = (Paint) XposedHelpers.getObjectField(delegate, "platePaint");
-                                if (pp != null) {
-                                    if (snap.platePaint == null) snap.platePaint = new PaintSnapshot(pp);
-                                    if (pp.getAlpha() != 0) pp.setAlpha(0);
-                                }
-                            } catch (Throwable ignored) {}
-                            try {
-                                Paint gp = (Paint) XposedHelpers.getObjectField(delegate, "glowPaint");
-                                if (gp != null) {
-                                    if (snap.glowPaint == null) snap.glowPaint = new PaintSnapshot(gp);
-                                    if (gp.getAlpha() != 0) gp.setAlpha(0);
-                                }
-                            } catch (Throwable ignored) {}
-                        }
-                    } catch (Throwable ignored) {}
-                }
-                if (tag != null) {
-                    themedViewTags.put(view, tag);
-                }
-            }
-        } catch (Throwable ignored) {}
     }
 
     private static Bitmap resolveThemedIconForSearchResult(Object sar, boolean isDark) {

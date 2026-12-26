@@ -66,9 +66,7 @@ public final class NavigationHooks {
         sPrefImeHideButton = imeHideButton;
     }
 
-    // =========================================================================
     // 29 & 30. Launcher side: AOSP Handle Width + Handle Follows Finger
-    // =========================================================================
     private static final float LIFT_DP = 32f;
     private static final float SHIFT_DP = 32f;
     private static final float WINDOW_EXTRA_DP = 64f;
@@ -409,9 +407,7 @@ public final class NavigationHooks {
         }
     }
 
-    // =========================================================================
     // 31. SystemUI side: AOSP-style Back Gesture (Material You capsule + Nothing dot arrow)
-    // =========================================================================
     private static final float BACK_BG_SCALE = 1.25f;
     private static final float BACK_ARROW_SCALE = 0.8f;
     private static final int BACK_DOTS = 3;
@@ -451,39 +447,12 @@ public final class NavigationHooks {
             final Paint backBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             backBorderPaint.setStyle(Paint.Style.STROKE);
 
-            Method getVriTmp = null;
-            Method createBbdTmp = null;
-            Method setBlurRTmp = null;
-            Method setCorner4Tmp = null;
-            Method setCorner1Tmp = null;
             Method setBbdColorTmp = null;
             try {
-                getVriTmp = View.class.getMethod("getViewRootImpl");
-                getVriTmp.setAccessible(true);
-                Class<?> vriCls = Class.forName("android.view.ViewRootImpl");
-                createBbdTmp = vriCls.getMethod("createBackgroundBlurDrawable");
-                createBbdTmp.setAccessible(true);
                 Class<?> bbdCls = cl.loadClass("com.android.internal.graphics.drawable.BackgroundBlurDrawable");
-                setBlurRTmp = bbdCls.getMethod("setBlurRadius", int.class);
-                setBlurRTmp.setAccessible(true);
-                try {
-                    setCorner4Tmp = bbdCls.getMethod("setCornerRadius", float.class, float.class, float.class, float.class);
-                    setCorner4Tmp.setAccessible(true);
-                } catch (Throwable ignored) {}
-                try {
-                    setCorner1Tmp = bbdCls.getMethod("setCornerRadius", float.class);
-                    setCorner1Tmp.setAccessible(true);
-                } catch (Throwable ignored) {}
-                try {
-                    setBbdColorTmp = bbdCls.getMethod("setColor", int.class);
-                    setBbdColorTmp.setAccessible(true);
-                } catch (Throwable ignored) {}
+                setBbdColorTmp = bbdCls.getMethod("setColor", int.class);
+                setBbdColorTmp.setAccessible(true);
             } catch (Throwable ignored) {}
-            final Method fGetVri = getVriTmp;
-            final Method fCreateBbd = createBbdTmp;
-            final Method fSetBlurR = setBlurRTmp;
-            final Method fSetCorner4 = setCorner4Tmp;
-            final Method fSetCorner1 = setCorner1Tmp;
             final Method fSetBbdColor = setBbdColorTmp;
             final int TAG_BACK_BLUR = 0x7e0b9401;
 
@@ -564,34 +533,26 @@ public final class NavigationHooks {
                         // 1. Hardware SurfaceFlinger BackgroundBlurDrawable matching exact capsule geometry
                         float density = c.getResources().getDisplayMetrics().density;
                         int blurPx = Math.round(GlassStyleConfig.sBackBlurDp * density);
-                        if (blurPx > 0 && bgAlpha255 > 4 && width > 2f && halfH > 1f && s > 0.05f
-                                && fGetVri != null && fCreateBbd != null && fSetBlurR != null) {
+                        if (blurPx > 0 && bgAlpha255 > 4 && width > 2f && halfH > 1f && s > 0.05f) {
                             Drawable bd = (self.getTag(TAG_BACK_BLUR) instanceof Drawable)
                                     ? (Drawable) self.getTag(TAG_BACK_BLUR) : null;
                             if (bd == null) {
-                                try {
-                                    Object vri = fGetVri.invoke(self);
-                                    if (vri == null && self.getRootView() != null) {
-                                        vri = fGetVri.invoke(self.getRootView());
-                                    }
-                                    if (vri != null) {
-                                        Object created = fCreateBbd.invoke(vri);
-                                        if (created instanceof Drawable) {
-                                            bd = (Drawable) created;
-                                            if (fSetBbdColor != null) fSetBbdColor.invoke(bd, 0);
-                                            self.setTag(TAG_BACK_BLUR, bd);
-                                            final Drawable createdBd = bd;
-                                            self.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                                                @Override public void onViewAttachedToWindow(View v) {}
-                                                @Override public void onViewDetachedFromWindow(View v) {
-                                                    try { createdBd.setAlpha(0); createdBd.setVisible(false, false); } catch (Throwable ignored) {}
-                                                    if (v.getTag(TAG_BACK_BLUR) == createdBd) v.setTag(TAG_BACK_BLUR, null);
-                                                    v.removeOnAttachStateChangeListener(this);
-                                                }
-                                            });
+                                bd = HookUtils.createBackgroundBlurDrawable(self, cl);
+                                if (bd != null) {
+                                    try {
+                                        if (fSetBbdColor != null) fSetBbdColor.invoke(bd, 0);
+                                    } catch (Throwable ignored) {}
+                                    self.setTag(TAG_BACK_BLUR, bd);
+                                    final Drawable createdBd = bd;
+                                    self.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                                        @Override public void onViewAttachedToWindow(View v) {}
+                                        @Override public void onViewDetachedFromWindow(View v) {
+                                            try { createdBd.setAlpha(0); createdBd.setVisible(false, false); } catch (Throwable ignored) {}
+                                            if (v.getTag(TAG_BACK_BLUR) == createdBd) v.setTag(TAG_BACK_BLUR, null);
+                                            v.removeOnAttachStateChangeListener(this);
                                         }
-                                    }
-                                } catch (Throwable ignored) {}
+                                    });
+                                }
                             }
                             if (bd != null) {
                                 float lx0 = pivotX + (0f - pivotX) * s;
@@ -615,18 +576,14 @@ public final class NavigationHooks {
                                 if (br - bl > 2 && bb - bt > 2) {
                                     try {
                                         if (bd != lastBlurDrawableRef || blurPx != lastBackBlurPx) {
-                                            fSetBlurR.invoke(bd, blurPx);
+                                            HookUtils.setBlurRadius(bd, blurPx);
                                             lastBlurDrawableRef = bd;
                                             lastBackBlurPx = blurPx;
                                         }
                                         float eR = Math.max(0f, edge * s);
                                         float fR = Math.max(0f, far * s);
-                                        if (fSetCorner4 != null) {
-                                            if (left) fSetCorner4.invoke(bd, eR, fR, eR, fR);
-                                            else fSetCorner4.invoke(bd, fR, eR, fR, eR);
-                                        } else if (fSetCorner1 != null) {
-                                            fSetCorner1.invoke(bd, Math.min(eR, fR));
-                                        }
+                                        if (left) HookUtils.setBlurCornerRadii(bd, eR, fR, eR, fR);
+                                        else HookUtils.setBlurCornerRadii(bd, fR, eR, fR, eR);
                                         bd.setBounds(bl, bt, br, bb);
                                         bd.setAlpha(bgAlpha255);
                                         bd.setVisible(true, false);
@@ -705,9 +662,7 @@ public final class NavigationHooks {
         }
     }
 
-    // =========================================================================
     // 32. IME process side: Hide-keyboard button under keyboard (replaces Essential Voice)
-    // =========================================================================
     private static final int NAVBAR_FLAG_VOICE_INPUT = 1024;
     private static final int NAV_BUTTON_FLAG_VOICE_INPUT = 128;
     private static final Set<Object> sImeControllers =
@@ -783,8 +738,7 @@ public final class NavigationHooks {
                     .getMethod("currentApplication").invoke(null);
             if (app == null) return;
             sImeDarkWatched = true;
-            sImeNight = (app.getResources().getConfiguration().uiMode
-                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            sImeNight = HookUtils.isDarkMode(app);
             app.registerComponentCallbacks(new ComponentCallbacks() {
                 @Override
                 public void onConfigurationChanged(Configuration newConfig) {
