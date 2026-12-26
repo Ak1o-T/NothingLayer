@@ -206,7 +206,6 @@ public final class AppDrawerGlassHooks {
     private static volatile long sLastProgressInvalidateUptime = 0L;
     private static volatile float sLastDrawerProgress = 1.0f;
     private static volatile boolean sLastSettledOpen = false;
-    private static volatile boolean sAppsViewHwLayerActive = false;
     private static WeakReference<View> sLastTrackedSearchComposeRef = new WeakReference<>(null);
     private static WeakReference<View> sLastTrackedSearchListComposeRef = new WeakReference<>(null);
     private static final int[] sTmpPrLoc = new int[2];
@@ -617,24 +616,21 @@ public final class AppDrawerGlassHooks {
         XposedBridge.hookAllMethods(transCtrlCls, "setProgress", new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
-                View appsView = sAppsViewRef.get();
-                if (!sPrefEnabled) {
-                    setAppsViewHwLayer(appsView, false);
-                    return;
-                }
-                float prog = sLastDrawerProgress;
+                if (!sPrefEnabled) return;
+                float prevProg = sLastDrawerProgress;
+                float prog = prevProg;
                 if (param.args != null && param.args.length > 0 && param.args[0] instanceof Float) {
                     prog = (Float) param.args[0];
                     sLastDrawerProgress = prog;
                 }
+                View appsView = sAppsViewRef.get();
                 if (!(appsView instanceof ViewGroup) || appsView.getVisibility() != View.VISIBLE
                         || appsView.getAlpha() < 0.05f) {
                     sLastSettledOpen = false;
-                    setAppsViewHwLayer(appsView, false);
                     return;
                 }
-                if (prog <= 0.005f) {
-                    setAppsViewHwLayer(appsView, false);
+                boolean settledOpen = (prog <= 0.005f);
+                if (settledOpen) {
                     if (sLastSettledOpen) return;
                     sLastSettledOpen = true;
                     sLastProgressInvalidateUptime = android.os.SystemClock.uptimeMillis();
@@ -652,35 +648,21 @@ public final class AppDrawerGlassHooks {
                     return;
                 }
                 sLastSettledOpen = false;
-                if (prog >= 0.995f) {
-                    setAppsViewHwLayer(appsView, false);
+                // Closing gesture (Home swipe up from nav bar) or fading out: let HWUI animate
+                // existing layers at 120Hz with zero DisplayList rebuilds on the UI thread.
+                if (prog >= 0.995f || prog > prevProg + 0.001f || appsView.getAlpha() < 0.85f) {
                     return;
                 }
-                // Actively opening or closing: promote appsView to a transient GPU hardware layer
-                // so translation + alpha composite as a single quad at 120Hz with 0 DisplayList rebuilds.
-                setAppsViewHwLayer(appsView, true);
+                long now = android.os.SystemClock.uptimeMillis();
+                if ((now - sLastProgressInvalidateUptime) < 32L) {
+                    return;
+                }
+                sLastProgressInvalidateUptime = now;
+                invalidateShownViews(sPredictionRows);
+                invalidateShownViews(sSmartFolderCards);
+                invalidateShownViews(sSmartEntranceCards);
             }
         });
-    }
-
-    private static void setAppsViewHwLayer(View appsView, boolean enable) {
-        if (appsView == null) {
-            sAppsViewHwLayerActive = false;
-            return;
-        }
-        if (enable) {
-            if (!sAppsViewHwLayerActive && appsView.getLayerType() == View.LAYER_TYPE_NONE
-                    && appsView.isAttachedToWindow()
-                    && appsView.getWidth() > 0 && appsView.getHeight() > 0) {
-                appsView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                sAppsViewHwLayerActive = true;
-            }
-        } else if (sAppsViewHwLayerActive) {
-            sAppsViewHwLayerActive = false;
-            if (appsView.getLayerType() == View.LAYER_TYPE_HARDWARE) {
-                appsView.setLayerType(View.LAYER_TYPE_NONE, null);
-            }
-        }
     }
 
     private static void invalidateShownViews(Set<View> views) {
