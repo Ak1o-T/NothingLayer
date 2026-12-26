@@ -635,49 +635,26 @@ public final class AppDrawerGlassHooks {
                     sSearchBlurNodeDirty = true;
                 }
                 IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
-                synchronized (sRecyclerViews) {
-                    for (View rv : sRecyclerViews) {
-                        if (rv != null && rv.isAttachedToWindow() && rv.isShown()) rv.invalidate();
-                    }
-                }
-                synchronized (sPredictionRows) {
-                    for (View pr : sPredictionRows) {
-                        if (pr != null && pr.isAttachedToWindow() && pr.isShown()) pr.invalidate();
-                    }
-                }
-                synchronized (sSmartFolderCards) {
-                    for (View sc : sSmartFolderCards) {
-                        if (sc != null && sc.isAttachedToWindow() && sc.isShown()) sc.invalidate();
-                    }
-                }
-                synchronized (sSmartEntranceCards) {
-                    for (View se : sSmartEntranceCards) {
-                        if (se != null && se.isAttachedToWindow() && se.isShown()) se.invalidate();
-                    }
-                }
-                synchronized (sSearchLayouts) {
-                    for (View sl : sSearchLayouts) {
-                        if (sl != null && sl.isAttachedToWindow() && sl.isShown()) sl.invalidate();
-                    }
-                }
-                synchronized (sSearchComposeViews) {
-                    for (View cv : sSearchComposeViews) {
-                        if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
-                    }
-                }
+                invalidateShownViews(sRecyclerViews);
+                invalidateShownViews(sPredictionRows);
+                invalidateShownViews(sSmartFolderCards);
+                invalidateShownViews(sSmartEntranceCards);
+                invalidateShownViews(sSearchLayouts);
+                invalidateShownViews(sSearchComposeViews);
                 invalidateSearchBarCoordinatorOnly();
-                synchronized (sSearchListComposeViews) {
-                    for (View cv : sSearchListComposeViews) {
-                        if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
-                    }
-                }
-                synchronized (sSuggestItemViews) {
-                    for (View sv : sSuggestItemViews) {
-                        if (sv != null && sv.isAttachedToWindow() && sv.isShown()) sv.invalidate();
-                    }
-                }
+                invalidateShownViews(sSearchListComposeViews);
+                invalidateShownViews(sSuggestItemViews);
             }
         });
+    }
+
+    private static void invalidateShownViews(Set<View> views) {
+        synchronized (views) {
+            if (views.isEmpty()) return;
+            for (View v : views) {
+                if (v != null && v.isAttachedToWindow() && v.isShown()) v.invalidate();
+            }
+        }
     }
 
     private static void hookAppsContainer(Class<?> appsContainerCls, Class<?> launcherAppsContainerCls, Class<?> ntAppsContainerCls) {

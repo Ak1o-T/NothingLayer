@@ -4578,10 +4578,16 @@ public class XposedInit implements IXposedHookLoadPackage {
         return color;
     }
 
+    private static volatile int sIdNotifBgColor = -1;
+
     private static int resolveStockNotifColor(Context ctx, boolean isDark) {
         if (ctx != null) {
             try {
-                int resId = ctx.getResources().getIdentifier("notification_background_color", "color", "com.android.systemui");
+                int resId = sIdNotifBgColor;
+                if (resId < 0) {
+                    resId = ctx.getResources().getIdentifier("notification_background_color", "color", "com.android.systemui");
+                    sIdNotifBgColor = resId;
+                }
                 if (resId != 0) {
                     return ctx.getColor(resId);
                 }
@@ -4946,22 +4952,30 @@ public class XposedInit implements IXposedHookLoadPackage {
             Class<?> drwCls = cl.loadClass("com.nothing.commBase.frosted.stdview.FrostedBackdropDrawable");
             if (sHookedFrostedDrawableClasses.contains(drwCls)) return;
 
+            final Field fDrwContext = HookUtils.findFieldSafe(drwCls, "context");
+            final Field fDrwTintPaint = HookUtils.findFieldSafe(drwCls, "tintPaint");
+
             // Hook buildColorFilter(FrostedBackdropConfig, int tintColor) — controls actual blurred glass tint & density!
             XposedBridge.hookAllMethods(drwCls, "buildColorFilter", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (param.args == null || param.args.length < 2 || !(param.args[1] instanceof Integer)) return;
+                    boolean isMat = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode);
+                    boolean anyCustom = isMat
+                            || GlassStyleConfig.sDrawerOpacity != BlurPrefs.DEFAULT_GLASS_OPACITY
+                            || GlassStyleConfig.sWidgetOpacity != BlurPrefs.DEFAULT_GLASS_OPACITY;
+                    if (!anyCustom) return;
                     boolean isDrawer = (param.thisObject instanceof Drawable)
                             && sDrawerFrostedDrawables.contains((Drawable) param.thisObject);
                     int opacityPct = isDrawer ? GlassStyleConfig.sDrawerOpacity : GlassStyleConfig.sWidgetOpacity;
                     boolean customTint = isDrawer
-                            ? (opacityPct != BlurPrefs.DEFAULT_GLASS_OPACITY || BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode))
+                            ? (opacityPct != BlurPrefs.DEFAULT_GLASS_OPACITY || isMat)
                             : GlassStyleConfig.isCustomWidgetTint();
                     if (!customTint) return;
                     try {
                         Context ctx = sAppContext;
-                        if (param.thisObject instanceof Drawable) {
-                            Object ctxObj = XposedHelpers.getObjectField(param.thisObject, "context");
+                        if (param.thisObject instanceof Drawable && fDrwContext != null) {
+                            Object ctxObj = fDrwContext.get(param.thisObject);
                             if (ctxObj instanceof Context) ctx = (Context) ctxObj;
                         }
                         boolean isDark = ctx != null
@@ -4978,18 +4992,23 @@ public class XposedInit implements IXposedHookLoadPackage {
                     if (!(param.thisObject instanceof Drawable)) return;
                     Drawable d = (Drawable) param.thisObject;
                     sAllFrostedDrawables.add(d);
+                    boolean isMat = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode);
+                    if (!isMat && GlassStyleConfig.sDrawerOpacity == BlurPrefs.DEFAULT_GLASS_OPACITY
+                            && GlassStyleConfig.sWidgetOpacity == BlurPrefs.DEFAULT_GLASS_OPACITY) {
+                        return;
+                    }
                     boolean isDrawer = sDrawerFrostedDrawables.contains(d);
                     int opacityPct = isDrawer ? GlassStyleConfig.sDrawerOpacity : GlassStyleConfig.sWidgetOpacity;
                     boolean customTint = isDrawer
-                            ? (opacityPct != BlurPrefs.DEFAULT_GLASS_OPACITY || BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode))
+                            ? (opacityPct != BlurPrefs.DEFAULT_GLASS_OPACITY || isMat)
                             : GlassStyleConfig.isCustomWidgetTint();
                     if (!customTint) return;
                     try {
-                        Object ctxObj = XposedHelpers.getObjectField(d, "context");
+                        Object ctxObj = (fDrwContext != null) ? fDrwContext.get(d) : null;
                         Context ctx = (ctxObj instanceof Context) ? (Context) ctxObj : sAppContext;
                         boolean isDark = ctx != null
                                 && HookUtils.isDarkMode(ctx);
-                        Object tpObj = XposedHelpers.getObjectField(d, "tintPaint");
+                        Object tpObj = (fDrwTintPaint != null) ? fDrwTintPaint.get(d) : null;
                         if (tpObj instanceof Paint) {
                             Paint tp = (Paint) tpObj;
                             int adjusted = GlassStyleConfig.adjustTintColor(ctx, tp.getColor(), isDark, opacityPct);
@@ -5017,10 +5036,11 @@ public class XposedInit implements IXposedHookLoadPackage {
             XposedBridge.hookAllMethods(drwCls, "draw", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
+                    boolean needTint = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode);
+                    if (!needTint && !GlassStyleConfig.sDrawerBorder && !GlassStyleConfig.sWidgetBorder) return;
                     if (!(param.thisObject instanceof Drawable)) return;
                     Drawable d = (Drawable) param.thisObject;
                     boolean isDrawer = sDrawerFrostedDrawables.contains(d);
-                    boolean needTint = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode);
                     boolean needBorder = isDrawer ? GlassStyleConfig.sDrawerBorder : GlassStyleConfig.sWidgetBorder;
                     if (!needTint && !needBorder) return;
                     if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof Canvas)) return;

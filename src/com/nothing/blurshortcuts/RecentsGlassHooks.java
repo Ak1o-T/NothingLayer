@@ -78,6 +78,14 @@ public final class RecentsGlassHooks {
         }
     }
 
+    private static volatile int sIdClearAll = -1;
+    private static volatile int sIdIconArrow = -1;
+    private static volatile int sIdTaskIcon = -1;
+    private static final int[] sTmpOverlapHostLoc = new int[2];
+    private static final int[] sTmpOverlapChildLoc = new int[2];
+    private static final View[] sTmpOverlapBest = new View[1];
+    private static final long[] sTmpOverlapBestArea = new long[1];
+
     public static void initLauncher(ClassLoader cl) {
         // 2. Hook ClearAllButton ("Очистить все" pill)
         try {
@@ -135,7 +143,11 @@ public final class RecentsGlassHooks {
                             View rv = (View) param.thisObject;
                             Context ctx = rv.getContext();
                             if (ctx != null) {
-                                int cid = ctx.getResources().getIdentifier("clear_all", "id", ctx.getPackageName());
+                                int cid = sIdClearAll;
+                                if (cid < 0) {
+                                    cid = ctx.getResources().getIdentifier("clear_all", "id", ctx.getPackageName());
+                                    sIdClearAll = cid;
+                                }
                                 if (cid != 0) {
                                     View ca = rv.findViewById(cid);
                                     if (ca != null) {
@@ -195,7 +207,11 @@ public final class RecentsGlassHooks {
                             try {
                                 Context ctx = chip.getContext();
                                 if (ctx != null) {
-                                    int arrowId = ctx.getResources().getIdentifier("icon_arrow", "id", ctx.getPackageName());
+                                    int arrowId = sIdIconArrow;
+                                    if (arrowId < 0) {
+                                        arrowId = ctx.getResources().getIdentifier("icon_arrow", "id", ctx.getPackageName());
+                                        sIdIconArrow = arrowId;
+                                    }
                                     if (arrowId != 0) {
                                         View arrow = chip.findViewById(arrowId);
                                         if (arrow != null && arrow.getBackground() != null) {
@@ -327,7 +343,11 @@ public final class RecentsGlassHooks {
                         View tv = findAncestorTaskView(sv);
                         if (tv != null && sv.getContext() != null) {
                             try {
-                                int iconId = sv.getContext().getResources().getIdentifier("icon", "id", sv.getContext().getPackageName());
+                                int iconId = sIdTaskIcon;
+                                if (iconId < 0) {
+                                    iconId = sv.getContext().getResources().getIdentifier("icon", "id", sv.getContext().getPackageName());
+                                    sIdTaskIcon = iconId;
+                                }
                                 if (iconId != 0) {
                                     View chip = tv.findViewById(iconId);
                                     if (chip != null) chip.invalidate();
@@ -407,18 +427,20 @@ public final class RecentsGlassHooks {
         if (host == null) return null;
         View root = host.getRootView();
         if (!(root instanceof ViewGroup)) return null;
-        int[] hostLoc = new int[2];
-        host.getLocationInWindow(hostLoc);
-        int hL = hostLoc[0];
-        int hT = hostLoc[1];
+        sTmpOverlapHostLoc[0] = 0;
+        sTmpOverlapHostLoc[1] = 0;
+        host.getLocationInWindow(sTmpOverlapHostLoc);
+        int hL = sTmpOverlapHostLoc[0];
+        int hT = sTmpOverlapHostLoc[1];
         int hR = hL + host.getWidth();
         int hB = hT + host.getHeight();
         if (hR <= hL || hB <= hT) return null;
-        View[] best = new View[1];
-        long[] bestArea = new long[1];
-        int[] tmpLoc = new int[2];
-        findOverlappingTaskViewRec((ViewGroup) root, hL, hT, hR, hB, tmpLoc, best, bestArea);
-        return best[0];
+        sTmpOverlapBest[0] = null;
+        sTmpOverlapBestArea[0] = 0L;
+        findOverlappingTaskViewRec((ViewGroup) root, hL, hT, hR, hB, sTmpOverlapChildLoc, sTmpOverlapBest, sTmpOverlapBestArea);
+        View result = sTmpOverlapBest[0];
+        sTmpOverlapBest[0] = null;
+        return result;
     }
 
     private static void findOverlappingTaskViewRec(ViewGroup vg, int hL, int hT, int hR, int hB,
@@ -913,9 +935,9 @@ public final class RecentsGlassHooks {
         private LinearGradient mBorderGrad = null;
         private int mGradW = -1, mGradH = -1;
         private boolean mGradDark = false;
-        private int mIdSnapshot = -1;
-        private int mIdLiveTile = -1;
-        private boolean mIdsResolved = false;
+        private static volatile int sIdSnapshot = -1;
+        private static volatile int sIdLiveTile = -1;
+        private static volatile boolean sIdsResolved = false;
         private int mLastWinAlpha = -1;
         private boolean mLastWinVisible = false;
         private static Field sChipBgRectField = null;
@@ -1216,9 +1238,25 @@ public final class RecentsGlassHooks {
             } catch (Throwable ignored) {}
         }
 
+        private static int sCachedCslColorA = 0;
+        private static android.content.res.ColorStateList sCachedCslA = null;
+        private static int sCachedCslColorB = 0;
+        private static android.content.res.ColorStateList sCachedCslB = null;
+
+        private static android.content.res.ColorStateList getCachedColorStateList(int color) {
+            if (sCachedCslA != null && sCachedCslColorA == color) return sCachedCslA;
+            if (sCachedCslB != null && sCachedCslColorB == color) return sCachedCslB;
+            android.content.res.ColorStateList csl = android.content.res.ColorStateList.valueOf(color);
+            sCachedCslColorB = sCachedCslColorA;
+            sCachedCslB = sCachedCslA;
+            sCachedCslColorA = color;
+            sCachedCslA = csl;
+            return csl;
+        }
+
         private static void tintRecentsSubtree(ViewGroup vg, int fgColor, int onlyImageViewId, boolean skipAppIcon) {
             int n = vg.getChildCount();
-            android.content.res.ColorStateList csl = android.content.res.ColorStateList.valueOf(fgColor);
+            android.content.res.ColorStateList csl = getCachedColorStateList(fgColor);
             for (int i = 0; i < n; i++) {
                 View child = vg.getChildAt(i);
                 if (child == null) continue;
@@ -1466,15 +1504,15 @@ public final class RecentsGlassHooks {
                 if (tv != null) mTaskViewRef = new WeakReference<>(tv);
             }
             if (tv == null) return null;
-            if (!mIdsResolved) {
-                mIdsResolved = true;
-                mIdSnapshot = ctx.getResources().getIdentifier("snapshot", "id", ctx.getPackageName());
-                mIdLiveTile = ctx.getResources().getIdentifier("task_thumbnail_live_tile", "id", ctx.getPackageName());
+            if (!sIdsResolved) {
+                sIdsResolved = true;
+                sIdSnapshot = ctx.getResources().getIdentifier("snapshot", "id", ctx.getPackageName());
+                sIdLiveTile = ctx.getResources().getIdentifier("task_thumbnail_live_tile", "id", ctx.getPackageName());
             }
-            if (mIdSnapshot <= 0) return null;
+            if (sIdSnapshot <= 0) return null;
             View snapshot = (mCachedSnapshotRef != null) ? mCachedSnapshotRef.get() : null;
             if (snapshot == null || !snapshot.isAttachedToWindow()) {
-                snapshot = tv.findViewById(mIdSnapshot);
+                snapshot = tv.findViewById(sIdSnapshot);
                 if (snapshot != null) mCachedSnapshotRef = new WeakReference<>(snapshot);
             }
             if (snapshot == null
@@ -1482,10 +1520,10 @@ public final class RecentsGlassHooks {
                     || snapshot.getWidth() <= 0 || snapshot.getHeight() <= 0) {
                 return null;
             }
-            if (mIdLiveTile > 0) {
+            if (sIdLiveTile > 0) {
                 View liveTile = (mCachedLiveTileRef != null) ? mCachedLiveTileRef.get() : null;
                 if (liveTile == null || !liveTile.isAttachedToWindow()) {
-                    liveTile = tv.findViewById(mIdLiveTile);
+                    liveTile = tv.findViewById(sIdLiveTile);
                     if (liveTile != null) mCachedLiveTileRef = new WeakReference<>(liveTile);
                 }
                 if (liveTile != null && liveTile.getVisibility() == View.VISIBLE && !hasThumbnailShader(snapshot)) {

@@ -209,10 +209,17 @@ public final class SystemGlassHooks {
         } catch (Throwable ignored) {}
     }
 
+    private static volatile int sIdScreenshotActions = -1;
+    private static volatile int sIdOverlayActionChipIcon = -1;
+
     private static void hookScreenshotActionsContainer(View root, Context ctx) {
         try {
-            int id = ctx.getResources().getIdentifier("screenshot_actions", "id", ctx.getPackageName());
-            if (id <= 0) id = ctx.getResources().getIdentifier("screenshot_actions", "id", "com.android.systemui");
+            int id = sIdScreenshotActions;
+            if (id < 0) {
+                id = ctx.getResources().getIdentifier("screenshot_actions", "id", ctx.getPackageName());
+                if (id <= 0) id = ctx.getResources().getIdentifier("screenshot_actions", "id", "com.android.systemui");
+                sIdScreenshotActions = id;
+            }
             if (id <= 0) return;
             View v = root.findViewById(id);
             if (!(v instanceof ViewGroup)) return;
@@ -245,8 +252,12 @@ public final class SystemGlassHooks {
         View iconView = null;
         if (ctx != null) {
             try {
-                int iconId = ctx.getResources().getIdentifier("overlay_action_chip_icon", "id", ctx.getPackageName());
-                if (iconId <= 0) iconId = ctx.getResources().getIdentifier("overlay_action_chip_icon", "id", "com.android.systemui");
+                int iconId = sIdOverlayActionChipIcon;
+                if (iconId < 0) {
+                    iconId = ctx.getResources().getIdentifier("overlay_action_chip_icon", "id", ctx.getPackageName());
+                    if (iconId <= 0) iconId = ctx.getResources().getIdentifier("overlay_action_chip_icon", "id", "com.android.systemui");
+                    sIdOverlayActionChipIcon = iconId;
+                }
                 if (iconId > 0) iconView = chip.findViewById(iconId);
             } catch (Throwable ignored) {}
         }
