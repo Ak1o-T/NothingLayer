@@ -7,3 +7,6 @@ bin/*.idsig
 bin/*.png
 bin/*.xml
 build_env/
+GEMINI.md
+STATE.md
+JOURNAL.md
