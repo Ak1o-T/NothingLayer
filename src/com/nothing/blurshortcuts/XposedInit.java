@@ -4533,8 +4533,16 @@ public class XposedInit implements IXposedHookLoadPackage {
         try {
             Handler h = sMainHandler;
             if (h == null) h = new Handler(Looper.getMainLooper());
-            h.postDelayed(sBackdropSyncRunnable, 700L);
-            h.postDelayed(sBackdropSyncRunnable, 1600L);
+            h.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (backdropProvider != null) {
+                        triggerProviderRebuild(backdropProvider);
+                    }
+                    sBackdropSyncRunnable.run();
+                }
+            }, 1200L);
+            h.postDelayed(sBackdropSyncRunnable, 2200L);
         } catch (Throwable ignored) {}
     }
 
