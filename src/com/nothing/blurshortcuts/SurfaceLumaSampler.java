@@ -488,7 +488,10 @@ public final class SurfaceLumaSampler {
                 if (orig != null) tv.setTag(TAG_ORIG_TEXT_COLOR, orig);
             }
             float secThresholdPx = 13f * tv.getResources().getDisplayMetrics().scaledDensity;
-            int targetColor = (tv.getTextSize() < secThresholdPx && tv.getAlpha() < 0.85f) ? secondaryColor : fgColor;
+            int targetColor = ((styleHunButtons && tv instanceof Button)
+                    || (tv.getTextSize() < secThresholdPx && tv.getAlpha() < 0.85f))
+                    ? secondaryColor
+                    : fgColor;
             if (tv.getCurrentTextColor() != targetColor) {
                 tv.setTextColor(targetColor);
             }
