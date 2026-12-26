@@ -4340,6 +4340,9 @@ public class XposedInit implements IXposedHookLoadPackage {
             int animAlpha = Math.max(0, Math.min(255, Math.round(255 * combinedAlpha * solidWeight)));
             bg.setAlpha(animAlpha);
             bg.draw(canvas);
+            if (animAlpha != 255) {
+                bg.setAlpha(255);
+            }
         } else {
             int solidColor = resolveStockNotifColor(ctx, isDark);
             int baseSolidAlpha = Color.alpha(solidColor);
@@ -5676,6 +5679,14 @@ public class XposedInit implements IXposedHookLoadPackage {
         bgView.setTag(TAG_KEY_LS_PREDRAW, null);
         bgView.setTag(TAG_KEY_LAST_BLUR_RADIUS, null);
         bgView.setTag(TAG_KEY_LAST_CORNER_RADII, null);
+        if (sBackgroundField != null) {
+            try {
+                Object stockBg = sBackgroundField.get(bgView);
+                if (stockBg instanceof Drawable) {
+                    ((Drawable) stockBg).setAlpha(255);
+                }
+            } catch (Throwable ignored) {}
+        }
         synchronized (sHunPreDrawListeners) {
             ViewTreeObserver.OnPreDrawListener l = sHunPreDrawListeners.remove(bgView);
             if (l != null) {
