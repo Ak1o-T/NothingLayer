@@ -1016,6 +1016,10 @@ public final class RecentsGlassHooks {
             };
         }
 
+        private static float colorLuminance(Color c) {
+            return 0.2126f * c.red() + 0.7152f * c.green() + 0.0722f * c.blue();
+        }
+
         private static float getWallpaperLuminance(Context ctx) {
             long now = android.os.SystemClock.uptimeMillis();
             if (sCachedWallpaperLuma >= 0f && (now - sCachedWallpaperLumaTs) < 5000L) {
@@ -1028,13 +1032,32 @@ public final class RecentsGlassHooks {
                     if (wm != null) {
                         android.app.WallpaperColors wc = wm.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM);
                         if (wc != null) {
+                            Color primary = wc.getPrimaryColor();
+                            Color secondary = wc.getSecondaryColor();
+                            Color tertiary = wc.getTertiaryColor();
+                            float weighted = 0f;
+                            float totalW = 0f;
+                            if (primary != null) {
+                                weighted += colorLuminance(primary) * 0.55f;
+                                totalW += 0.55f;
+                            }
+                            if (secondary != null) {
+                                weighted += colorLuminance(secondary) * 0.30f;
+                                totalW += 0.30f;
+                            }
+                            if (tertiary != null) {
+                                weighted += colorLuminance(tertiary) * 0.15f;
+                                totalW += 0.15f;
+                            }
+                            if (totalW > 0f) {
+                                luma = weighted / totalW;
+                            }
                             if (Build.VERSION.SDK_INT >= 31) {
                                 int hints = wc.getColorHints();
-                                luma = ((hints & android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0) ? 0.82f : 0.18f;
-                            } else {
-                                Color primary = wc.getPrimaryColor();
-                                if (primary != null) {
-                                    luma = 0.2126f * primary.red() + 0.7152f * primary.green() + 0.0722f * primary.blue();
+                                if ((hints & android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0) {
+                                    luma = Math.max(luma, 0.75f);
+                                } else if (totalW <= 0f) {
+                                    luma = 0.22f;
                                 }
                             }
                         }
