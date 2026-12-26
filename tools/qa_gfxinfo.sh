@@ -22,16 +22,20 @@ is_volume_visible() {
     ${ADB} shell dumpsys window | grep -q "WindowStateAnimator{.*VolumeDialog}"
 }
 
+is_launcher_focused() {
+    ${ADB} shell dumpsys window | grep -q "mCurrentFocus=Window{.*com.nothing.launcher"
+}
+
 is_drawer_open() {
-    ${ADB} shell dumpsys activity top | grep -qE "mCurrentStableState:AllApps|mState:AllApps"
+    is_launcher_focused && ${ADB} shell dumpsys activity com.nothing.launcher | grep -qE "mCurrentStableState:AllApps|mState:AllApps"
 }
 
 is_recents_open() {
-    ${ADB} shell dumpsys activity top | grep -qE "mCurrentStableState:Overview|mState:Overview"
+    is_launcher_focused && ${ADB} shell dumpsys activity com.nothing.launcher | grep -qE "mCurrentStableState:Overview|mState:Overview"
 }
 
 is_launcher_home() {
-    ${ADB} shell dumpsys activity top | grep -qE "mCurrentStableState:Normal|mState:Normal"
+    is_launcher_focused && ${ADB} shell dumpsys activity com.nothing.launcher | grep -qE "mCurrentStableState:Normal|mState:Normal"
 }
 
 wait_volume_hidden() {
