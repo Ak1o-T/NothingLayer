@@ -19,6 +19,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -1830,9 +1831,35 @@ public class IconsBlurHook {
                             } catch (Throwable ignored) {}
                         }
 
-                        // Never render a backdrop for BubbleTextView inside FolderIcon (desktop closed folder preview)
+                        // Never render a backdrop for BubbleTextView inside FolderIcon (desktop closed folder preview),
+                        // but align monochrome folder cover glyphs in light mode to the Date-widget ink color.
                         ViewParent parent = view.getParent();
                         if (parent != null && parent.getClass().getName().contains("FolderIcon")) {
+                            if (sPrefFolderBlur && view.getWidth() > 0 && view.getHeight() > 0
+                                    && (view.getText() == null || view.getText().length() == 0)) {
+                                boolean coverDark = HookUtils.isDarkMode(view.getContext());
+                                PorterDuffColorFilter coverFilter = coverDark ? null : getGlyphFilter(view.getContext(), false);
+                                Drawable[] cds = view.getCompoundDrawables();
+                                if (cds != null) {
+                                    for (Drawable cd : cds) {
+                                        if (cd != null && !(cd instanceof ColorDrawable) && !(cd instanceof GradientDrawable)) {
+                                            if (!coverDark) {
+                                                if (cd.getColorFilter() != coverFilter) cd.setColorFilter(coverFilter);
+                                            } else if (cd.getColorFilter() == sCachedLightGlyphFilter) {
+                                                cd.setColorFilter(null);
+                                            }
+                                        }
+                                    }
+                                }
+                                Drawable bg = view.getBackground();
+                                if (bg != null && !(bg instanceof ColorDrawable) && !(bg instanceof GradientDrawable)) {
+                                    if (!coverDark) {
+                                        if (bg.getColorFilter() != coverFilter) bg.setColorFilter(coverFilter);
+                                    } else if (bg.getColorFilter() == sCachedLightGlyphFilter) {
+                                        bg.setColorFilter(null);
+                                    }
+                                }
+                            }
                             return;
                         }
 

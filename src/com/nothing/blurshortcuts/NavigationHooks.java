@@ -512,7 +512,8 @@ public final class NavigationHooks {
                             cachedArrowColor = BlurPrefs.GLASS_TINT_MATERIAL.equals(GlassStyleConfig.sTintMode)
                                     ? (night
                                             ? resolveSysColor(c, android.R.color.system_accent1_100, 0xF2FFFFFF)
-                                            : resolveSysColor(c, android.R.color.system_accent1_900, 0xE6141416))
+                                            : resolveSysColor(c, android.R.color.system_accent1_900,
+                                                    GlassStyleConfig.getAdaptiveForegroundColor(c, false)))
                                     : GlassStyleConfig.getAdaptiveForegroundColor(c, night);
                             cachedUiMode = uiMode;
                             lastColorCheckMs = nowMs;
