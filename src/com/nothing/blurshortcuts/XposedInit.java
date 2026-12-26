@@ -4511,20 +4511,28 @@ public class XposedInit implements IXposedHookLoadPackage {
                 SurfaceLumaSampler.hasValidSample(bgView));
         int baseTintAlpha = Color.alpha(frostedColor);
         if (row != null && combinedAlpha > 0.1f) {
+            if (isDark && !SurfaceLumaSampler.hasValidSample(bgView)) {
+                SurfaceLumaSampler.neutralizeHunButtons(row, true, true, 0xF2FFFFFF);
+            }
             if (!SurfaceLumaSampler.hasState(bgView)) {
                 final WeakReference<View> hunRowRef = new WeakReference<>(row);
                 final WeakReference<View> hunBgRef = new WeakReference<>(bgView);
+                final boolean hunIsDarkTheme = isDark;
                 SurfaceLumaSampler.attachOrUpdate(bgView, frostedColor, new SurfaceLumaSampler.Callback() {
                     @Override
                     public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
                         View r = hunRowRef.get();
                         if (r != null && r.isAttachedToWindow() && isRowHun(r)) {
                             SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, true, false, true);
+                            if (hunIsDarkTheme) {
+                                SurfaceLumaSampler.neutralizeHunButtons(r, true, isDarkBg, fgColor);
+                            }
                             View b = hunBgRef.get();
                             if (b != null) b.invalidate();
                         }
                     }
                 });
+                SurfaceLumaSampler.setRestoreScope(bgView, row);
             } else {
                 SurfaceLumaSampler.attachOrUpdate(bgView, frostedColor, null);
             }
