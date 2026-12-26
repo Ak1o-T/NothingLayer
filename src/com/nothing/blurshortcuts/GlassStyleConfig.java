@@ -95,7 +95,7 @@ public final class GlassStyleConfig {
     private static volatile int sCachedAccentDark = 0;
     private static volatile int sCachedAccentLight = 0;
     private static volatile long sAccentCacheTs = 0L;
-    private static volatile int sCachedLightGlyph = 0xFF1B2126;
+    private static volatile int sCachedLightGlyph = 0xE61B2126;
     private static volatile long sLightGlyphCacheTs = 0L;
 
     private GlassStyleConfig() {}
@@ -243,16 +243,16 @@ public final class GlassStyleConfig {
 
     /**
      * Resolves the light-theme glyph/foreground ink color matching the Nothing OS Date widget
-     * digits (system_neutral1_900, e.g. #1B2126), cached for 2s to avoid per-frame lookups.
+     * digits (system_neutral1_900 at 0xE6 ≈ 90% alpha, e.g. #22262B on light glass), cached for 2s.
      */
     public static int getLightGlyphColor(Context ctx) {
         if (ctx != null && Build.VERSION.SDK_INT >= 31) {
             long now = android.os.SystemClock.uptimeMillis();
             if ((now - sLightGlyphCacheTs) > 2000L) {
                 try {
-                    sCachedLightGlyph = 0xFF000000 | (ctx.getColor(android.R.color.system_neutral1_900) & 0x00FFFFFF);
+                    sCachedLightGlyph = 0xE6000000 | (ctx.getColor(android.R.color.system_neutral1_900) & 0x00FFFFFF);
                 } catch (Throwable ignored) {
-                    sCachedLightGlyph = 0xFF1B2126;
+                    sCachedLightGlyph = 0xE61B2126;
                 }
                 sLightGlyphCacheTs = now;
             }
@@ -263,11 +263,11 @@ public final class GlassStyleConfig {
     /**
      * Computes adaptive neutral foreground color (text & monochrome icons) for frosted glass surfaces:
      * - Dark effective background: crisp white.
-     * - Light effective background: deep Date-widget ink (system_neutral1_900).
+     * - Light effective background: Date-widget ink (system_neutral1_900 @ 0xE6).
      */
     public static int getAdaptiveForegroundColor(Context ctx, boolean isDarkBg) {
         if (isDarkBg) return 0xF2FFFFFF;
-        return (0xF2 << 24) | (getLightGlyphColor(ctx) & 0x00FFFFFF);
+        return getLightGlyphColor(ctx);
     }
 
     /** Secondary/subtitle adaptive foreground color (e.g. timestamp, app name, secondary icons). */
