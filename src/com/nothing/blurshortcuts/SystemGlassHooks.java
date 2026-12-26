@@ -722,6 +722,8 @@ public final class SystemGlassHooks {
         return s;
     }
 
+    private static final int TAG_KEY_LIVE_GLASS_ATTACHED = 0x7e0b9232;
+
     private static LiveGlassDrawable attachLiveGlass(final View view, boolean pill, float cornerDp, int kind) {
         if (view == null) return null;
         if (view.getBackground() instanceof LiveGlassDrawable) {
@@ -731,17 +733,26 @@ public final class SystemGlassHooks {
         Drawable stock = view.getBackground();
         final LiveGlassDrawable lgd = new LiveGlassDrawable(view, stock, pill, cornerDp, kind);
         view.setBackground(lgd);
-        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override
-            public void onViewAttachedToWindow(View v) {
-                lgd.onAttached(v);
-            }
+        if (!Boolean.TRUE.equals(view.getTag(TAG_KEY_LIVE_GLASS_ATTACHED))) {
+            view.setTag(TAG_KEY_LIVE_GLASS_ATTACHED, Boolean.TRUE);
+            view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {
+                    Drawable bg = v.getBackground();
+                    if (bg instanceof LiveGlassDrawable) {
+                        ((LiveGlassDrawable) bg).onAttached(v);
+                    }
+                }
 
-            @Override
-            public void onViewDetachedFromWindow(View v) {
-                lgd.onDetached(v);
-            }
-        });
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                    Drawable bg = v.getBackground();
+                    if (bg instanceof LiveGlassDrawable) {
+                        ((LiveGlassDrawable) bg).onDetached(v);
+                    }
+                }
+            });
+        }
         if (view.isAttachedToWindow()) {
             lgd.onAttached(view);
         }

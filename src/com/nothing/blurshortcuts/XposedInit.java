@@ -2682,8 +2682,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                     // Guarantee recycled / re-attached grouped & standalone cards are always tracked
                     if (!Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BG_REGISTERED))) {
-                        sAllNotificationBackgrounds.add(bgView);
-                        bgView.setTag(TAG_KEY_BG_REGISTERED, Boolean.TRUE);
+                        registerNotifBgView(bgView);
                     }
 
                     // 1. One-time caching of sStatusBarStateController & sAmbientState if not yet set
@@ -3312,22 +3311,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                     if (param.thisObject instanceof View) {
-                        View v = (View) param.thisObject;
-                        sAllNotificationBackgrounds.add(v);
-                        if (!Boolean.TRUE.equals(v.getTag(TAG_KEY_BG_REGISTERED))) {
-                            v.setTag(TAG_KEY_BG_REGISTERED, Boolean.TRUE);
-                            v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                                @Override
-                                public void onViewAttachedToWindow(View attached) {
-                                    sAllNotificationBackgrounds.add(attached);
-                                }
-
-                                @Override
-                                public void onViewDetachedFromWindow(View detached) {
-                                    detachNotifBgView(detached);
-                                }
-                            });
-                        }
+                        registerNotifBgView((View) param.thisObject);
                     }
                 }
             };
@@ -3584,6 +3568,37 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
     }
 
+    private static void reapplyVolumeCapsuleBlur(View capsuleView) {
+        if (capsuleView == null) return;
+        Context vctx = capsuleView.getContext();
+        if (vctx == null || vctx.getResources() == null) return;
+        boolean isDark = (vctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        boolean adaptiveActive = SurfaceLumaSampler.hasValidSample(capsuleView);
+        if (!adaptiveActive && !SurfaceLumaSampler.hasState(capsuleView) && sIdVolumeBg != 0) {
+            synchronized (sVolumeStyledViews) {
+                for (View mv : sVolumeStyledViews) {
+                    if (mv != null && mv.getId() == sIdVolumeBg && SurfaceLumaSampler.hasValidSample(mv)) {
+                        adaptiveActive = true;
+                        break;
+                    }
+                }
+            }
+        }
+        int freshTint = GlassStyleConfig.applyLightReadabilityBoost(
+                GlassStyleConfig.adjustTintColor(
+                        vctx, getFrostedBackdropColor(vctx, isDark), isDark, GlassStyleConfig.sVolOpacity),
+                isDark, GlassStyleConfig.sVolOpacity, GlassStyleConfig.VOL_LIGHT_TINT_ALPHA_BOOST,
+                adaptiveActive);
+        int freshStrokeColor = isDark
+                ? GlassStyleConfig.VOLUME_STROKE_COLOR_DARK
+                : GlassStyleConfig.VOLUME_STROKE_COLOR_LIGHT;
+        int freshStrokeWidth = GlassStyleConfig.sVolBorder
+                ? Math.max(2, Math.round(1.0f * vctx.getResources().getDisplayMetrics().density))
+                : 0;
+        setupVolumeCapsuleBlur(capsuleView, freshTint, freshStrokeWidth, freshStrokeColor);
+    }
+
     private static void setupVolumeCapsuleBlur(final View capsuleView, final int tintColor, final int strokeWidth, final int strokeColor) {
         if (capsuleView == null) return;
         final Context ctx = capsuleView.getContext();
@@ -3693,7 +3708,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                                         reapplyPending[0] = false;
                                                         if (sPrefVolumeBlur && targetCv.isAttachedToWindow()
                                                                 && !(targetCv.getBackground() instanceof BlurredCapsuleDrawable)) {
-                                                            setupVolumeCapsuleBlur(targetCv, tintColor, strokeWidth, strokeColor);
+                                                            reapplyVolumeCapsuleBlur(targetCv);
                                                         }
                                                     }
                                                 });
@@ -3742,7 +3757,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                                 @Override
                                                 public void run() {
                                                     if (sPrefVolumeBlur && v.isAttachedToWindow()) {
-                                                        setupVolumeCapsuleBlur(v, tintColor, strokeWidth, strokeColor);
+                                                        reapplyVolumeCapsuleBlur(v);
                                                     }
                                                 }
                                             });
@@ -4947,6 +4962,25 @@ public class XposedInit implements IXposedHookLoadPackage {
      * while notifications slide, collapse, or rearrange (e.g. after dismissing a notification),
      * preventing stale/baked wallpaper backgrounds from jumping at the end of animations.
      */
+    private static void registerNotifBgView(View v) {
+        if (v == null) return;
+        sAllNotificationBackgrounds.add(v);
+        if (!Boolean.TRUE.equals(v.getTag(TAG_KEY_BG_REGISTERED))) {
+            v.setTag(TAG_KEY_BG_REGISTERED, Boolean.TRUE);
+            v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View attached) {
+                    sAllNotificationBackgrounds.add(attached);
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(View detached) {
+                    detachNotifBgView(detached);
+                }
+            });
+        }
+    }
+
     private static void detachNotifBgView(View v) {
         if (v == null) return;
         synchronized (sHunPreDrawListeners) {

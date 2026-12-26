@@ -105,23 +105,23 @@ public final class AppDrawerGlassHooks {
     private static volatile WeakReference<View> sScrimViewRef = new WeakReference<>(null);
     private static volatile WeakReference<View> sAppsViewRef = new WeakReference<>(null);
     private static final Set<View> sSearchLayouts =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final Set<View> sRecyclerViews =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final Set<View> sPredictionRows =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final Set<View> sSmartFolderCards =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final Set<View> sSmartEntranceCards =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final Set<View> sSmartFullSheets =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final Set<View> sSuggestItemViews =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final Set<View> sSearchComposeViews =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final Set<View> sSearchListComposeViews =
-            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<View, Boolean>()));
     private static final ThreadLocal<Boolean> sInDrawerSearchBarDraw = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> sInDrawerSearchListDraw = new ThreadLocal<>();
     private static volatile View sCurrentSearchComposeView = null;
@@ -635,30 +635,46 @@ public final class AppDrawerGlassHooks {
                     sSearchBlurNodeDirty = true;
                 }
                 IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
-                for (View rv : sRecyclerViews) {
-                    if (rv != null && rv.isAttachedToWindow()) rv.invalidate();
+                synchronized (sRecyclerViews) {
+                    for (View rv : sRecyclerViews) {
+                        if (rv != null && rv.isAttachedToWindow()) rv.invalidate();
+                    }
                 }
-                for (View pr : sPredictionRows) {
-                    if (pr != null && pr.isAttachedToWindow()) pr.invalidate();
+                synchronized (sPredictionRows) {
+                    for (View pr : sPredictionRows) {
+                        if (pr != null && pr.isAttachedToWindow()) pr.invalidate();
+                    }
                 }
-                for (View sc : sSmartFolderCards) {
-                    if (sc != null && sc.isAttachedToWindow()) sc.invalidate();
+                synchronized (sSmartFolderCards) {
+                    for (View sc : sSmartFolderCards) {
+                        if (sc != null && sc.isAttachedToWindow()) sc.invalidate();
+                    }
                 }
-                for (View se : sSmartEntranceCards) {
-                    if (se != null && se.isAttachedToWindow()) se.invalidate();
+                synchronized (sSmartEntranceCards) {
+                    for (View se : sSmartEntranceCards) {
+                        if (se != null && se.isAttachedToWindow()) se.invalidate();
+                    }
                 }
-                for (View sl : sSearchLayouts) {
-                    if (sl != null && sl.isAttachedToWindow()) sl.invalidate();
+                synchronized (sSearchLayouts) {
+                    for (View sl : sSearchLayouts) {
+                        if (sl != null && sl.isAttachedToWindow()) sl.invalidate();
+                    }
                 }
-                for (View cv : sSearchComposeViews) {
-                    if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                synchronized (sSearchComposeViews) {
+                    for (View cv : sSearchComposeViews) {
+                        if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                    }
                 }
                 invalidateSearchBarCoordinatorOnly();
-                for (View cv : sSearchListComposeViews) {
-                    if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                synchronized (sSearchListComposeViews) {
+                    for (View cv : sSearchListComposeViews) {
+                        if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                    }
                 }
-                for (View sv : sSuggestItemViews) {
-                    if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
+                synchronized (sSuggestItemViews) {
+                    for (View sv : sSuggestItemViews) {
+                        if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
+                    }
                 }
             }
         });
@@ -801,18 +817,26 @@ public final class AppDrawerGlassHooks {
                         ViewGroup vg = (ViewGroup) param.thisObject;
                         IconsBlurHook.invalidateDrawerIconsDrawOnly(vg);
                         vg.invalidate();
-                        for (View sc : sSmartFolderCards) {
-                            if (sc != null && sc.isAttachedToWindow() && sc.isShown()) sc.invalidate();
+                        synchronized (sSmartFolderCards) {
+                            for (View sc : sSmartFolderCards) {
+                                if (sc != null && sc.isAttachedToWindow() && sc.isShown()) sc.invalidate();
+                            }
                         }
-                        for (View se : sSmartEntranceCards) {
-                            if (se != null && se.isAttachedToWindow() && se.isShown()) se.invalidate();
+                        synchronized (sSmartEntranceCards) {
+                            for (View se : sSmartEntranceCards) {
+                                if (se != null && se.isAttachedToWindow() && se.isShown()) se.invalidate();
+                            }
                         }
-                        for (View pr : sPredictionRows) {
-                            if (pr != null && pr.isAttachedToWindow() && pr.isShown()) pr.invalidate();
+                        synchronized (sPredictionRows) {
+                            for (View pr : sPredictionRows) {
+                                if (pr != null && pr.isAttachedToWindow() && pr.isShown()) pr.invalidate();
+                            }
                         }
                         if (now - sLastSearchNodeRecordUptime >= 32L) {
-                            for (View cv : sSearchComposeViews) {
-                                if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
+                            synchronized (sSearchComposeViews) {
+                                for (View cv : sSearchComposeViews) {
+                                    if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
+                                }
                             }
                             invalidateSearchBarLayer();
                         }

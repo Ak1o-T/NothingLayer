@@ -354,7 +354,6 @@ public final class BouncerHooks {
             final Method setValue = msCls.getMethod("setValue", Object.class);
 
             final Object shiftY = mutableStateOf.invoke(null, 0, policy);
-            final float gapPx = PIN_DOTS_GAP_DP * Resources.getSystem().getDisplayMetrics().density;
             final Object[] coordsHolder = new Object[2]; // [0]=msg, [1]=dots
 
             final Runnable update = new Runnable() {
@@ -370,6 +369,7 @@ public final class BouncerHooks {
                         long packedOffset = Float.floatToRawIntBits((float) height) & 0xFFFFFFFFL;
                         long pos = (Long) localPosOf.invoke(dots, msg, packedOffset);
                         float bottom = Float.intBitsToFloat((int) (pos & 0xFFFFFFFFL)) - cur;
+                        float gapPx = PIN_DOTS_GAP_DP * Resources.getSystem().getDisplayMetrics().density;
                         int shift = Math.round(-bottom - gapPx);
                         if (!Integer.valueOf(shift).equals(getValue.invoke(shiftY))) {
                             setValue.invoke(shiftY, shift);
@@ -612,11 +612,9 @@ public final class BouncerHooks {
     // =========================================================================
     // 5. Bouncer follows your finger (1:1 translation + smooth easeOutExpo settle)
     // =========================================================================
-    private static volatile Float sCachedHalfScreenDp = null;
     private static final float EXPO_SCALE = 1f - (float) Math.pow(2.0, -10.0);
 
     private static Float getHalfScreenDp() {
-        if (sCachedHalfScreenDp != null) return sCachedHalfScreenDp;
         try {
             Context app = XposedInit.sAppContext;
             if (app == null) {
@@ -625,11 +623,11 @@ public final class BouncerHooks {
             }
             if (app == null) return null;
             Display display = app.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+            if (display == null) return null;
             DisplayMetrics dm = new DisplayMetrics();
             display.getRealMetrics(dm);
-            float dp = dm.heightPixels / 2f / dm.density;
-            sCachedHalfScreenDp = dp;
-            return dp;
+            if (dm.density <= 0f) return null;
+            return dm.heightPixels / 2f / dm.density;
         } catch (Throwable ignored) {
             return null;
         }

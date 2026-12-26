@@ -320,6 +320,8 @@ public final class LockscreenAnimHooks {
         volatile boolean done = false;
         volatile boolean finishHeld = false;
         volatile Object heldWct = null;
+        volatile Handler timeoutHandler = null;
+        volatile Runnable timeoutRunnable = null;
 
         ActiveZoom(IBinder token, SurfaceControl leash, Rect bounds, float ox, float oy) {
             this.token = token;
@@ -538,6 +540,13 @@ public final class LockscreenAnimHooks {
 
     private static void releaseZoom(Object transitionsObj, ActiveZoom z, Method onFinish) {
         z.done = true;
+        Handler th = z.timeoutHandler;
+        Runnable tr = z.timeoutRunnable;
+        z.timeoutHandler = null;
+        z.timeoutRunnable = null;
+        if (th != null && tr != null) {
+            th.removeCallbacks(tr);
+        }
         if (sActiveZoom == z) sActiveZoom = null;
         if (!z.finishHeld) return;
         z.finishHeld = false;
@@ -553,12 +562,16 @@ public final class LockscreenAnimHooks {
         final Choreographer choreographer = Choreographer.getInstance();
         Looper looper = Looper.myLooper();
         if (looper != null) {
-            new Handler(looper).postDelayed(new Runnable() {
+            Handler h = (looper == Looper.getMainLooper()) ? sMainHandler : new Handler(looper);
+            Runnable timeout = new Runnable() {
                 @Override
                 public void run() {
                     if (!z.done) releaseZoom(transitionsObj, z, onFinish);
                 }
-            }, ZOOM_HOLD_LIMIT_MS);
+            };
+            z.timeoutHandler = h;
+            z.timeoutRunnable = timeout;
+            h.postDelayed(timeout, ZOOM_HOLD_LIMIT_MS);
         }
 
         choreographer.postFrameCallback(new Choreographer.FrameCallback() {

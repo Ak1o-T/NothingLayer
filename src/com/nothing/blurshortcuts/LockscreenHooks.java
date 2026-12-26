@@ -348,6 +348,7 @@ public final class LockscreenHooks {
             playSounds.setAccessible(true);
             final Field phoneStateField = findFieldSafe(mediatorCls, "mPhoneState");
             final Handler mainHandler = new Handler(Looper.getMainLooper());
+            final Runnable[] pendingUnlockSound = new Runnable[1];
 
             Method handleShow = null;
             Method handleHide = null;
@@ -362,6 +363,10 @@ public final class LockscreenHooks {
                     protected void beforeHookedMethod(MethodHookParam param) {
                         sUnlockSoundPlayed = false;
                         sUnlockHideSeq++;
+                        if (pendingUnlockSound[0] != null) {
+                            mainHandler.removeCallbacks(pendingUnlockSound[0]);
+                            pendingUnlockSound[0] = null;
+                        }
                     }
                 });
             }
@@ -371,12 +376,19 @@ public final class LockscreenHooks {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
                         if (!sPrefUnlockSoundOnce) return;
-                        final Object self = param.thisObject;
+                        if (pendingUnlockSound[0] != null) {
+                            mainHandler.removeCallbacks(pendingUnlockSound[0]);
+                            pendingUnlockSound[0] = null;
+                        }
+                        final java.lang.ref.WeakReference<Object> selfRef = new java.lang.ref.WeakReference<>(param.thisObject);
                         final int seq = ++sUnlockHideSeq;
-                        mainHandler.postDelayed(new Runnable() {
+                        Runnable r = new Runnable() {
                             @Override
                             public void run() {
+                                if (pendingUnlockSound[0] == this) pendingUnlockSound[0] = null;
                                 if (!sPrefUnlockSoundOnce || seq != sUnlockHideSeq || sUnlockSoundPlayed) return;
+                                Object self = selfRef.get();
+                                if (self == null) return;
                                 try {
                                     Object state = (phoneStateField != null) ? phoneStateField.get(self) : null;
                                     if (TelephonyManager.EXTRA_STATE_IDLE.equals(state)) {
@@ -384,7 +396,9 @@ public final class LockscreenHooks {
                                     }
                                 } catch (Throwable ignored) {}
                             }
-                        }, 700L);
+                        };
+                        pendingUnlockSound[0] = r;
+                        mainHandler.postDelayed(r, 700L);
                     }
                 });
             }

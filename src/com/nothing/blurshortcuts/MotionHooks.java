@@ -454,7 +454,7 @@ public final class MotionHooks {
             java.util.Collections.synchronizedMap(new WeakHashMap<View, HunFlight>());
     private static boolean sHunDriving = false;
     private static Float sPendingHunTop = null;
-    private static Object sHeadsUpAnimatorInstance = null;
+    private static volatile WeakReference<Object> sHeadsUpAnimatorRef = new WeakReference<>(null);
 
     public static synchronized void initHunFly(ClassLoader cl) {
         if (sHunFlyInstalled || cl == null) return;
@@ -491,7 +491,6 @@ public final class MotionHooks {
                 return;
             }
 
-            final float shadowPx = HUN_SHADOW_DP * Resources.getSystem().getDisplayMetrics().density;
             final Field fHeight = findFieldSafe(expandableStateCls, "height");
             final Field fIsHeadsUp = findFieldSafe(rowCls, "mIsHeadsUp");
             final Field fCycling = findFieldSafe(rowCls, "mHeadsUpCycling");
@@ -505,7 +504,7 @@ public final class MotionHooks {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             if (!sPrefHunFly) return;
-                            sHeadsUpAnimatorInstance = param.thisObject;
+                            sHeadsUpAnimatorRef = new WeakReference<>(param.thisObject);
                             if (param.args.length > 0 && Boolean.FALSE.equals(param.args[0]) && getStackTopMargin != null) {
                                 try {
                                     int topMargin = (Integer) getStackTopMargin.invoke(param.thisObject);
@@ -533,13 +532,14 @@ public final class MotionHooks {
                                 return;
                             }
                             Float top = pending;
-                            if (top == null && sHeadsUpAnimatorInstance != null && getStackTopMargin != null) {
+                            Object hunAnimInst = sHeadsUpAnimatorRef.get();
+                            if (top == null && hunAnimInst != null && getStackTopMargin != null) {
                                 try {
                                     float stock = (Float) param.args[0];
                                     int bottom = (getAppearBottom != null)
-                                            ? (Integer) getAppearBottom.invoke(sHeadsUpAnimatorInstance) : 0;
+                                            ? (Integer) getAppearBottom.invoke(hunAnimInst) : 0;
                                     if (bottom <= 0 || stock < bottom) {
-                                        int topMargin = (Integer) getStackTopMargin.invoke(sHeadsUpAnimatorInstance);
+                                        int topMargin = (Integer) getStackTopMargin.invoke(hunAnimInst);
                                         top = (float) (-topMargin);
                                     }
                                 } catch (Throwable ignored) {}
@@ -547,6 +547,7 @@ public final class MotionHooks {
                             if (top == null) return;
                             try {
                                 int height = fHeight.getInt(param.thisObject);
+                                float shadowPx = HUN_SHADOW_DP * Resources.getSystem().getDisplayMetrics().density;
                                 param.args[0] = top - height - shadowPx;
                             } catch (Throwable ignored) {}
                         }
