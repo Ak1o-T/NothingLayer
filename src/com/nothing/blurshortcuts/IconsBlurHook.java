@@ -1554,9 +1554,25 @@ public class IconsBlurHook {
                     releaseFloatingOrigIcon(clipView);
                     floatingAnimStates.remove(clipView);
 
-                    // Leave folder open/close animations to Nothing OS's native mFolderFrostedDrawable
+                    // Leave folder open/close backdrop to Nothing OS's native mFolderFrostedDrawable,
+                    // but align the floating folder cover glyph in light mode to Date-widget ink.
                     try {
                         if (civIsFolderField != null && Boolean.TRUE.equals(civIsFolderField.get(clipView))) {
+                            if (sPrefFolderBlur && !HookUtils.isDarkMode(clipView.getContext())) {
+                                PorterDuffColorFilter lf = getGlyphFilter(clipView.getContext(), false);
+                                if (civFgField != null) {
+                                    Object fgObj = civFgField.get(clipView);
+                                    if (fgObj instanceof Drawable) {
+                                        tintFolderCoverDrawable((Drawable) fgObj, false, lf);
+                                    }
+                                }
+                                if (civBgField != null) {
+                                    Object bgObj = civBgField.get(clipView);
+                                    if (bgObj instanceof Drawable) {
+                                        tintFolderCoverDrawable((Drawable) bgObj, false, lf);
+                                    }
+                                }
+                            }
                             return;
                         }
                     } catch (Throwable ignored) {}
@@ -2835,6 +2851,7 @@ public class IconsBlurHook {
      * so that all draws use the real on-screen position (never stale desktop positions).
      */
     private static volatile Field[] sFolderCoverDrawableFields = null;
+    private static volatile Field[] sFolderCoverHelperFields = null;
     private static volatile boolean sFolderCoverFieldsScanned = false;
     private static final ConcurrentHashMap<Class<?>, Field[]> sCoverChildDrawableFields = new ConcurrentHashMap<>();
 
@@ -2864,6 +2881,29 @@ public class IconsBlurHook {
         if (d == null || d instanceof ColorDrawable || d instanceof GradientDrawable) return;
         String cn = d.getClass().getName();
         if (cn.contains("FrostedBackdrop") || cn.contains("PreviewBackground") || cn.contains("RippleDrawable")) return;
+        if (android.os.Build.VERSION.SDK_INT >= 23 && d instanceof android.graphics.drawable.DrawableWrapper) {
+            Drawable inner = ((android.graphics.drawable.DrawableWrapper) d).getDrawable();
+            if (inner != null && inner != d) {
+                tintFolderCoverDrawable(inner, isDark, lightFilter);
+                return;
+            }
+        }
+        if (d instanceof android.graphics.drawable.LayerDrawable) {
+            android.graphics.drawable.LayerDrawable ld = (android.graphics.drawable.LayerDrawable) d;
+            for (int i = 0; i < ld.getNumberOfLayers(); i++) {
+                tintFolderCoverDrawable(ld.getDrawable(i), isDark, lightFilter);
+            }
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 26 && d instanceof android.graphics.drawable.AdaptiveIconDrawable) {
+            android.graphics.drawable.AdaptiveIconDrawable aid = (android.graphics.drawable.AdaptiveIconDrawable) d;
+            if (android.os.Build.VERSION.SDK_INT >= 33 && aid.getMonochrome() != null) {
+                tintFolderCoverDrawable(aid.getMonochrome(), isDark, lightFilter);
+            } else {
+                tintFolderCoverDrawable(aid.getForeground(), isDark, lightFilter);
+            }
+            return;
+        }
         if (!isDark) {
             if (d.getColorFilter() != lightFilter) d.setColorFilter(lightFilter);
         } else if (d.getColorFilter() == sCachedLightGlyphFilter) {
@@ -2919,23 +2959,30 @@ public class IconsBlurHook {
                     }
 
                     // 2. Also check cached Drawable fields on FolderIcon itself (e.g. mCoverDrawable)
+                    //    and any cover/preview helper object fields (e.g. mCoverView / mPreviewItemManager)
                     if (!sFolderCoverFieldsScanned) {
                         sFolderCoverFieldsScanned = true;
                         java.util.ArrayList<Field> found = new java.util.ArrayList<>();
+                        java.util.ArrayList<Field> helpers = new java.util.ArrayList<>();
                         Class<?> cur = fi.getClass();
                         while (cur != null && cur != ViewGroup.class && cur != Object.class) {
                             for (Field f : cur.getDeclaredFields()) {
+                                String fn = f.getName().toLowerCase(java.util.Locale.ROOT);
                                 if (Drawable.class.isAssignableFrom(f.getType())) {
-                                    String fn = f.getName().toLowerCase(java.util.Locale.ROOT);
                                     if (!fn.contains("background") && !fn.contains("frosted") && !fn.contains("dot")) {
                                         f.setAccessible(true);
                                         found.add(f);
                                     }
+                                } else if (!f.getType().isPrimitive() && !View.class.isAssignableFrom(f.getType())
+                                        && (fn.contains("cover") || fn.contains("preview"))) {
+                                    f.setAccessible(true);
+                                    helpers.add(f);
                                 }
                             }
                             cur = cur.getSuperclass();
                         }
                         sFolderCoverDrawableFields = found.toArray(new Field[0]);
+                        sFolderCoverHelperFields = helpers.toArray(new Field[0]);
                     }
                     Field[] fields = sFolderCoverDrawableFields;
                     if (fields != null) {
@@ -2944,6 +2991,21 @@ public class IconsBlurHook {
                                 Object val = f.get(fi);
                                 if (val instanceof Drawable) {
                                     tintFolderCoverDrawable((Drawable) val, isDark, lightFilter);
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                    }
+                    Field[] hFields = sFolderCoverHelperFields;
+                    if (hFields != null) {
+                        for (Field hf : hFields) {
+                            try {
+                                Object helper = hf.get(fi);
+                                if (helper == null) continue;
+                                for (Field df : getDrawableFieldsCached(helper.getClass())) {
+                                    Object val = df.get(helper);
+                                    if (val instanceof Drawable) {
+                                        tintFolderCoverDrawable((Drawable) val, isDark, lightFilter);
+                                    }
                                 }
                             } catch (Throwable ignored) {}
                         }
