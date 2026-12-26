@@ -528,7 +528,26 @@ public class IconsBlurHook {
 
     // Pre-allocated color filters (zero per-frame GC pressure; transparent placeholders are created per-View)
     private static final PorterDuffColorFilter DARK_GLYPH_FILTER = new PorterDuffColorFilter(0xFFF1F1F1, PorterDuff.Mode.SRC_IN);
-    private static final PorterDuffColorFilter LIGHT_GLYPH_FILTER = new PorterDuffColorFilter(0xFF303030, PorterDuff.Mode.SRC_IN);
+    private static volatile int sCachedLightGlyphColor = 0;
+    private static volatile PorterDuffColorFilter sCachedLightGlyphFilter = null;
+
+    private static PorterDuffColorFilter getLightGlyphFilter() {
+        Object activeL = getActiveLauncher();
+        Context ctx = (activeL instanceof Context) ? (Context) activeL : null;
+        return getGlyphFilter(ctx, false);
+    }
+
+    private static PorterDuffColorFilter getGlyphFilter(Context ctx, boolean isDark) {
+        if (isDark) return DARK_GLYPH_FILTER;
+        int c = GlassStyleConfig.getLightGlyphColor(ctx);
+        PorterDuffColorFilter f = sCachedLightGlyphFilter;
+        if (f == null || sCachedLightGlyphColor != c) {
+            f = new PorterDuffColorFilter(c, PorterDuff.Mode.SRC_IN);
+            sCachedLightGlyphColor = c;
+            sCachedLightGlyphFilter = f;
+        }
+        return f;
+    }
 
     private static boolean isTransparentPlaceholder(Object d) {
         return (d instanceof ColorDrawable) && ((ColorDrawable) d).getColor() == 0;
@@ -1154,7 +1173,7 @@ public class IconsBlurHook {
                                     boolean dragDark = (lastSeenUiMode != -1)
                                             ? (lastSeenUiMode == Configuration.UI_MODE_NIGHT_YES)
                                             : ds.isDark;
-                                    liveIconDrawPaint.setColorFilter(dragDark ? DARK_GLYPH_FILTER : LIGHT_GLYPH_FILTER);
+                                    liveIconDrawPaint.setColorFilter(dragDark ? DARK_GLYPH_FILTER : getLightGlyphFilter());
                                 }
                                 liveIconDrawPaint.setAlpha(255);
                                 canvas.drawBitmap(ds.glyph, null, floatingGlyphDstRectF, liveIconDrawPaint);
@@ -1272,7 +1291,7 @@ public class IconsBlurHook {
                             Bitmap popupGlyph = resolveGlyphForItemInfo(ctx, itemTag, iconSize, isDark, isColor);
                             if (popupGlyph != null && !popupGlyph.isRecycled()) {
                                 BitmapDrawable bd = new BitmapDrawable(ctx.getResources(), popupGlyph);
-                                bd.setColorFilter(isColor[0] ? null : (isDark ? DARK_GLYPH_FILTER : LIGHT_GLYPH_FILTER));
+                                bd.setColorFilter(isColor[0] ? null : (isDark ? DARK_GLYPH_FILTER : getLightGlyphFilter()));
                                 glyphDrawable = bd;
                             } else if (bg != null) {
                                 sanitizeDragIconDrawable(bg);
@@ -1390,7 +1409,7 @@ public class IconsBlurHook {
                             liveIconDrawPaint.setColorFilter(null);
                         } else {
                             boolean isDark = (lastSeenUiMode == Configuration.UI_MODE_NIGHT_YES);
-                            liveIconDrawPaint.setColorFilter(isDark ? DARK_GLYPH_FILTER : LIGHT_GLYPH_FILTER);
+                            liveIconDrawPaint.setColorFilter(isDark ? DARK_GLYPH_FILTER : getLightGlyphFilter());
                         }
                         liveIconDrawPaint.setAlpha(255);
                         canvas.drawBitmap(bmp, null, bounds, liveIconDrawPaint);
@@ -1471,7 +1490,7 @@ public class IconsBlurHook {
 
                     clockDelegateTouched.add(del);
                     ColorFilter cf = (mode == 1) ? DARK_GLYPH_FILTER
-                            : ((mode == 2) ? LIGHT_GLYPH_FILTER : null);
+                            : ((mode == 2) ? getLightGlyphFilter() : null);
                     if (fg.getBounds().isEmpty()) {
                         fg.setBounds(bounds);
                     }
@@ -1718,7 +1737,7 @@ public class IconsBlurHook {
                         if (st.isColorGlass) {
                             liveIconDrawPaint.setColorFilter(null);
                         } else {
-                            liveIconDrawPaint.setColorFilter(st.isDark ? DARK_GLYPH_FILTER : LIGHT_GLYPH_FILTER);
+                            liveIconDrawPaint.setColorFilter(st.isDark ? DARK_GLYPH_FILTER : getLightGlyphFilter());
                         }
                         liveIconDrawPaint.setAlpha(255);
 
@@ -2619,7 +2638,9 @@ public class IconsBlurHook {
 
     private static void sanitizeDelegate(Object delegate, boolean isDark) {
         if (delegate == null) return;
-        int targetFg = isDark ? 0xFFF1F1F1 : 0xFF303030;
+        Object activeL = getActiveLauncher();
+        Context activeCtx = (activeL instanceof Context) ? (Context) activeL : null;
+        int targetFg = isDark ? 0xFFF1F1F1 : GlassStyleConfig.getLightGlyphColor(activeCtx);
         String cName = delegate.getClass().getName();
 
         // 1. AutomatedIconDelegate: neutralize artificial plates/glow
@@ -2669,7 +2690,7 @@ public class IconsBlurHook {
                     Paint mp = (Paint) XposedHelpers.getObjectField(delegate, "monoPaint");
                     if (mp != null) {
                         if (snap.monoPaint == null) snap.monoPaint = new PaintSnapshot(mp);
-                        mp.setColorFilter(isDark ? DARK_GLYPH_FILTER : LIGHT_GLYPH_FILTER);
+                        mp.setColorFilter(isDark ? DARK_GLYPH_FILTER : getLightGlyphFilter());
                         mp.setColor(targetFg);
                     }
                 }
@@ -2733,7 +2754,7 @@ public class IconsBlurHook {
                     if (snap != null && snap.monoPaint != null) {
                         snap.monoPaint.restore(mp);
                     } else {
-                        if (mp.getColorFilter() == DARK_GLYPH_FILTER || mp.getColorFilter() == LIGHT_GLYPH_FILTER) {
+                        if (mp.getColorFilter() == DARK_GLYPH_FILTER || mp.getColorFilter() == sCachedLightGlyphFilter) {
                             mp.setColorFilter(null);
                         }
                         if (snap != null && snap.hasColorFg) {
@@ -3710,7 +3731,7 @@ public class IconsBlurHook {
         }
 
         boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
-        PorterDuffColorFilter targetFilter = isDark ? DARK_GLYPH_FILTER : LIGHT_GLYPH_FILTER;
+        PorterDuffColorFilter targetFilter = getGlyphFilter(cbView.getContext(), isDark);
 
         // Check if blur/theming is enabled for this view type
         boolean blurAllowed = (viewType == VIEW_TYPE_WORKSPACE && sPrefWorkspaceBlur)
@@ -4264,7 +4285,7 @@ public class IconsBlurHook {
             Paint glyphPaint = null;
             if (applyMonoFilter) {
                 glyphPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-                glyphPaint.setColorFilter(isDark ? DARK_GLYPH_FILTER : LIGHT_GLYPH_FILTER);
+                glyphPaint.setColorFilter(isDark ? DARK_GLYPH_FILTER : getLightGlyphFilter());
             }
             c.drawBitmap(glyph, 0, 0, glyphPaint);
 

@@ -280,7 +280,7 @@ public final class LiveIconGenerator {
             Canvas c = new Canvas(tinted);
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
             p.setColorFilter(new android.graphics.PorterDuffColorFilter(
-                    isDark ? 0xFFF1F1F1 : 0xFF303030,
+                    isDark ? 0xFFF1F1F1 : GlassStyleConfig.getLightGlyphColor(ctx),
                     android.graphics.PorterDuff.Mode.SRC_IN
             ));
             c.drawBitmap(base, 0f, 0f, p);

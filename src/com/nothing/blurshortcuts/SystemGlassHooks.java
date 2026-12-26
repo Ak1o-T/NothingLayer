@@ -366,7 +366,7 @@ public final class SystemGlassHooks {
             int bgB = Color.blue(sample);
             boolean isDark = (res.getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                     == Configuration.UI_MODE_NIGHT_YES;
-            int glyphRgb = isDark ? 0x00F5F5F7 : 0x001C1C1E;
+            int glyphRgb = isDark ? 0x00F5F5F7 : (GlassStyleConfig.getLightGlyphColor(sCachedAppCtxRef.get()) & 0x00FFFFFF);
 
             int[] pixels = new int[size * size];
             bmp.getPixels(pixels, 0, size, 0, 0, size, size);
