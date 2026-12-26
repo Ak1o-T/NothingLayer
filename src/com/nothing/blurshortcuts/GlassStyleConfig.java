@@ -195,12 +195,12 @@ public final class GlassStyleConfig {
                 long now = android.os.SystemClock.uptimeMillis();
                 int accent = isDark ? sCachedAccentDark : sCachedAccentLight;
                 if (accent == 0 || (now - sAccentCacheTs) > 2000L) {
-                    sCachedAccentDark = ctx.getColor(android.R.color.system_accent1_500);
+                    sCachedAccentDark = ctx.getColor(android.R.color.system_accent1_700);
                     sCachedAccentLight = ctx.getColor(android.R.color.system_accent1_300);
                     sAccentCacheTs = now;
                     accent = isDark ? sCachedAccentDark : sCachedAccentLight;
                 }
-                float mix = isDark ? 0.48f : 0.45f;
+                float mix = isDark ? 0.34f : 0.45f;
                 r = Math.round(r * (1f - mix) + Color.red(accent) * mix);
                 g = Math.round(g * (1f - mix) + Color.green(accent) * mix);
                 b = Math.round(b * (1f - mix) + Color.blue(accent) * mix);
@@ -268,13 +268,13 @@ public final class GlassStyleConfig {
             long now = android.os.SystemClock.uptimeMillis();
             int accent = isDark ? sCachedAccentDark : sCachedAccentLight;
             if (accent == 0 || (now - sAccentCacheTs) > 2000L) {
-                sCachedAccentDark = ctx.getColor(android.R.color.system_accent1_500);
+                sCachedAccentDark = ctx.getColor(android.R.color.system_accent1_700);
                 sCachedAccentLight = ctx.getColor(android.R.color.system_accent1_300);
                 sAccentCacheTs = now;
                 accent = isDark ? sCachedAccentDark : sCachedAccentLight;
             }
             float scale = opacityToScale(opacityPct);
-            int baseA = isDark ? 0x62 : 0x52;
+            int baseA = isDark ? 0x4C : 0x52;
             int newA = clamp(Math.round(baseA * scale), 0, 195);
             if (newA <= 0) return 0;
             return (newA << 24) | (accent & 0x00FFFFFF);
