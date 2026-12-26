@@ -89,7 +89,7 @@ public class SettingsActivity extends Activity {
     private float mDensity = 1f;
     private int mCurrentTab = TAB_BLUR;
     private String mLang = "en";
-    private ThemePalette mPal;
+    private SettingsTheme mPal;
     private final Map<String, Switch> mSwitches = new LinkedHashMap<>();
     private final List<Runnable> mCategorySummaryRefreshers = new ArrayList<>();
     private boolean mSuppressListeners = false;
@@ -124,27 +124,6 @@ public class SettingsActivity extends Activity {
             this.packageName = packageName;
             this.component = component;
         }
-    }
-
-    private static final class ThemePalette {
-        int bg;
-        int cardBg;
-        int cardBorder;
-        int navBg;
-        int navPillActive;
-        int navTextActive;
-        int navTextInactive;
-        int textPrimary;
-        int textSecondary;
-        int switchTrackOn;
-        int switchTrackOff;
-        int switchThumbOn;
-        int switchThumbOff;
-        int radioRingOff;
-        int accent;
-        int btnBg;
-        int ripple;
-        boolean isDark;
     }
 
     @Override
@@ -263,7 +242,7 @@ public class SettingsActivity extends Activity {
             mPerAppDialog = null;
         }
         mLang = AppStrings.resolveLang(mPrefs.getString(BlurPrefs.KEY_APP_LANGUAGE, BlurPrefs.LANG_SYSTEM));
-        mPal = computePalette();
+        mPal = SettingsTheme.compute(this, mPrefs);
         mSwitches.clear();
         mCategorySummaryRefreshers.clear();
         View root = buildRootView();
@@ -278,139 +257,6 @@ public class SettingsActivity extends Activity {
 
     private String s(String key) {
         return AppStrings.get(mLang, key);
-    }
-
-    private int getSysColor(int resId, int fallback) {
-        if (Build.VERSION.SDK_INT >= 31) {
-            try {
-                return getColor(resId);
-            } catch (Throwable ignored) {}
-        }
-        return fallback;
-    }
-
-    private ThemePalette computePalette() {
-        ThemePalette p = new ThemePalette();
-        String theme = mPrefs.getString(BlurPrefs.KEY_APP_THEME, BlurPrefs.THEME_SYSTEM);
-        boolean darkAmoled = mPrefs.getBoolean(BlurPrefs.KEY_DARK_AMOLED, false);
-        boolean matAmoled = mPrefs.getBoolean(BlurPrefs.KEY_MATERIAL_AMOLED, false);
-        int uiMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        boolean sysDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
-
-        if (BlurPrefs.THEME_MATERIAL.equals(theme)) {
-            boolean useDark = matAmoled || sysDark;
-            p.isDark = useDark;
-            if (useDark) {
-                int accent = getSysColor(android.R.color.system_accent1_200, 0xFFA8C7FA);
-                int onAccent = getSysColor(android.R.color.system_accent1_800, 0xFF062E6F);
-                int neut900 = getSysColor(android.R.color.system_neutral1_900, 0xFF1A1C1E);
-                int neut800 = getSysColor(android.R.color.system_neutral1_800, 0xFF2B2E33);
-                int neut200 = getSysColor(android.R.color.system_neutral1_200, 0xFFE2E2E6);
-                int neut400 = getSysColor(android.R.color.system_neutral2_300, 0xFFA5AAB2);
-
-                p.bg = matAmoled ? 0xFF000000 : neut900;
-                p.cardBg = matAmoled ? blend(0xFF000000, neut800, 0.42f) : blend(neut900, neut800, 0.55f);
-                p.cardBorder = matAmoled ? 0x26FFFFFF : 0x1EFFFFFF;
-                p.navBg = matAmoled ? 0xFF09090B : blend(neut900, neut800, 0.35f);
-                p.navPillActive = accent;
-                p.navTextActive = onAccent;
-                p.navTextInactive = neut400;
-                p.textPrimary = neut200;
-                p.textSecondary = neut400;
-                p.accent = accent;
-                p.switchTrackOn = accent;
-                p.switchTrackOff = 0xFF3A3D42;
-                p.switchThumbOn = onAccent;
-                p.switchThumbOff = 0xFFC4C7CE;
-                p.radioRingOff = 0xFF636870;
-                p.btnBg = matAmoled ? blend(0xFF000000, neut800, 0.55f) : neut800;
-                p.ripple = 0x22FFFFFF;
-            } else {
-                int accent = getSysColor(android.R.color.system_accent1_600, 0xFF0B57D0);
-                int neut10 = getSysColor(android.R.color.system_neutral1_10, 0xFFFCFCFF);
-                int neut50 = getSysColor(android.R.color.system_neutral1_50, 0xFFF0F2F7);
-                int neut100 = getSysColor(android.R.color.system_neutral2_100, 0xFFE3E7EE);
-                int neut900 = getSysColor(android.R.color.system_neutral1_900, 0xFF1A1C1E);
-                int neut600 = getSysColor(android.R.color.system_neutral2_600, 0xFF5D636B);
-
-                p.bg = neut50;
-                p.cardBg = neut10;
-                p.cardBorder = 0x16000000;
-                p.navBg = neut10;
-                p.navPillActive = accent;
-                p.navTextActive = 0xFFFFFFFF;
-                p.navTextInactive = neut600;
-                p.textPrimary = neut900;
-                p.textSecondary = neut600;
-                p.accent = accent;
-                p.switchTrackOn = accent;
-                p.switchTrackOff = 0xFFCACFD8;
-                p.switchThumbOn = 0xFFFFFFFF;
-                p.switchThumbOff = 0xFFFFFFFF;
-                p.radioRingOff = 0xFF9EA4AE;
-                p.btnBg = neut100;
-                p.ripple = 0x16000000;
-            }
-            return p;
-        }
-
-        boolean useDark;
-        if (BlurPrefs.THEME_LIGHT.equals(theme)) {
-            useDark = false;
-        } else if (BlurPrefs.THEME_DARK.equals(theme)) {
-            useDark = true;
-        } else {
-            useDark = sysDark;
-        }
-        boolean isAmoled = BlurPrefs.THEME_DARK.equals(theme) && darkAmoled;
-
-        p.isDark = useDark;
-        if (useDark) {
-            p.bg = isAmoled ? 0xFF000000 : 0xFF121215;
-            p.cardBg = isAmoled ? 0xFF0E0E11 : 0xFF1C1C21;
-            p.cardBorder = isAmoled ? 0x26FFFFFF : 0x1DFFFFFF;
-            p.navBg = isAmoled ? 0xFF08080A : 0xFF18181C;
-            p.navPillActive = 0xFFF5F5F7;
-            p.navTextActive = 0xFF0A0A0C;
-            p.navTextInactive = 0xFF9A9AA2;
-            p.textPrimary = 0xFFF5F5F7;
-            p.textSecondary = 0xFF9A9AA2;
-            p.accent = 0xFFF5F5F7;
-            p.switchTrackOn = 0xFFF5F5F7;
-            p.switchTrackOff = 0xFF35353C;
-            p.switchThumbOn = 0xFF0A0A0C;
-            p.switchThumbOff = 0xFFB8B8C0;
-            p.radioRingOff = 0xFF5A5A64;
-            p.btnBg = isAmoled ? 0xFF16161A : 0xFF25252B;
-            p.ripple = 0x20FFFFFF;
-        } else {
-            p.bg = 0xFFF4F4F6;
-            p.cardBg = 0xFFFFFFFF;
-            p.cardBorder = 0x16000000;
-            p.navBg = 0xFFFFFFFF;
-            p.navPillActive = 0xFF111114;
-            p.navTextActive = 0xFFFFFFFF;
-            p.navTextInactive = 0xFF64646E;
-            p.textPrimary = 0xFF111114;
-            p.textSecondary = 0xFF64646E;
-            p.accent = 0xFF111114;
-            p.switchTrackOn = 0xFF111114;
-            p.switchTrackOff = 0xFFCFCFD6;
-            p.switchThumbOn = 0xFFFFFFFF;
-            p.switchThumbOff = 0xFFFFFFFF;
-            p.radioRingOff = 0xFF9E9EA8;
-            p.btnBg = 0xFFE8E8EE;
-            p.ripple = 0x14000000;
-        }
-        return p;
-    }
-
-    private static int blend(int c1, int c2, float ratio) {
-        float inv = 1f - ratio;
-        int r = Math.round(Color.red(c1) * inv + Color.red(c2) * ratio);
-        int g = Math.round(Color.green(c1) * inv + Color.green(c2) * ratio);
-        int b = Math.round(Color.blue(c1) * inv + Color.blue(c2) * ratio);
-        return Color.rgb(r, g, b);
     }
 
     @SuppressWarnings("deprecation")
@@ -4011,13 +3857,7 @@ public class SettingsActivity extends Activity {
     }
 
     private org.json.JSONArray loadCustomGlassPresets() {
-        String raw = mPrefs.getString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, "");
-        if (raw == null || raw.isEmpty()) return new org.json.JSONArray();
-        try {
-            return new org.json.JSONArray(raw);
-        } catch (Throwable ignored) {
-            return new org.json.JSONArray();
-        }
+        return GlassPresetsStore.load(mPrefs);
     }
 
     private void showSaveCustomPresetDialog(final Runnable onSaved) {
@@ -4045,7 +3885,9 @@ public class SettingsActivity extends Activity {
                             name = "Preset " + (loadCustomGlassPresets().length() + 1);
                         }
                         if (name.length() > 32) name = name.substring(0, 32);
-                        saveCurrentAsCustomGlassPreset(name);
+                        GlassPresetsStore.saveCurrent(mPrefs, name,
+                                ALL_GLASS_BLUR_KEYS, ALL_GLASS_BLUR_DEFS,
+                                ALL_GLASS_OPACITY_KEYS, ALL_GLASS_BORDER_KEYS);
                         if (onSaved != null) onSaved.run();
                         Toast.makeText(SettingsActivity.this, s("glass_preset_saved"), Toast.LENGTH_SHORT).show();
                     }
@@ -4053,88 +3895,20 @@ public class SettingsActivity extends Activity {
                 .show();
     }
 
-    private void saveCurrentAsCustomGlassPreset(String name) {
-        try {
-            JSONObject obj = new JSONObject();
-            obj.put("name", name);
-            obj.put("tint", mPrefs.getString(BlurPrefs.KEY_GLASS_TINT_MODE, BlurPrefs.GLASS_TINT_NOTHING));
-            JSONObject bMap = new JSONObject();
-            for (int i = 0; i < ALL_GLASS_BLUR_KEYS.length; i++) {
-                bMap.put(ALL_GLASS_BLUR_KEYS[i], mPrefs.getInt(ALL_GLASS_BLUR_KEYS[i], ALL_GLASS_BLUR_DEFS[i]));
-            }
-            obj.put("blur", bMap);
-            JSONObject oMap = new JSONObject();
-            for (String k : ALL_GLASS_OPACITY_KEYS) {
-                oMap.put(k, mPrefs.getInt(k, BlurPrefs.DEFAULT_GLASS_OPACITY));
-            }
-            obj.put("opacity", oMap);
-            JSONObject bdMap = new JSONObject();
-            for (String k : ALL_GLASS_BORDER_KEYS) {
-                bdMap.put(k, mPrefs.getBoolean(k, BlurPrefs.DEFAULT_GLASS_BORDER));
-            }
-            obj.put("border", bdMap);
-
-            org.json.JSONArray arr = loadCustomGlassPresets();
-            arr.put(obj);
-            mPrefs.edit().putString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, arr.toString()).apply();
-        } catch (Throwable ignored) {}
-    }
-
     private void deleteCustomGlassPreset(int index) {
-        try {
-            org.json.JSONArray oldArr = loadCustomGlassPresets();
-            org.json.JSONArray newArr = new org.json.JSONArray();
-            for (int i = 0; i < oldArr.length(); i++) {
-                if (i != index) newArr.put(oldArr.get(i));
-            }
-            mPrefs.edit().putString(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS, newArr.toString()).apply();
-        } catch (Throwable ignored) {}
+        GlassPresetsStore.delete(mPrefs, index);
     }
 
     private void applyUniformGlassPreset(int blurPct, int opacityPct, List<Runnable> uiRefreshers) {
-        SharedPreferences.Editor ed = mPrefs.edit();
-        for (String k : ALL_GLASS_BLUR_KEYS) ed.putInt(k, blurPct);
-        for (String k : ALL_GLASS_OPACITY_KEYS) ed.putInt(k, opacityPct);
-        ed.apply();
+        GlassPresetsStore.applyUniform(this, mPrefs, ALL_GLASS_BLUR_KEYS, ALL_GLASS_OPACITY_KEYS, blurPct, opacityPct);
         for (Runnable r : uiRefreshers) r.run();
-        BlurPrefs.broadcastAll(this, mPrefs);
     }
 
     private void applyCustomGlassPreset(JSONObject obj, List<Runnable> uiRefreshers) {
-        if (obj == null) return;
-        SharedPreferences.Editor ed = mPrefs.edit();
-        String tint = obj.optString("tint", "");
-        if (BlurPrefs.GLASS_TINT_NOTHING.equals(tint) || BlurPrefs.GLASS_TINT_MATERIAL.equals(tint)) {
-            ed.putString(BlurPrefs.KEY_GLASS_TINT_MODE, tint);
-        }
-        JSONObject bMap = obj.optJSONObject("blur");
-        if (bMap != null) {
-            for (int i = 0; i < ALL_GLASS_BLUR_KEYS.length; i++) {
-                String k = ALL_GLASS_BLUR_KEYS[i];
-                if (bMap.has(k)) {
-                    ed.putInt(k, Math.max(0, Math.min(100, bMap.optInt(k, ALL_GLASS_BLUR_DEFS[i]))));
-                }
-            }
-        }
-        JSONObject oMap = obj.optJSONObject("opacity");
-        if (oMap != null) {
-            for (String k : ALL_GLASS_OPACITY_KEYS) {
-                if (oMap.has(k)) {
-                    ed.putInt(k, Math.max(0, Math.min(100, oMap.optInt(k, BlurPrefs.DEFAULT_GLASS_OPACITY))));
-                }
-            }
-        }
-        JSONObject bdMap = obj.optJSONObject("border");
-        if (bdMap != null) {
-            for (String k : ALL_GLASS_BORDER_KEYS) {
-                if (bdMap.has(k)) {
-                    ed.putBoolean(k, bdMap.optBoolean(k, BlurPrefs.DEFAULT_GLASS_BORDER));
-                }
-            }
-        }
-        ed.apply();
+        GlassPresetsStore.applyCustom(this, mPrefs, obj,
+                ALL_GLASS_BLUR_KEYS, ALL_GLASS_BLUR_DEFS,
+                ALL_GLASS_OPACITY_KEYS, ALL_GLASS_BORDER_KEYS);
         for (Runnable r : uiRefreshers) r.run();
-        BlurPrefs.broadcastAll(this, mPrefs);
     }
 
     private void addGlassMasterAllZonesCard(LinearLayout body, final List<Runnable> uiRefreshers) {
@@ -4460,104 +4234,12 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private static final java.util.Set<String> ALLOWED_BACKUP_KEYS = buildAllowedBackupKeys();
-
-    private static java.util.Set<String> buildAllowedBackupKeys() {
-        java.util.Set<String> s = new java.util.HashSet<>(java.util.Arrays.asList(BlurPrefs.ALL_KEYS));
-        s.add(BlurPrefs.KEY_ICON_GEN_ENABLED);
-        s.add(BlurPrefs.KEY_ICON_GEN_STYLE);
-        s.add(BlurPrefs.KEY_ICON_GEN_SCALE);
-        s.add(BlurPrefs.KEY_ICON_GEN_CONTRAST);
-        s.add(BlurPrefs.KEY_ICON_GEN_OVERRIDES);
-        s.add(BlurPrefs.KEY_GLASS_TINT_MODE);
-        s.add(BlurPrefs.KEY_GLASS_HUN_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_HUN_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_VOL_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_VOL_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_RECENTS_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_RECENTS_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_WIDGET_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_WIDGET_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_TOAST_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_TOAST_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_POWER_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_POWER_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_OVERLAY_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_OVERLAY_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_DRAWER_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_DRAWER_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_BACK_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_BACK_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_HOME_MENU_BLUR);
-        s.add(BlurPrefs.KEY_GLASS_HOME_MENU_OPACITY);
-        s.add(BlurPrefs.KEY_GLASS_HUN_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_VOL_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_RECENTS_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_WIDGET_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_TOAST_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_POWER_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_OVERLAY_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_DRAWER_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_BACK_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_HOME_MENU_BORDER);
-        s.add(BlurPrefs.KEY_GLASS_CUSTOM_PRESETS);
-        s.add(BlurPrefs.KEY_APP_THEME);
-        s.add(BlurPrefs.KEY_DARK_AMOLED);
-        s.add(BlurPrefs.KEY_MATERIAL_AMOLED);
-        s.add(BlurPrefs.KEY_APP_LANGUAGE);
-        return s;
-    }
-
     private void exportBackupToUri(final Uri uri) {
         final String verName = getVersionName();
         mIoExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                boolean ok = false;
-                try {
-                    JSONObject root = new JSONObject();
-                    root.put("app", "NothingLayer");
-                    root.put("version", verName);
-                    root.put("exported_at", System.currentTimeMillis());
-
-                    JSONObject prefsJson = new JSONObject();
-                    Map<String, ?> all = mPrefs.getAll();
-                    for (Map.Entry<String, ?> e : all.entrySet()) {
-                        String k = e.getKey();
-                        Object v = e.getValue();
-                        if (k == null || v == null || !ALLOWED_BACKUP_KEYS.contains(k)) continue;
-                        JSONObject item = new JSONObject();
-                        if (v instanceof Boolean) {
-                            item.put("t", "b");
-                            item.put("v", v);
-                        } else if (v instanceof Integer) {
-                            item.put("t", "i");
-                            item.put("v", v);
-                        } else if (v instanceof Long) {
-                            item.put("t", "l");
-                            item.put("v", v);
-                        } else if (v instanceof Float) {
-                            item.put("t", "f");
-                            item.put("v", ((Float) v).doubleValue());
-                        } else if (v instanceof String) {
-                            item.put("t", "s");
-                            item.put("v", v);
-                        } else {
-                            continue;
-                        }
-                        prefsJson.put(k, item);
-                    }
-                    root.put("prefs", prefsJson);
-
-                    byte[] bytes = root.toString(2).getBytes(StandardCharsets.UTF_8);
-                    try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
-                        if (os == null) throw new IllegalStateException("null stream");
-                        os.write(bytes);
-                        os.flush();
-                        ok = true;
-                    }
-                } catch (Throwable ignored) {}
-                final boolean success = ok;
+                final boolean success = PrefsBackupManager.exportToUri(SettingsActivity.this, mPrefs, verName, uri);
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
@@ -4576,105 +4258,25 @@ public class SettingsActivity extends Activity {
         mIoExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                try {
-                    final int maxBytes = 256 * 1024;
-                    java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-                    try (InputStream is = getContentResolver().openInputStream(uri)) {
-                        if (is == null) throw new IllegalStateException("null stream");
-                        byte[] buf = new byte[4096];
-                        int n;
-                        int total = 0;
-                        while ((n = is.read(buf)) != -1) {
-                            total += n;
-                            if (total > maxBytes) throw new IllegalStateException("backup too large");
-                            baos.write(buf, 0, n);
+                final boolean ok = PrefsBackupManager.importFromUri(SettingsActivity.this, mPrefs, uri);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (!ok) {
+                            Toast.makeText(SettingsActivity.this, s("backup_error"), Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        try {
+                            LiveIconGenerator.clearCache();
+                            BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
+                            rebuildUi();
+                            Toast.makeText(SettingsActivity.this, s("backup_import_ok"), Toast.LENGTH_SHORT).show();
+                        } catch (Throwable t) {
+                            Toast.makeText(SettingsActivity.this, s("backup_error"), Toast.LENGTH_SHORT).show();
                         }
                     }
-                    final JSONObject root = new JSONObject(baos.toString("UTF-8"));
-                    if (!"NothingLayer".equals(root.optString("app"))) {
-                        throw new IllegalStateException("wrong app");
-                    }
-                    final JSONObject prefsJson = root.getJSONObject("prefs");
-                    SharedPreferences.Editor ed = mPrefs.edit();
-                    for (String existingKey : mPrefs.getAll().keySet()) {
-                        if (existingKey != null && !existingKey.startsWith("_internal_")) {
-                            ed.remove(existingKey);
-                        }
-                    }
-                    Iterator<String> keys = prefsJson.keys();
-                    while (keys.hasNext()) {
-                        String k = keys.next();
-                        if (k == null || !ALLOWED_BACKUP_KEYS.contains(k)) continue;
-                        JSONObject item = prefsJson.optJSONObject(k);
-                        if (item == null) continue;
-                        String t = item.optString("t");
-                        if ("b".equals(t)) {
-                            ed.putBoolean(k, item.optBoolean("v"));
-                        } else if ("i".equals(t)) {
-                            int iv = item.optInt("v");
-                            if (BlurPrefs.KEY_ICON_GEN_SCALE.equals(k)) iv = Math.max(70, Math.min(130, iv));
-                            else if (BlurPrefs.KEY_ICON_GEN_CONTRAST.equals(k)
-                                    || k.endsWith("_opacity")
-                                    || (k.startsWith("glass_") && k.endsWith("_blur"))) iv = Math.max(0, Math.min(100, iv));
-                            else continue;
-                            ed.putInt(k, iv);
-                        } else if ("s".equals(t)) {
-                            String sv = item.optString("v", "");
-                            if (sv.length() > 16384) continue;
-                            if (BlurPrefs.KEY_GLASS_TINT_MODE.equals(k)) {
-                                if (!BlurPrefs.GLASS_TINT_NOTHING.equals(sv) && !BlurPrefs.GLASS_TINT_MATERIAL.equals(sv)) continue;
-                            } else if (BlurPrefs.KEY_ICON_GEN_STYLE.equals(k)) {
-                                if (!BlurPrefs.ICON_STYLE_MONOCHROME.equals(sv)
-                                        && !BlurPrefs.ICON_STYLE_COLOR_GLASS.equals(sv)
-                                        && !BlurPrefs.ICON_STYLE_SYSTEM.equals(sv)) continue;
-                            } else if (BlurPrefs.KEY_APP_THEME.equals(k)) {
-                                if (!BlurPrefs.THEME_SYSTEM.equals(sv) && !BlurPrefs.THEME_LIGHT.equals(sv)
-                                        && !BlurPrefs.THEME_DARK.equals(sv) && !BlurPrefs.THEME_MATERIAL.equals(sv)) continue;
-                            } else if (BlurPrefs.KEY_APP_LANGUAGE.equals(k)) {
-                                if (!BlurPrefs.LANG_SYSTEM.equals(sv) && !sv.matches("[a-z]{2}")) continue;
-                            } else if (BlurPrefs.KEY_ICON_GEN_OVERRIDES.equals(k)) {
-                                sv = LiveIconGenerator.serializeOverrides(LiveIconGenerator.parseOverrides(sv));
-                            } else if (BlurPrefs.KEY_GLASS_CUSTOM_PRESETS.equals(k)) {
-                                try {
-                                    sv = new org.json.JSONArray(sv).toString();
-                                } catch (Throwable ignored) {
-                                    continue;
-                                }
-                            } else {
-                                continue;
-                            }
-                            ed.putString(k, sv);
-                        }
-                    }
-                    final boolean committed = ed.commit();
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (isFinishing() || isDestroyed()) return;
-                            if (!committed) {
-                                Toast.makeText(SettingsActivity.this, s("backup_error"), Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            try {
-                                LiveIconGenerator.clearCache();
-                                BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
-                                rebuildUi();
-                                Toast.makeText(SettingsActivity.this, s("backup_import_ok"), Toast.LENGTH_SHORT).show();
-                            } catch (Throwable t) {
-                                Toast.makeText(SettingsActivity.this, s("backup_error"), Toast.LENGTH_SHORT).show();
-                            }
-                        }
-                    });
-                } catch (Throwable t) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (!isFinishing() && !isDestroyed()) {
-                                Toast.makeText(SettingsActivity.this, s("backup_error"), Toast.LENGTH_SHORT).show();
-                            }
-                        }
-                    });
-                }
+                });
             }
         });
     }
