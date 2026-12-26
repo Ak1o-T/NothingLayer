@@ -6781,6 +6781,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             private int mLastChipR = -1;
             private int mLastChipB = -1;
             private boolean mWasVisible = false;
+            private float mLastEffAlpha = -1f;
 
             @Override
             public boolean onPreDraw() {
@@ -6833,11 +6834,23 @@ public class XposedInit implements IXposedHookLoadPackage {
                             forceInvalidate = true;
                         }
                     } else if (!target.isAttachedToWindow() || !target.isShown()) {
+                        mWasVisible = false;
+                        mLastEffAlpha = 0f;
                         rfd.syncWindowBlurAlpha(0f);
                         rfd.hideWindowBlur();
                         return true;
                     } else {
                         rfd.syncWindowBlurAlpha(effAlpha);
+                        if (effAlpha <= 0.01f) {
+                            mWasVisible = false;
+                            mLastEffAlpha = 0f;
+                            return true;
+                        }
+                        if (!mWasVisible || Math.abs(effAlpha - mLastEffAlpha) > 0.02f) {
+                            mWasVisible = true;
+                            mLastEffAlpha = effAlpha;
+                            forceInvalidate = true;
+                        }
                     }
                 } else if (effAlpha <= 0.01f) {
                     return true;
