@@ -898,14 +898,109 @@ public final class AppDrawerGlassHooks {
         } catch (Throwable ignored) {}
     }
 
+    private static final Map<Object, WeakReference<View>> sLayoutManagerToRv =
+            Collections.synchronizedMap(new WeakHashMap<Object, WeakReference<View>>());
+    private static final Set<Class<?>> sHookedLayoutManagerClasses =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Class<?>, Boolean>()));
+    private static Method sGetLayoutManagerMethod;
+    private static boolean sGetLayoutManagerChecked;
+
+    private static void ensureLayoutManagerExtraSpaceHook(View rv) {
+        if (rv == null) return;
+        try {
+            if (!sGetLayoutManagerChecked) {
+                sGetLayoutManagerChecked = true;
+                sGetLayoutManagerMethod = findMethodSafe(rv.getClass(), "getLayoutManager");
+            }
+            if (sGetLayoutManagerMethod == null) return;
+            Object lm = sGetLayoutManagerMethod.invoke(rv);
+            if (lm == null) return;
+            sLayoutManagerToRv.put(lm, new WeakReference<>(rv));
+
+            Class<?> lmCls = lm.getClass();
+            if (sHookedLayoutManagerClasses.contains(lmCls)) return;
+
+            Method calcExtra = null;
+            Method getExtra = null;
+            Class<?> cur = lmCls;
+            while (cur != null && cur != Object.class) {
+                for (Method m : cur.getDeclaredMethods()) {
+                    String mn = m.getName();
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (calcExtra == null && "calculateExtraLayoutSpace".equals(mn)
+                            && pts.length == 2 && pts[1] == int[].class) {
+                        calcExtra = m;
+                    } else if (getExtra == null && "getExtraLayoutSpace".equals(mn)
+                            && pts.length == 1 && m.getReturnType() == int.class) {
+                        getExtra = m;
+                    }
+                }
+                if (calcExtra != null) break;
+                cur = cur.getSuperclass();
+            }
+
+            if (calcExtra != null) {
+                Class<?> declCls = calcExtra.getDeclaringClass();
+                if (sHookedLayoutManagerClasses.add(declCls)) {
+                    XposedBridge.hookMethod(calcExtra, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (!sPrefEnabled || param.args == null || param.args.length < 2
+                                    || !(param.args[1] instanceof int[])) {
+                                return;
+                            }
+                            WeakReference<View> rvRef = sLayoutManagerToRv.get(param.thisObject);
+                            View targetRv = (rvRef != null) ? rvRef.get() : null;
+                            if (targetRv == null) return;
+                            int padB = targetRv.getPaddingBottom();
+                            if (padB > 0) {
+                                int[] space = (int[]) param.args[1];
+                                int minExtra = padB + 16;
+                                if (space.length >= 2 && space[1] < minExtra) {
+                                    space[1] = minExtra;
+                                }
+                            }
+                        }
+                    });
+                    Log.i(TAG, "Hooked " + declCls.getSimpleName() + ".calculateExtraLayoutSpace for bottom unclip");
+                }
+                sHookedLayoutManagerClasses.add(lmCls);
+            } else if (getExtra != null) {
+                Class<?> declCls = getExtra.getDeclaringClass();
+                if (sHookedLayoutManagerClasses.add(declCls)) {
+                    XposedBridge.hookMethod(getExtra, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (!sPrefEnabled || !(param.getResult() instanceof Integer)) return;
+                            WeakReference<View> rvRef = sLayoutManagerToRv.get(param.thisObject);
+                            View targetRv = (rvRef != null) ? rvRef.get() : null;
+                            if (targetRv == null) return;
+                            int padB = targetRv.getPaddingBottom();
+                            if (padB > 0) {
+                                int curExtra = (Integer) param.getResult();
+                                int minExtra = padB + 16;
+                                if (curExtra < minExtra) {
+                                    param.setResult(minExtra);
+                                }
+                            }
+                        }
+                    });
+                    Log.i(TAG, "Hooked " + declCls.getSimpleName() + ".getExtraLayoutSpace for bottom unclip");
+                }
+                sHookedLayoutManagerClasses.add(lmCls);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static void unclipForFloatingSearch(View rv) {
         if (!(rv instanceof ViewGroup)) return;
-        ViewGroup vg = (ViewGroup) rv;
+        final ViewGroup vg = (ViewGroup) rv;
         if (vg.getTag(TAG_ORIG_CLIP_PADDING) == null) {
             vg.setTag(TAG_ORIG_CLIP_PADDING, vg.getClipToPadding());
         }
         // Only unclip padding (keeps top edge cleanly clipped below the status bar!)
         vg.setClipToPadding(false);
+        ensureLayoutManagerExtraSpaceHook(vg);
 
         // Move bottomMargin into paddingBottom so apps_list_view extends to the very bottom of the screen
         // behind the floating search pill (eliminating the horizontal seam under the pill) while keeping scroll room.
@@ -924,6 +1019,7 @@ public final class AppDrawerGlassHooks {
                     @Override
                     public void run() {
                         if (!sPrefEnabled) return;
+                        ensureLayoutManagerExtraSpaceHook(vg);
                         ViewGroup.LayoutParams curLp = vg.getLayoutParams();
                         if (curLp instanceof ViewGroup.MarginLayoutParams) {
                             ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) curLp;
