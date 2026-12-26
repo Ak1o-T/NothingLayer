@@ -182,12 +182,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     private static Method sIsShowNoBackgroundMethod = null;
     private static Method sGetActualHeightMethod = null;
-    private static Method sCreateBackgroundBlurDrawableMethod = null;
-    private static Method sSetBlurRadiusMethod = null;
-    private static Method sSetCornerRadiusMethod = null;
-    private static Method sSetCornerRadiusSingleMethod = null;
     private static Method sGetNormalColorMethod = null;
-    private static Method sGetViewRootImplMethod = null;
     private static Method sGetFlagsMethod = null;
     private static Method sNsslIsExpandedMethod = null;
 
@@ -200,7 +195,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static Method sIsColorizedMethod = null;
     private static Method sGetTopCornerRadiusMethod = null;
     private static Method sGetBottomCornerRadiusMethod = null;
-    private static Method sSetColorMethod = null;
     private static Method sGetOutlineRectMethod = null;
     private static Method sGetOutlineAlphaMethod = null;
     private static Method sHasCustomOutlineMethod = null;
@@ -1232,7 +1226,6 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         // 4. Hook Volume Dialog (Android 17 / Nothing OS 5.0 volume architecture)
-        ensureBlurReflection(cl);
         VolumeGlassHooks.initSystemUI(cl);
 
         // 5. Hook Notifications for Lockscreen & Heads-Up Frosted Blur Style
@@ -2098,20 +2091,6 @@ public class XposedInit implements IXposedHookLoadPackage {
             try { sOnKeyguardField = notifBgClass.getDeclaredField("mOnKeyguard"); sOnKeyguardField.setAccessible(true); } catch (Throwable ignored) {}
             try { sBackgroundField = notifBgClass.getDeclaredField("mBackground"); sBackgroundField.setAccessible(true); } catch (Throwable ignored) {}
             try { sCornerRadiiField = notifBgClass.getDeclaredField("mCornerRadii"); sCornerRadiiField.setAccessible(true); } catch (Throwable ignored) {}
-            try { sGetViewRootImplMethod = View.class.getMethod("getViewRootImpl"); sGetViewRootImplMethod.setAccessible(true); } catch (Throwable ignored) {}
-
-            try {
-                Class<?> bbdCls = cl.loadClass("com.android.internal.graphics.drawable.BackgroundBlurDrawable");
-                try { sSetBlurRadiusMethod = bbdCls.getMethod("setBlurRadius", int.class); sSetBlurRadiusMethod.setAccessible(true); } catch (Throwable ignored) {}
-                try { sSetCornerRadiusMethod = bbdCls.getMethod("setCornerRadius", float.class, float.class, float.class, float.class); sSetCornerRadiusMethod.setAccessible(true); } catch (Throwable ignored) {}
-                try { sSetCornerRadiusSingleMethod = bbdCls.getMethod("setCornerRadius", float.class); sSetCornerRadiusSingleMethod.setAccessible(true); } catch (Throwable ignored) {}
-                try { sSetColorMethod = bbdCls.getMethod("setColor", int.class); sSetColorMethod.setAccessible(true); } catch (Throwable ignored) {}
-            } catch (Throwable ignored) {}
-            try {
-                Class<?> vriCls = cl.loadClass("android.view.ViewRootImpl");
-                sCreateBackgroundBlurDrawableMethod = vriCls.getMethod("createBackgroundBlurDrawable");
-                sCreateBackgroundBlurDrawableMethod.setAccessible(true);
-            } catch (Throwable ignored) {}
 
             XC_MethodHook rowExpansionHook = new XC_MethodHook() {
                 @Override
@@ -3050,36 +3029,6 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
     }
 
-    private static void ensureBlurReflection(ClassLoader cl) {
-        if (sCreateBackgroundBlurDrawableMethod != null && sSetBlurRadiusMethod != null && sSetCornerRadiusSingleMethod != null) return;
-        try {
-            if (sGetViewRootImplMethod == null) {
-                try {
-                    sGetViewRootImplMethod = View.class.getMethod("getViewRootImpl");
-                    sGetViewRootImplMethod.setAccessible(true);
-                } catch (Throwable ignored) {}
-            }
-            if (sCreateBackgroundBlurDrawableMethod == null) {
-                try {
-                    Class<?> vriCls = (cl != null) ? cl.loadClass("android.view.ViewRootImpl") : Class.forName("android.view.ViewRootImpl");
-                    sCreateBackgroundBlurDrawableMethod = vriCls.getMethod("createBackgroundBlurDrawable");
-                    sCreateBackgroundBlurDrawableMethod.setAccessible(true);
-                } catch (Throwable ignored) {}
-            }
-            if (sSetBlurRadiusMethod == null || sSetCornerRadiusSingleMethod == null) {
-                try {
-                    Class<?> bbdCls = (cl != null) ? cl.loadClass("com.android.internal.graphics.drawable.BackgroundBlurDrawable") : Class.forName("com.android.internal.graphics.drawable.BackgroundBlurDrawable");
-                    try { sSetBlurRadiusMethod = bbdCls.getMethod("setBlurRadius", int.class); sSetBlurRadiusMethod.setAccessible(true); } catch (Throwable ignored) {}
-                    try { sSetCornerRadiusMethod = bbdCls.getMethod("setCornerRadius", float.class, float.class, float.class, float.class); sSetCornerRadiusMethod.setAccessible(true); } catch (Throwable ignored) {}
-                    try { sSetCornerRadiusSingleMethod = bbdCls.getMethod("setCornerRadius", float.class); sSetCornerRadiusSingleMethod.setAccessible(true); } catch (Throwable ignored) {}
-                    try { sSetColorMethod = bbdCls.getMethod("setColor", int.class); sSetColorMethod.setAccessible(true); } catch (Throwable ignored) {}
-                } catch (Throwable ignored) {}
-            }
-        } catch (Throwable t) {
-            Log.e(TAG, "ensureBlurReflection error: " + t.getMessage());
-        }
-    }
-
     private static void onStatusBarStateChanged(int oldState, int newState) {
         sStatusBarStateResolved = true;
         if (sStatusBarState == newState && oldState == newState) return;
@@ -3391,31 +3340,18 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         Context ctx = bgView.getContext();
-        ensureBlurReflection(ctx != null ? ctx.getClassLoader() : null);
 
         // 1. Get or create BackgroundBlurDrawable for live window background blur (SurfaceFlinger)
         Drawable blurDrawable = (Drawable) bgView.getTag(TAG_KEY_BLUR_DRAWABLE);
-        if (blurDrawable == null && sCreateBackgroundBlurDrawableMethod != null) {
-            Object vri = null;
-            if (sGetViewRootImplMethod != null) {
-                try { vri = sGetViewRootImplMethod.invoke(bgView); } catch (Throwable ignored) {}
+        if (blurDrawable == null) {
+            ClassLoader bcl = (ctx != null) ? ctx.getClassLoader() : null;
+            Drawable created = HookUtils.createBackgroundBlurDrawable(bgView, bcl);
+            if (created == null && row != null) {
+                created = HookUtils.createBackgroundBlurDrawable(row, bcl);
             }
-            if (vri == null && bgView.getRootView() != null && sGetViewRootImplMethod != null) {
-                try { vri = sGetViewRootImplMethod.invoke(bgView.getRootView()); } catch (Throwable ignored) {}
-            }
-            if (vri == null && row != null && sGetViewRootImplMethod != null) {
-                try { vri = sGetViewRootImplMethod.invoke(row); } catch (Throwable ignored) {}
-            }
-            if (vri != null) {
-                try {
-                    Object created = sCreateBackgroundBlurDrawableMethod.invoke(vri);
-                    if (created instanceof Drawable) {
-                        blurDrawable = (Drawable) created;
-                        bgView.setTag(TAG_KEY_BLUR_DRAWABLE, blurDrawable);
-                    }
-                } catch (Throwable t) {
-                    Log.e(TAG, "Failed creating BackgroundBlurDrawable for HUN: " + t);
-                }
+            if (created != null) {
+                blurDrawable = created;
+                bgView.setTag(TAG_KEY_BLUR_DRAWABLE, blurDrawable);
             }
         }
 
@@ -3467,26 +3403,14 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                 Integer lastBlurR = (Integer) bgView.getTag(TAG_KEY_LAST_BLUR_RADIUS);
                 if (lastBlurR == null || lastBlurR != blurRadius) {
-                    if (sSetBlurRadiusMethod != null) {
-                        try { sSetBlurRadiusMethod.invoke(blurDrawable, blurRadius); } catch (Throwable ignored) {}
-                    }
+                    HookUtils.setBlurRadius(blurDrawable, blurRadius);
                     bgView.setTag(TAG_KEY_LAST_BLUR_RADIUS, blurRadius);
                 }
 
                 float[] lastCorners = (float[]) bgView.getTag(TAG_KEY_LAST_CORNER_RADII);
                 if (lastCorners == null || Math.abs(lastCorners[0] - effTopRadius) > 0.25f
                         || Math.abs(lastCorners[1] - effBottomRadius) > 0.25f) {
-                    if (sSetCornerRadiusMethod != null) {
-                        try {
-                            sSetCornerRadiusMethod.invoke(blurDrawable, effTopRadius, effTopRadius, effBottomRadius, effBottomRadius);
-                        } catch (Throwable ignored) {
-                            if (sSetCornerRadiusSingleMethod != null) {
-                                try { sSetCornerRadiusSingleMethod.invoke(blurDrawable, effTopRadius); } catch (Throwable ignored2) {}
-                            }
-                        }
-                    } else if (sSetCornerRadiusSingleMethod != null) {
-                        try { sSetCornerRadiusSingleMethod.invoke(blurDrawable, effTopRadius); } catch (Throwable ignored) {}
-                    }
+                    HookUtils.setBlurCornerRadii(blurDrawable, effTopRadius, effTopRadius, effBottomRadius, effBottomRadius);
                     if (lastCorners == null) {
                         lastCorners = new float[2];
                         bgView.setTag(TAG_KEY_LAST_CORNER_RADII, lastCorners);
@@ -5211,8 +5135,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         sLauncherInitializing = true;
         try {
 
-        // 1. Initialize BackgroundBlurDrawable & LucentColorUtils reflection in com.nothing.launcher
-        ensureBlurReflection(cl);
+        // 1. Initialize LucentColorUtils & frosted widget hooks in com.nothing.launcher
         hookFrostedWidgets(cl);
         try {
             Class<?> lucentCls = cl.loadClass("com.nothing.commBase.lucent.LucentColorUtils");

@@ -243,14 +243,6 @@ public final class GlassStyleConfig {
     }
 
     /**
-     * Light-theme glyph/foreground ink matching Nothing OS Date widget digits
-     * (com.nothing.hearthstone color/date_date_text_color = #CC06070C).
-     */
-    public static int getLightGlyphColor(Context ctx) {
-        return LIGHT_GLYPH_COLOR;
-    }
-
-    /**
      * Computes adaptive neutral foreground color (text & monochrome icons) for frosted glass surfaces:
      * - Dark effective background: Nothing OS Date-widget ink (#F5F2F3F7).
      * - Light effective background: Nothing OS Date-widget ink (#CC06070C).
