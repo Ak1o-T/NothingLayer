@@ -3335,7 +3335,8 @@ public class SettingsActivity extends Activity {
                 new ToggleItem[]{
                         new ToggleItem(BlurPrefs.KEY_RECENTS_PILL, s("rec_pill_t"), null),
                         new ToggleItem(BlurPrefs.KEY_RECENTS_MENU, s("rec_menu_t"), null),
-                        new ToggleItem(BlurPrefs.KEY_RECENTS_CLEAR_ALL, s("rec_clear_t"), null)
+                        new ToggleItem(BlurPrefs.KEY_RECENTS_CLEAR_ALL, s("rec_clear_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_APP_TRANSITION_BLUR, s("app_trans_blur_t"), null)
                 },
                 new String[]{BlurPrefs.KEY_GLASS_RECENTS_BLUR},
                 BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR, 100, "%",
