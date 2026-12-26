@@ -823,6 +823,7 @@ public class IconsBlurHook {
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook Workspace: " + t.getMessage());
         }
+        hookFolderIconCovers(cl);
 
         // 3. Hook PagedView and FolderPagedView scrolling & transitions for 120 FPS continuous swiping (Workspace + Folders)
         try {
@@ -1831,35 +1832,9 @@ public class IconsBlurHook {
                             } catch (Throwable ignored) {}
                         }
 
-                        // Never render a backdrop for BubbleTextView inside FolderIcon (desktop closed folder preview),
-                        // but align monochrome folder cover glyphs in light mode to the Date-widget ink color.
+                        // Never render a backdrop for BubbleTextView inside FolderIcon (desktop closed folder preview)
                         ViewParent parent = view.getParent();
                         if (parent != null && parent.getClass().getName().contains("FolderIcon")) {
-                            if (sPrefFolderBlur && view.getWidth() > 0 && view.getHeight() > 0
-                                    && (view.getText() == null || view.getText().length() == 0)) {
-                                boolean coverDark = HookUtils.isDarkMode(view.getContext());
-                                PorterDuffColorFilter coverFilter = coverDark ? null : getGlyphFilter(view.getContext(), false);
-                                Drawable[] cds = view.getCompoundDrawables();
-                                if (cds != null) {
-                                    for (Drawable cd : cds) {
-                                        if (cd != null && !(cd instanceof ColorDrawable) && !(cd instanceof GradientDrawable)) {
-                                            if (!coverDark) {
-                                                if (cd.getColorFilter() != coverFilter) cd.setColorFilter(coverFilter);
-                                            } else if (cd.getColorFilter() == sCachedLightGlyphFilter) {
-                                                cd.setColorFilter(null);
-                                            }
-                                        }
-                                    }
-                                }
-                                Drawable bg = view.getBackground();
-                                if (bg != null && !(bg instanceof ColorDrawable) && !(bg instanceof GradientDrawable)) {
-                                    if (!coverDark) {
-                                        if (bg.getColorFilter() != coverFilter) bg.setColorFilter(coverFilter);
-                                    } else if (bg.getColorFilter() == sCachedLightGlyphFilter) {
-                                        bg.setColorFilter(null);
-                                    }
-                                }
-                            }
                             return;
                         }
 
@@ -2859,6 +2834,99 @@ public class IconsBlurHook {
      * Clears cached bounds and backdrop offsets of every BubbleTextView inside the folder
      * so that all draws use the real on-screen position (never stale desktop positions).
      */
+    private static volatile Field[] sFolderCoverDrawableFields = null;
+    private static volatile boolean sFolderCoverFieldsScanned = false;
+
+    private static void tintFolderCoverDrawable(Drawable d, boolean isDark, PorterDuffColorFilter lightFilter) {
+        if (d == null || d instanceof ColorDrawable || d instanceof GradientDrawable) return;
+        String cn = d.getClass().getName();
+        if (cn.contains("FrostedBackdrop") || cn.contains("PreviewBackground") || cn.contains("RippleDrawable")) return;
+        if (!isDark) {
+            if (d.getColorFilter() != lightFilter) d.setColorFilter(lightFilter);
+        } else if (d.getColorFilter() == sCachedLightGlyphFilter) {
+            d.setColorFilter(null);
+        }
+    }
+
+    private static void hookFolderIconCovers(ClassLoader cl) {
+        try {
+            Class<?> folderIconCls = XposedHelpers.findClass("com.android.launcher3.folder.FolderIcon", cl);
+            XC_MethodHook coverHook = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!sPrefFolderBlur || !(param.thisObject instanceof ViewGroup)) return;
+                    ViewGroup fi = (ViewGroup) param.thisObject;
+                    Context ctx = fi.getContext();
+                    if (ctx == null) return;
+                    boolean isDark = HookUtils.isDarkMode(ctx);
+                    PorterDuffColorFilter lightFilter = isDark ? null : getGlyphFilter(ctx, false);
+
+                    // 1. Scan child cover view (Nothing OS uses a square TextView/ImageView child for cover glyph)
+                    int fiH = fi.getHeight();
+                    for (int i = 0; i < fi.getChildCount(); i++) {
+                        View c = fi.getChildAt(i);
+                        if (c == null || c.getVisibility() != View.VISIBLE) continue;
+                        if (fiH > 0 && c.getHeight() < fiH / 2) continue; // skip folder_icon_name label
+                        if (c instanceof TextView) {
+                            TextView tv = (TextView) c;
+                            if (tv.getText() != null && tv.getText().length() > 0) continue; // preserve emoji/text covers
+                            Drawable[] cds = tv.getCompoundDrawables();
+                            if (cds != null) {
+                                for (Drawable cd : cds) tintFolderCoverDrawable(cd, isDark, lightFilter);
+                            }
+                            Drawable[] rcds = tv.getCompoundDrawablesRelative();
+                            if (rcds != null) {
+                                for (Drawable cd : rcds) tintFolderCoverDrawable(cd, isDark, lightFilter);
+                            }
+                            tintFolderCoverDrawable(tv.getBackground(), isDark, lightFilter);
+                            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                                tintFolderCoverDrawable(tv.getForeground(), isDark, lightFilter);
+                            }
+                        } else if (c instanceof ImageView) {
+                            tintFolderCoverDrawable(((ImageView) c).getDrawable(), isDark, lightFilter);
+                        }
+                    }
+
+                    // 2. Also check cached Drawable fields on FolderIcon itself (e.g. mCoverDrawable)
+                    if (!sFolderCoverFieldsScanned) {
+                        sFolderCoverFieldsScanned = true;
+                        java.util.ArrayList<Field> found = new java.util.ArrayList<>();
+                        Class<?> cur = fi.getClass();
+                        while (cur != null && cur != ViewGroup.class && cur != Object.class) {
+                            for (Field f : cur.getDeclaredFields()) {
+                                if (Drawable.class.isAssignableFrom(f.getType())) {
+                                    String fn = f.getName().toLowerCase(java.util.Locale.ROOT);
+                                    if (!fn.contains("background") && !fn.contains("frosted") && !fn.contains("dot")) {
+                                        f.setAccessible(true);
+                                        found.add(f);
+                                    }
+                                }
+                            }
+                            cur = cur.getSuperclass();
+                        }
+                        sFolderCoverDrawableFields = found.toArray(new Field[0]);
+                    }
+                    Field[] fields = sFolderCoverDrawableFields;
+                    if (fields != null) {
+                        for (Field f : fields) {
+                            try {
+                                Object val = f.get(fi);
+                                if (val instanceof Drawable) {
+                                    tintFolderCoverDrawable((Drawable) val, isDark, lightFilter);
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                    }
+                }
+            };
+            XposedBridge.hookAllMethods(folderIconCls, "dispatchDraw", coverHook);
+            XposedBridge.hookAllMethods(folderIconCls, "onDraw", coverHook);
+            Log.i(TAG, "Hooked FolderIcon cover glyphs for light-mode ink alignment");
+        } catch (Throwable t) {
+            Log.w(TAG, "FolderIcon cover hook skipped: " + t.getMessage());
+        }
+    }
+
     private static void resetFolderIconBackdrops(ViewGroup vg) {
         if (vg == null) return;
         try {
