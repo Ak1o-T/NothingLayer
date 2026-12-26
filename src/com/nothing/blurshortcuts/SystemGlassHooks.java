@@ -1033,8 +1033,8 @@ public final class SystemGlassHooks {
                 hideBlur();
             }
 
-            // 2. Adaptive frosted glass tint
-            int baseColor = isDark ? 0xA81E1E22 : 0xB8F5F5F7;
+            // 2. Adaptive frosted glass tint (unified density matching HUN / Volume / Recents)
+            int baseColor = isDark ? 0x6618181B : 0x5CF2F3F7;
             int opPct = (mKind == KIND_POWER_MENU) ? GlassStyleConfig.sPowerOpacity
                     : ((mKind == KIND_OVERLAY) ? GlassStyleConfig.sOverlayOpacity : GlassStyleConfig.sToastOpacity);
             int tinted = GlassStyleConfig.adjustTintColor(ctx, baseColor, isDark, opPct);

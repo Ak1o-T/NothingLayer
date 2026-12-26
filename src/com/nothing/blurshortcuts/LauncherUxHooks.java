@@ -1035,8 +1035,8 @@ public final class LauncherUxHooks {
                 mFrostedDrawable.draw(canvas);
             }
 
-            // 2. Flat translucent frosted tint (Nothing / Material You + Home Menu density)
-            int baseTint = isDark ? 0x661C1D21 : 0x70F2F3F7;
+            // 2. Subtle frosted tint adjustment (FrostedBackdropDrawable already provides the base Lucent + Material You layer)
+            int baseTint = isDark ? 0x1A18181B : 0x1EF2F3F7;
             int frostedTint = GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sHomeMenuOpacity);
             int tintA = Math.max(0, Math.min(255, Math.round(Color.alpha(frostedTint) * alphaF)));
             if (tintA > 0) {
@@ -1044,7 +1044,7 @@ public final class LauncherUxHooks {
                 canvas.drawRect(b, mTintPaint);
             }
             if (mInnerTone) {
-                int hl = isDark ? 0x44000000 : 0x48FFFFFF;
+                int hl = isDark ? 0x2E000000 : 0x36FFFFFF;
                 int hlA = Math.max(0, Math.min(255, Math.round(Color.alpha(hl) * alphaF)));
                 if (hlA > 0) {
                     mTintPaint.setColor((hl & 0x00FFFFFF) | (hlA << 24));
