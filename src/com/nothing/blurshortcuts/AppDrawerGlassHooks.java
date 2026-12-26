@@ -204,6 +204,15 @@ public final class AppDrawerGlassHooks {
     private static volatile long sLastScrollInvalidateUptime = 0L;
     private static volatile long sLastProgressInvalidateUptime = 0L;
     private static volatile float sLastDrawerProgress = 1.0f;
+    private static volatile boolean sDeferSearchBlurUntilPosted = false;
+    private static final Runnable sPostSettleSearchBlurRunnable = new Runnable() {
+        @Override
+        public void run() {
+            sDeferSearchBlurUntilPosted = false;
+            sSearchBlurNodeDirty = true;
+            invalidateSearchBarLayer();
+        }
+    };
     private static WeakReference<View> sLastTrackedSearchComposeRef = new WeakReference<>(null);
     private static WeakReference<View> sLastTrackedSearchListComposeRef = new WeakReference<>(null);
     private static final int[] sTmpPrLoc = new int[2];
@@ -626,13 +635,17 @@ public final class AppDrawerGlassHooks {
                     return;
                 }
                 boolean settled = (prog <= 0.005f || prog >= 0.995f);
+                if (!settled) {
+                    sDeferSearchBlurUntilPosted = true;
+                }
                 long now = android.os.SystemClock.uptimeMillis();
                 if (!settled && (now - sLastProgressInvalidateUptime) < 16L) {
                     return;
                 }
                 sLastProgressInvalidateUptime = now;
                 if (prog <= 0.005f) {
-                    sSearchBlurNodeDirty = true;
+                    sMainHandler.removeCallbacks(sPostSettleSearchBlurRunnable);
+                    sMainHandler.post(sPostSettleSearchBlurRunnable);
                 }
                 IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
                 synchronized (sRecyclerViews) {
@@ -1786,7 +1799,8 @@ public final class AppDrawerGlassHooks {
                                 boolean drawerTransitioning = (sLastDrawerProgress > 0.02f && sLastDrawerProgress < 0.98f);
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
                                 boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 32L);
-                                boolean needRecord = !drawerTransitioning && (!hasDisplayList || sizeOrBlurChanged
+                                boolean needRecord = !drawerTransitioning && !sDeferSearchBlurUntilPosted
+                                        && (!hasDisplayList || sizeOrBlurChanged
                                         || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk));
 
                                 if (needRecord) {
@@ -1794,18 +1808,22 @@ public final class AppDrawerGlassHooks {
                                     if (sSearchBlurNode == null) {
                                         sSearchBlurNode = new RenderNode("NothingLayerSearchBlur");
                                     }
-                                    sSearchBlurNode.setPosition(0, 0, iw, ih);
-                                    RecordingCanvas rc = sSearchBlurNode.beginRecording(iw, ih);
+                                    final float ds = GlassStyleConfig.SNAPSHOT_BLUR_DOWNSCALE;
+                                    int nodeW = Math.max(1, Math.round(iw * ds));
+                                    int nodeH = Math.max(1, Math.round(ih * ds));
+                                    sSearchBlurNode.setPosition(0, 0, nodeW, nodeH);
+                                    RecordingCanvas rc = sSearchBlurNode.beginRecording(nodeW, nodeH);
                                     try {
-                                        rc.clipRect(0, 0, iw, ih);
-                                        // Foreground content behind pill (base wallpaper backdrop is drawn live on nativeCanvas):
+                                        rc.clipRect(0, 0, nodeW, nodeH);
+                                        // Foreground content behind pill (4x downscaled for ~16x faster GPU blur):
                                         // 1. Draw appsView (Smart Drawer / Default List icons when visible)
                                         if (appsView.getVisibility() == View.VISIBLE && appsView.getAlpha() > 0.05f) {
                                             float appsAlpha = appsView.getAlpha();
                                             int layerSave = (appsAlpha < 0.99f)
-                                                    ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(appsAlpha * 255f))
+                                                    ? rc.saveLayerAlpha(0f, 0f, nodeW, nodeH, Math.round(appsAlpha * 255f))
                                                     : rc.save();
-                                            rc.clipRect(0, 0, iw, ih);
+                                            rc.clipRect(0, 0, nodeW, nodeH);
+                                            rc.scale(ds, ds);
                                             rc.translate(relX, relY);
                                             appsView.draw(rc);
                                             rc.restoreToCount(layerSave);
@@ -1815,9 +1833,10 @@ public final class AppDrawerGlassHooks {
                                             float listAlpha = activeSearchList.getAlpha();
                                             if (listAlpha > 0.05f) {
                                                 int layerSave = (listAlpha < 0.99f)
-                                                        ? rc.saveLayerAlpha(0f, 0f, iw, ih, Math.round(listAlpha * 255f))
+                                                        ? rc.saveLayerAlpha(0f, 0f, nodeW, nodeH, Math.round(listAlpha * 255f))
                                                         : rc.save();
-                                                rc.clipRect(0, 0, iw, ih);
+                                                rc.clipRect(0, 0, nodeW, nodeH);
+                                                rc.scale(ds, ds);
                                                 rc.translate(listRelX, listRelY);
                                                 activeSearchList.draw(rc);
                                                 rc.restoreToCount(layerSave);
@@ -1827,11 +1846,11 @@ public final class AppDrawerGlassHooks {
                                         sSearchBlurNode.endRecording();
                                     }
                                     if (sizeOrBlurChanged || !hasDisplayList) {
-                                        float blurPx = Math.max(0f, GlassStyleConfig.sDrawerBlurDp * density);
-                                        if (blurPx < 1.0f) {
+                                        float blurPx = Math.max(0f, GlassStyleConfig.sDrawerBlurDp * density * ds);
+                                        if (blurPx < 0.5f) {
                                             sCachedSearchBlurEffect = null;
                                             sCachedSearchBlurPx = 0f;
-                                        } else if (sCachedSearchBlurEffect == null || Math.abs(blurPx - sCachedSearchBlurPx) > 0.25f) {
+                                        } else if (sCachedSearchBlurEffect == null || Math.abs(blurPx - sCachedSearchBlurPx) > 0.15f) {
                                             sCachedSearchBlurEffect = GlassStyleConfig.createRecentsBlurEffect(blurPx);
                                             sCachedSearchBlurPx = blurPx;
                                         }
@@ -1879,7 +1898,10 @@ public final class AppDrawerGlassHooks {
                                     baseD.draw(nativeCanvas);
                                 }
                                 if (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList()) {
+                                    int ns = nativeCanvas.save();
+                                    nativeCanvas.scale(GlassStyleConfig.SNAPSHOT_BLUR_UPSCALE, GlassStyleConfig.SNAPSHOT_BLUR_UPSCALE);
                                     nativeCanvas.drawRenderNode(sSearchBlurNode);
+                                    nativeCanvas.restoreToCount(ns);
                                 }
 
                                 // Translucent frosted glass tint (light enough in Light Theme so icons & photos shine through cleanly)
