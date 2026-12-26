@@ -20,7 +20,7 @@ import java.util.Map;
  * Built-in real-time icon generator for Nothing OS frosted glass icons.
  *
  * Shared between SettingsActivity (live preview & per-app studio) and IconsBlurHook
- * (inside com.nothing.launcher) so what you see in the app matches the home screen 1:1.
+ * (inside com.nothing.launcher) so what you see in the app matches the home screen.
  *
  * Pipeline:
  * 1. Native Android 13+ AdaptiveIconDrawable.getMonochrome() when available (sharpest vector glyph).
@@ -571,7 +571,7 @@ public final class LiveIconGenerator {
 
     /**
      * Converts a foreground icon bitmap into a crisp Nothing OS monochrome glyph (pure white + alpha)
-     * while preserving internal luminance contrast (so symbols inside colored shapes stay readable!).
+     * while preserving internal luminance contrast (so symbols inside colored shapes stay readable).
      */
     private static Bitmap extractDetailPreservingMonochrome(Bitmap src, int contrastPct) {
         int w = src.getWidth();
@@ -605,7 +605,7 @@ public final class LiveIconGenerator {
         double stdLum = Math.sqrt(Math.max(0.0, (sumLumSq / visibleCount) - meanLum * meanLum));
         int lumRange = maxLum - minLum;
 
-        // If the foreground is already a simple flat single-tone logo (low variance), keep its clean silhouette!
+        // If the foreground is already a simple flat single-tone logo (low variance), keep its clean silhouette
         // If it has strong internal luminance contrast (e.g., white play triangle inside red rounded rect),
         // carve out the contrasting detail so the glyph looks authentic and recognizable on frosted glass.
         boolean hasInternalDetails = (stdLum > 26.0 && lumRange > 70);
@@ -676,7 +676,7 @@ public final class LiveIconGenerator {
 
     /**
      * Crops to the visible bounding box and centers/scales the glyph to match the user's
-     * target scalePct (100% -> 56% of icon diameter, cleanly balanced on circular frosted glass).
+     * target scalePct (100% -> 56% of icon diameter, sized for circular frosted glass).
      * Applies a bounded blend toward the alpha center-of-mass so asymmetric icons (e.g. Telegram)
      * appear optically centered without pushing edges near the circular rim.
      */

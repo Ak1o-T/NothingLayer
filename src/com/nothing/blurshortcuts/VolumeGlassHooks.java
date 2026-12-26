@@ -209,7 +209,7 @@ public final class VolumeGlassHooks {
             Log.e(TAG, "VolumeDialogImpl hook check: " + t.getMessage());
         }
 
-        // Hook NTVolumeDialogSlidersViewBinder (Nothing OS custom slider view binder — bind/init only)
+        // Hook NTVolumeDialogSlidersViewBinder (Nothing OS custom slider view binder - bind/init only)
         try {
             Class<?> ntSlidersBinderCls = cl.loadClass("com.nothing.systemui.volume.dialog.sliders.ui.NTVolumeDialogSlidersViewBinder");
             for (Method m : ntSlidersBinderCls.getDeclaredMethods()) {
@@ -268,7 +268,7 @@ public final class VolumeGlassHooks {
                     });
                 }
             }
-            Log.e(TAG, "VolumeDialogViewBinder hooked for frosted glass styling!");
+            Log.e(TAG, "VolumeDialogViewBinder hooked for frosted glass styling");
         } catch (Throwable t) {
             Log.e(TAG, "VolumeDialogViewBinder hook check: " + t.getMessage());
         }
@@ -293,7 +293,7 @@ public final class VolumeGlassHooks {
                     });
                 }
             }
-            Log.e(TAG, "VolumeDialogRingerViewBinder hooked for frosted glass styling!");
+            Log.e(TAG, "VolumeDialogRingerViewBinder hooked for frosted glass styling");
         } catch (Throwable t) {
             Log.e(TAG, "VolumeDialogRingerViewBinder hook check: " + t.getMessage());
         }
@@ -344,7 +344,7 @@ public final class VolumeGlassHooks {
                     });
                 }
             }
-            Log.e(TAG, "VolumeDialogCaptionsButtonViewBinder hooked to hide Live Captions button!");
+            Log.e(TAG, "VolumeDialogCaptionsButtonViewBinder hooked to hide Live Captions button");
         } catch (Throwable t) {
             Log.e(TAG, "VolumeDialogCaptionsButtonViewBinder hook check: " + t.getMessage());
         }
@@ -366,7 +366,7 @@ public final class VolumeGlassHooks {
                 }
             };
             try { XposedBridge.hookAllMethods(captionsBtnCls, "onAttachedToWindow", hideBtnHook); } catch (Throwable ignored) {}
-            Log.i(TAG, "CaptionsToggleImageButton hooked to hide captions button!");
+            Log.i(TAG, "CaptionsToggleImageButton hooked to hide captions button");
         } catch (Throwable t) {
             Log.e(TAG, "CaptionsToggleImageButton hook check: " + t.getMessage());
         }
@@ -579,7 +579,7 @@ public final class VolumeGlassHooks {
                     }
 
                     // 2. If ViewRootImpl is available, create BackgroundBlurDrawable wrapped in BlurredCapsuleDrawable
-                    //    (extends GradientDrawable so SystemUI binders casting background to GradientDrawable never crash!)
+                    //    (extends GradientDrawable so SystemUI binders casting background to GradientDrawable never crash)
                     {
                         Drawable blurDrawable = HookUtils.createBackgroundBlurDrawable(capsuleView, ctx.getClassLoader());
                         if (blurDrawable != null) {

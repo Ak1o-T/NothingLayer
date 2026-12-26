@@ -773,7 +773,7 @@ public class IconsBlurHook {
                     }
                 }
             });
-            Log.i(TAG, "Successfully hooked Launcher lifecycle for instant blur sync on app return!");
+            Log.i(TAG, "Successfully hooked Launcher lifecycle for instant blur sync on app return");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook Launcher lifecycle: " + t.getMessage());
         }
@@ -799,7 +799,7 @@ public class IconsBlurHook {
                 }
             });
 
-            Log.i(TAG, "Successfully synced with Nothing OS folder backdrop & workspace refresh!");
+            Log.i(TAG, "Successfully synced with Nothing OS folder backdrop & workspace refresh");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook Workspace: " + t.getMessage());
         }
@@ -838,7 +838,7 @@ public class IconsBlurHook {
                     }
                 }
             });
-            Log.i(TAG, "Successfully hooked PagedView onScrollChanged & onPageEndTransition!");
+            Log.i(TAG, "Successfully hooked PagedView onScrollChanged & onPageEndTransition");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook PagedView: " + t.getMessage());
         }
@@ -857,13 +857,13 @@ public class IconsBlurHook {
                     }
                 }
             });
-            Log.i(TAG, "Successfully hooked FolderPagedView.onScrollChanged for 120 FPS smooth swiping!");
+            Log.i(TAG, "Successfully hooked FolderPagedView.onScrollChanged for 120 FPS smooth swiping");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook FolderPagedView: " + t.getMessage());
         }
 
         // 3b. Hook Folder opening lifecycle, state transitions, and animations
-        // to achieve 100% seamless, real-time dynamic glass tracking on open & swipe.
+        // to achieve seamless, real-time dynamic glass tracking on open & swipe.
         try {
             Class<?> folderClass = XposedHelpers.findClass("com.android.launcher3.folder.Folder", cl);
 
@@ -912,7 +912,7 @@ public class IconsBlurHook {
             };
             XposedBridge.hookAllMethods(folderClass, "animateOpen", folderOpenHook);
             XposedBridge.hookAllMethods(folderClass, "prepareToOpenFolder", folderOpenHook);
-            Log.i(TAG, "Successfully hooked Folder lifecycle & setState for seamless opening!");
+            Log.i(TAG, "Successfully hooked Folder lifecycle & setState for seamless opening");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook Folder lifecycle: " + t.getMessage());
         }
@@ -938,7 +938,7 @@ public class IconsBlurHook {
                     }
                 }
             });
-            Log.i(TAG, "Successfully hooked Folder$4.onAnimationEnd!");
+            Log.i(TAG, "Successfully hooked Folder$4.onAnimationEnd");
         } catch (Throwable ignored) {}
 
         // Hook NTFolderAnimationManager and FolderAnimationManager to update backdrops on EVERY FRAME (120 FPS throttled)
@@ -1102,7 +1102,7 @@ public class IconsBlurHook {
                             }
                         }
 
-                        // 3. Build a single unified circular clip path from ds.blurBounds so frosted circle & glyph NEVER split or clip each other (fixes drop-frame clipping!)
+                        // 3. Build a single unified circular clip path from ds.blurBounds so frosted circle & glyph NEVER split or clip each other (fixes drop-frame clipping)
                         boolean hasUnifiedBounds = (ds.blurBounds != null && !ds.blurBounds.isEmpty());
                         if (hasUnifiedBounds) {
                             floatingClipRectF.set(ds.blurBounds);
@@ -1129,13 +1129,13 @@ public class IconsBlurHook {
                         } catch (Throwable ignored) {}
 
                         if (ds.glyph != null && !ds.glyph.isRecycled()) {
-                            // Anchor glyph strictly to ds.blurBounds center & exact 1:1 icon diameter (zero jump & zero drop clipping!)
+                            // Anchor glyph strictly to ds.blurBounds center & exact icon diameter (avoids jump/clipping)
                             Rect bRect = ds.blurBounds;
                             float cx, cy, half;
                             if (bRect != null && !bRect.isEmpty()) {
                                 cx = bRect.exactCenterX();
                                 cy = bRect.exactCenterY();
-                                // Reverse the 4.4% circular inset so glyph size is 1:1 with desktop icon
+                                // Reverse the 4.4% circular inset so glyph size is matching desktop icon
                                 float fullIconDiameter = Math.min(bRect.width(), bRect.height()) / 0.912f;
                                 half = fullIconDiameter * 0.5f;
                             } else {
@@ -1201,12 +1201,12 @@ public class IconsBlurHook {
                             } catch (Throwable ignored) {}
                         }
 
-                        // CANCEL native draw method so mBgSpringDrawable is NEVER drawn!
+                        // CANCEL native draw method so mBgSpringDrawable is NEVER drawn
                         param.setResult(null);
                     }
                 });
 
-                Log.i(TAG, "Successfully hooked DragView for 120 FPS dynamic Drag & Drop wallpaper blur!");
+                Log.i(TAG, "Successfully hooked DragView for 120 FPS dynamic Drag & Drop wallpaper blur");
             }
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook DragView: " + t.getMessage());
@@ -1348,7 +1348,7 @@ public class IconsBlurHook {
                         }
                     }
                 });
-                Log.i(TAG, "Successfully hooked NTArrowPopup.createHighlightView for frosted popup highlight!");
+                Log.i(TAG, "Successfully hooked NTArrowPopup.createHighlightView for frosted popup highlight");
             }
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook NTArrowPopup: " + t.getMessage());
@@ -1369,7 +1369,7 @@ public class IconsBlurHook {
         }
 
         // 4b. Hook ThemedIconDelegate.drawContent so Built-in Live Icon Generator renders
-        // our 100%-centered generated bitmap directly into full bounds (fixes top-left offset in Home & App Drawer!)
+        // our centered generated bitmap directly into full bounds (fixes top-left offset in Home & App Drawer)
         try {
             Class<?> themedDelCls = XposedHelpers.findClass("com.android.launcher3.icons.mono.ThemedIconDelegate", cl);
             XposedBridge.hookAllMethods(themedDelCls, "drawContent", new XC_MethodHook() {
@@ -1399,7 +1399,7 @@ public class IconsBlurHook {
                     }
                 }
             });
-            Log.i(TAG, "Successfully hooked ThemedIconDelegate.drawContent for centered Live Icon rendering!");
+            Log.i(TAG, "Successfully hooked ThemedIconDelegate.drawContent for centered Live Icon rendering");
         } catch (Throwable t) {
             Log.w(TAG, "Could not hook ThemedIconDelegate.drawContent: " + t.getMessage());
         }
@@ -1507,13 +1507,13 @@ public class IconsBlurHook {
                     param.setResult(null);
                 }
             });
-            Log.i(TAG, "Successfully hooked ClockDrawableDelegate.drawContent for live frosted glass clock!");
+            Log.i(TAG, "Successfully hooked ClockDrawableDelegate.drawContent for live frosted glass clock");
         } catch (Throwable t) {
             Log.w(TAG, "Could not hook ClockDrawableDelegate.drawContent: " + t.getMessage());
         }
 
         // 4c. Hook ClipIconView & FloatingIconView for live frosted glass open/close app animation
-        // (hides desktop icon backdrop during flight + sub-pixel float glyph rendering with zero jitter!)
+        // (hides desktop icon backdrop during flight + sub-pixel float glyph rendering with zero jitter)
         try {
             final Class<?> clipIconCls = XposedHelpers.findClass("com.android.launcher3.views.ClipIconView", cl);
             final Class<?> floatingIconCls = XposedHelpers.findClass("com.android.launcher3.views.FloatingIconView", cl);
@@ -1558,7 +1558,7 @@ public class IconsBlurHook {
                         }
                     } catch (Throwable ignored) {}
 
-                    // When built-in generator is OFF, keep 100% stock white/dark launch animation
+                    // When built-in generator is OFF, keep stock white/dark launch animation
                     if (!sPrefIconGenEnabled) return;
 
                     // Resolve original icon view from parent FloatingIconView
@@ -1626,7 +1626,7 @@ public class IconsBlurHook {
                     if (glyph == null || glyph.isRecycled()) return;
 
                     try {
-                        // Silence both adaptive layers with independent instances so ClipIconView bounds never leak into DragView!
+                        // Silence both adaptive layers with independent instances so ClipIconView bounds never leak into DragView
                         if (civBgField != null) {
                             civBgField.set(clipView, new ColorDrawable(0));
                         }
@@ -1724,7 +1724,7 @@ public class IconsBlurHook {
                             canvas.restore();
                         }
 
-                        // Sub-pixel float glyph rendering centered on the outline (zero integer-rounding jitter!)
+                        // Sub-pixel float glyph rendering centered on the outline (zero integer-rounding jitter)
                         float cx = rawLeft + rawW * 0.5f;
                         float cy = rawTop + rawH * 0.5f;
                         float halfGlyph = minDim * 0.5f;
@@ -1759,7 +1759,7 @@ public class IconsBlurHook {
                 }
             });
 
-            // Also release desktop icon immediately when FloatingIconView.finish() runs (seamless last-frame swap!)
+            // Also release desktop icon immediately when FloatingIconView.finish() runs (seamless last-frame swap)
             XposedBridge.hookAllMethods(floatingIconCls, "finish", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) throws Throwable {
@@ -1782,7 +1782,7 @@ public class IconsBlurHook {
                     } catch (Throwable ignored) {}
                 }
             });
-            Log.i(TAG, "Successfully hooked ClipIconView & FloatingIconView for seamless 120 FPS frosted launch animation!");
+            Log.i(TAG, "Successfully hooked ClipIconView & FloatingIconView for seamless 120 FPS frosted launch animation");
         } catch (Throwable t) {
             Log.w(TAG, "Could not hook ClipIconView: " + t.getMessage());
         }
@@ -1941,15 +1941,15 @@ public class IconsBlurHook {
                                 canvas.restore();
                                 return;
                             }
-                            // App Drawer glass is ON: fall through to draw live FrostedBackdropDrawable!
+                            // App Drawer glass is ON: fall through to draw live FrostedBackdropDrawable
                         }
 
-                        // If not Workspace, Folder, or AllApps (e.g. inside a widget sheet or popup), DO NOT DRAW BACKDROP!
+                        // If not Workspace, Folder, or AllApps (e.g. inside a widget sheet or popup), DO NOT DRAW BACKDROP
                         if (viewType != VIEW_TYPE_WORKSPACE && viewType != VIEW_TYPE_FOLDER && viewType != VIEW_TYPE_ALL_APPS) {
                             return;
                         }
 
-                        // When Built-in Icon Generator is OFF, return 100% stock system icons (white/grey plates)
+                        // When Built-in Icon Generator is OFF, return stock system icons (white/grey plates)
                         if (!sPrefIconGenEnabled) {
                             return;
                         }
@@ -1991,7 +1991,7 @@ public class IconsBlurHook {
 
                         if (inFolder || inAllApps) {
                             // --- FOLDER & ALL-APPS ICONS ---
-                            // Always use live screen location so that backdrop is 100% anchored to the wallpaper behind the container.
+                            // Always use live screen location so that backdrop is anchored to the wallpaper behind the container.
                             view.getLocationOnScreen(screenLocation);
                             targetX = screenLocation[0] + blurBounds.left;
                             targetY = screenLocation[1] + blurBounds.top;
@@ -2131,12 +2131,12 @@ public class IconsBlurHook {
             };
 
             XposedHelpers.findAndHookMethod(TextView.class, "onDraw", Canvas.class, iconOnDrawHook);
-            Log.i(TAG, "Successfully hooked TextView.onDraw (fast isInstance BubbleTextView check) for Nothing OS Launcher!");
+            Log.i(TAG, "Successfully hooked TextView.onDraw (fast isInstance BubbleTextView check) for Nothing OS Launcher");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook BubbleTextView onDraw: " + t.getMessage(), t);
         }
 
-        // 6. Hook AllAppsStore and Launcher callbacks to collect authentic Nothing OS themed app icons
+        // 6. Hook AllAppsStore and Launcher callbacks to collect Nothing OS themed app icons
         try {
             Class<?> aasClass = XposedHelpers.findClass("com.android.launcher3.allapps.AllAppsStore", cl);
             XposedBridge.hookAllConstructors(aasClass, new XC_MethodHook() {
@@ -2153,7 +2153,7 @@ public class IconsBlurHook {
                     populateFromAllAppsStore(param.thisObject);
                 }
             });
-            Log.i(TAG, "Successfully hooked AllAppsStore!");
+            Log.i(TAG, "Successfully hooked AllAppsStore");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook AllAppsStore: " + t.getMessage());
         }
@@ -2208,7 +2208,7 @@ public class IconsBlurHook {
         // Obfuscated SearchResult.getIcon() classes are resolved dynamically via DexScanner
         // and hooked through hookDynamicSearchIconClasses(cl, csvClasses).
 
-        // 7. Hook SuggestItemView, BubbleTextView, and search models to ensure authentic Nothing OS classic theme in drawer search
+        // 7. Hook SuggestItemView, BubbleTextView, and search models to ensure Nothing OS classic theme in drawer search
         try {
             Class<?> sivClass = XposedHelpers.findClass("com.nothing.launcher.search.ui.components.app.SuggestItemView", cl);
             XC_MethodHook suggestHook = new XC_MethodHook() {
@@ -2231,7 +2231,7 @@ public class IconsBlurHook {
             XposedBridge.hookAllMethods(sivClass, "createBubbleTextView", suggestHook);
             XposedBridge.hookAllMethods(sivClass, "setupViews", suggestHook);
             XposedBridge.hookAllMethods(sivClass, "setSuggestion", suggestHook);
-            Log.i(TAG, "Successfully hooked SuggestItemView!");
+            Log.i(TAG, "Successfully hooked SuggestItemView");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook SuggestItemView: " + t.getMessage());
         }
@@ -2295,7 +2295,7 @@ public class IconsBlurHook {
                     }
                 }
             });
-            Log.i(TAG, "Successfully hooked SearchableAppResult!");
+            Log.i(TAG, "Successfully hooked SearchableAppResult");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook SearchableAppResult: " + t.getMessage());
         }
@@ -3054,7 +3054,7 @@ public class IconsBlurHook {
     private static boolean isAppIconDrag(View dragView) {
         if (dragView == null) return false;
 
-        // If scaledMaskPath is present, it is 100% an app icon drag!
+        // If scaledMaskPath is present, it is 100% an app icon drag
         try {
             Object mask = XposedHelpers.getObjectField(dragView, "mScaledMaskPath");
             if (mask != null) return true;
@@ -3188,7 +3188,7 @@ public class IconsBlurHook {
                 if (bounds != null && !bounds.isEmpty()) {
                     Rect r = new Rect(bounds);
                     // mBgSpringDrawable is sized for the 108dp adaptive layer (1.5x visible icon);
-                    // inset by 1/6 on each side to match the 72dp visible circle!
+                    // inset by 1/6 on each side to match the 72dp visible circle
                     int ins = Math.round(Math.min(r.width(), r.height()) / 6.0f);
                     if (r.width() > ins * 2 && r.height() > ins * 2) {
                         r.inset(ins, ins);
@@ -3515,7 +3515,7 @@ public class IconsBlurHook {
             myGen = ++sThemeTransitionGen;
         }
         boolean isDark = (newUiMode == Configuration.UI_MODE_NIGHT_YES);
-        Log.i(TAG, "Theme transition detected! Switching to " + (isDark ? "DARK" : "LIGHT") + " mode");
+        Log.i(TAG, "Theme transition detected Switching to " + (isDark ? "DARK" : "LIGHT") + " mode");
 
         if (contextOrLauncher instanceof Activity) {
             setActiveLauncher(contextOrLauncher);
@@ -3828,7 +3828,7 @@ public class IconsBlurHook {
         if (drawable == null) return;
         if (!(drawable instanceof Drawable)) return;
 
-        // O(1) fast path: if already sanitized for the current UI theme mode, skip completely!
+        // O(1) fast path: if already sanitized for the current UI theme mode, skip completely
         int uiMode = lastSeenUiMode;
         Integer lastMode = cleanedDrawableUiMode.get(drawable);
         if (lastMode != null && lastMode == uiMode) {
@@ -3886,7 +3886,7 @@ public class IconsBlurHook {
             } catch (Throwable ignored) {}
         }
 
-        // Desktop, folder, All Apps / Search, and popup highlight icons need plate removal & live icon generation!
+        // Desktop, folder, All Apps / Search, and popup highlight icons need plate removal & live icon generation
         if (viewType != VIEW_TYPE_WORKSPACE && viewType != VIEW_TYPE_FOLDER && viewType != VIEW_TYPE_ALL_APPS && !isHighlight) {
             cleanedDrawableUiMode.put(drawable, uiMode);
             return;
@@ -3985,7 +3985,7 @@ public class IconsBlurHook {
                         ? bitmapInfoIconField.get(info)
                         : XposedHelpers.getObjectField(info, "icon"));
                 if (currentIcon != null && !currentIcon.isRecycled()) {
-                    // Remove before mutating info.icon (BitmapInfo is a Kotlin data class whose hashCode depends on icon!)
+                    // Remove before mutating info.icon (BitmapInfo is a Kotlin data class whose hashCode depends on icon)
                     Bitmap original = originalInfoBitmaps.remove(info);
                     generatedColorGlassInfos.remove(info);
                     if (original == null || original.isRecycled()) {
@@ -4050,7 +4050,7 @@ public class IconsBlurHook {
                         }
                     }
 
-                    // Re-insert AFTER info.icon mutation so WeakHashMap uses the updated BitmapInfo.hashCode()!
+                    // Re-insert AFTER info.icon mutation so WeakHashMap uses the updated BitmapInfo.hashCode()
                     originalInfoBitmaps.put(info, original);
                     if (markGenerated) {
                         generatedColorGlassInfos.put(info, useColorGlass);
@@ -4791,7 +4791,7 @@ public class IconsBlurHook {
                     }
                 }
             });
-            Log.i(TAG, "Successfully hooked IconArtwork.buildPlate & buildIcon in IconGen!");
+            Log.i(TAG, "Successfully hooked IconArtwork.buildPlate & buildIcon in IconGen");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook IconArtwork: " + t.getMessage(), t);
         }
@@ -4815,7 +4815,7 @@ public class IconsBlurHook {
                     param.setResult(0);
                 }
             });
-            Log.i(TAG, "Successfully hooked ThemeColors$Palette in IconGen!");
+            Log.i(TAG, "Successfully hooked ThemeColors$Palette in IconGen");
         } catch (Throwable t) {
             Log.e(TAG, "Failed to hook ThemeColors$Palette: " + t.getMessage(), t);
         }

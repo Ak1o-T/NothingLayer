@@ -90,7 +90,7 @@ public final class SystemGlassHooks {
         }
 
         // Toast blur smoothly tracks effectiveAlpha (1.0 -> 0.0) in LiveGlassDrawable.onPreDraw/draw
-        // so blur radius and tint fade out in 1:1 lockstep with the toast out-animation.
+        // so blur radius and tint fade out in lockstep with the toast out-animation.
     }
 
     private static View findFirstWithBackground(View root) {

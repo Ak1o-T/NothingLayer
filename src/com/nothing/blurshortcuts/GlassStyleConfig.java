@@ -57,7 +57,7 @@ public final class GlassStyleConfig {
     public static volatile int sHomeMenuOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
     public static volatile int sWidgetOpacity = BlurPrefs.DEFAULT_GLASS_OPACITY;
 
-    /** Perceptual gamma (p^1.5) mapping 0..100% -> 0..64 dp so low values stay genuinely crisp & transparent. */
+    /** Perceptual gamma (p^1.5) mapping 0..100% -> 0..64 dp so low values stay clear. */
     public static int pctToDp(int pct) {
         int p = clamp(pct, 0, 100);
         if (p == 0) return 0;
@@ -65,7 +65,7 @@ public final class GlassStyleConfig {
         return Math.max(1, Math.min(64, (int) Math.round(Math.pow(norm, 1.5) * 64.0)));
     }
 
-    /** Perceptual gamma (p^1.5) mapping 0..100% -> 0..35f native FrostedBackdropConfig radius (1:1 with pctToDp). */
+    /** Perceptual gamma (p^1.5) mapping 0..100% -> 0..35f native FrostedBackdropConfig radius (matching pctToDp). */
     public static float pctToWidgetRadius(int pct) {
         int p = clamp(pct, 0, 100);
         if (p == 0) return 0f;
@@ -73,7 +73,7 @@ public final class GlassStyleConfig {
         return (float) (Math.pow(norm, 1.5) * 35.0);
     }
 
-    /** Perceptual gamma (p^1.6) mapping 0..100% opacity -> 0..2.1x alpha scale so 10-20% is truly airy/clear. */
+    /** Perceptual gamma (p^1.6) mapping 0..100% opacity -> 0..2.1x alpha scale so 10-20% is light. */
     private static float opacityToScale(int opacityPct) {
         int p = clamp(opacityPct, 0, 100);
         if (p == 0) return 0f;
@@ -185,7 +185,7 @@ public final class GlassStyleConfig {
 
     /**
      * Adjusts a base frosted glass ARGB tint color using the selected tint mode
-     * (Neutral Nothing vs Material You wallpaper accent) and opacity slider (0..100%, 63 ≈ stock).
+     * (Neutral Nothing vs Material You wallpaper accent) and opacity slider (0..100%, 63 ~ stock).
      */
     public static int adjustTintColor(Context ctx, int baseColor, boolean isDark, int opacityPct) {
         int r = Color.red(baseColor);
@@ -286,7 +286,7 @@ public final class GlassStyleConfig {
         }
     }
 
-    /** Returns true if the user customized widget blur radius away from stock (57% ≈ 15.06). */
+    /** Returns true if the user customized widget blur radius away from stock (57% ~ 15.06). */
     public static boolean isCustomWidgetBlur() {
         return sWidgetBlurPct != BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR;
     }

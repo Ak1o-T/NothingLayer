@@ -133,7 +133,7 @@ public final class RecentsGlassHooks {
                 }
             }
             // Also hook LauncherRecentsView.onFinishInflate to catch ClearAllButton right after XML inflation
-            // and onGestureAnimationEnd to switch LiveTileView -> TaskThumbnailView snapshot for bug-free 4x RenderNode blur
+            // and onGestureAnimationEnd to switch LiveTileView -> TaskThumbnailView snapshot for 4x RenderNode blur
             try {
                 Class<?> rvCls = cl.loadClass("com.android.quickstep.views.RecentsView");
                 XposedBridge.hookAllMethods(rvCls, "onFinishInflate", new XC_MethodHook() {
@@ -188,7 +188,7 @@ public final class RecentsGlassHooks {
             } catch (Throwable ignored) {}
             // Note: ClearAllButton inherits setBackground/setBackgroundDrawable from View; late overwrites
             // are caught without a global View hook by ensureRecentsPreDraw and ClearAllButton lifecycle hooks.
-            Log.i(TAG, "Hooked ClearAllButton for Recents frosted glass blur!");
+            Log.i(TAG, "Hooked ClearAllButton for Recents frosted glass blur");
         } catch (Throwable t) {
             Log.e(TAG, "ClearAllButton hook check: " + t.getMessage());
         }
@@ -237,7 +237,7 @@ public final class RecentsGlassHooks {
                     }
                 }
             }); } catch (Throwable ignored) {}
-            Log.i(TAG, "Hooked IconAppChipView for Recents frosted glass blur!");
+            Log.i(TAG, "Hooked IconAppChipView for Recents frosted glass blur");
         } catch (Throwable t) {
             Log.e(TAG, "IconAppChipView hook check: " + t.getMessage());
         }
@@ -361,7 +361,7 @@ public final class RecentsGlassHooks {
             try { XposedBridge.hookAllMethods(thumbCls, "setState", invalidateSnapCache); } catch (Throwable ignored) {}
             try { XposedBridge.hookAllMethods(thumbCls, "drawSnapshot", invalidateSnapCache); } catch (Throwable ignored) {}
             try { XposedBridge.hookAllMethods(thumbCls, "setImageMatrix", invalidateSnapCache); } catch (Throwable ignored) {}
-            Log.i(TAG, "Hooked TaskThumbnailView.updateMenuOpenProgress & snapshot cache invalidation!");
+            Log.i(TAG, "Hooked TaskThumbnailView.updateMenuOpenProgress & snapshot cache invalidation");
         } catch (Throwable ignored) {}
     }
 
@@ -397,7 +397,7 @@ public final class RecentsGlassHooks {
 
     private static View resolveTaskViewForMenu(View menuView) {
         if (menuView == null) return null;
-        // Direct Kotlin getter in Android 15–17 TaskMenuView
+        // Direct Kotlin getter in Android 15-17 TaskMenuView
         try {
             Object tv = XposedHelpers.callMethod(menuView, "getTaskView");
             if (tv instanceof View) return (View) tv;
@@ -692,7 +692,7 @@ public final class RecentsGlassHooks {
                 }
 
                 // Compute effective visibility & alpha (including all parent containers + on-screen check)
-                // so BackgroundBlurDrawable NEVER gets stuck when ClearAllButton / pill / menu hides or fades out!
+                // so BackgroundBlurDrawable NEVER gets stuck when ClearAllButton / pill / menu hides or fades out
                 float effAlpha = 0f;
                 int w = target.getWidth();
                 int h = target.getHeight();
@@ -875,14 +875,14 @@ public final class RecentsGlassHooks {
     }
 
     /**
-     * Hybrid Live Frosted Glass drawable for Recents pills & dropdown menu (1:1 HUN visual style):
+     * Hybrid Live Frosted Glass drawable for Recents pills & dropdown menu (matching HUN style):
      * - Over background app snapshots (TaskThumbnailView): shared GPU RenderNode + RenderEffect.createBlurEffect
      *   recorded ONCE in snapshotView's coordinate space and replayed at 120Hz with zero re-recording during
-     *   pill expand / menu reveal animations!
+     *   pill expand / menu reveal animations
      * - Over LiveTileView (active playing app/video) or ClearAllButton (wallpaper):
-     *   Hardware SurfaceFlinger BackgroundBlurDrawable blurs the live window/wallpaper behind Launcher!
-     * - Overlaid with authentic Nothing OS Lucent tint + AGSL micro-grain + directional specular gradient border.
-     * Extends GradientDrawable so any Launcher/Quickstep cast to GradientDrawable stays 100% crash-safe.
+     *   Hardware SurfaceFlinger BackgroundBlurDrawable blurs the live window/wallpaper behind Launcher
+     * - Overlaid with Nothing OS tint + AGSL micro-grain + directional specular gradient border.
+     * Extends GradientDrawable so any Launcher/Quickstep cast to GradientDrawable stays safe.
      */
     private static class RecentsFrostedDrawable extends GradientDrawable {
         static final int KIND_PILL = 1;
@@ -1615,7 +1615,7 @@ public final class RecentsGlassHooks {
 
             // 1. Live blur layer:
             //    (A) 4x downscaled shared GPU RenderNode of actual app snapshot (dynamic blur, 2ms GPU,
-            //        automatically clipped 1:1 by HWUI Outline/revealAnimator from Frame 0!)
+            //        automatically clipped by HWUI Outline/revealAnimator from Frame 0)
             //    (B) SurfaceFlinger BackgroundBlurDrawable (for LiveTileView active app & ClearAllButton over wallpaper)
             View snapshotView = findVisibleSnapshotView(host, ctx);
             boolean drewInWindowBlur = false;
@@ -1646,7 +1646,7 @@ public final class RecentsGlassHooks {
                             canvas.drawRenderNode(sharedNode);
                             canvas.restoreToCount(saveCount);
 
-                            // 2. Authentic Nothing OS Lucent frosted tint
+                            // 2. Nothing OS frosted tint
                             int frostedColor = GlassStyleConfig.adjustTintColor(ctx, XposedInit.getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sRecentsOpacity);
                             updateAdaptiveForeground(host, snapshotView, frostedColor, isDark);
                             int tintA = Math.round(Color.alpha(frostedColor) * combinedAlpha);
@@ -1691,7 +1691,7 @@ public final class RecentsGlassHooks {
             // (B) Fallback when snapshotView is unavailable:
             //   - ClearAllButton: Hardware SurfaceFlinger BackgroundBlurDrawable (live wallpaper blur + effAlpha auto-hide)
             //   - Active LiveTileView (opened from an app): Pure native HWUI Nothing OS Lucent Frosted Glass
-            //     (zero SurfaceFlinger lag/pop-in, 100% 1:1 Outline/revealAnimator clipping from Frame 0!)
+            //     (zero SurfaceFlinger lag/pop-in, exact Outline/revealAnimator clipping from Frame 0)
             if (mKind != KIND_CLEAR_ALL) {
                 hideWindowBlur();
                 mLastUsedWindowBlur = false;
@@ -1778,7 +1778,7 @@ public final class RecentsGlassHooks {
                 mBlurDrawable.draw(canvas);
             }
 
-            // 2. Authentic Nothing OS Lucent frosted tint (compensated for raw wallpaper punch-through on ClearAllButton)
+            // 2. Nothing OS frosted tint (compensated for raw wallpaper punch-through on ClearAllButton)
             int baseClear = XposedInit.getFrostedBackdropColor(ctx, isDark);
             int targetAlpha = isDark ? 0x7A : 0x64;
             int compensated = (baseClear & 0x00FFFFFF) | (Math.max(Color.alpha(baseClear), targetAlpha) << 24);

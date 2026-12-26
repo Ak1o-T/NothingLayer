@@ -66,7 +66,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Nothing OS–styled settings app with 3 bottom navigation tabs (Blur / Icons / Settings),
+ * Nothing OS-styled settings app with 3 bottom navigation tabs (Blur / Icons / Settings),
  * built-in live Icon Generator studio with real-time preview & per-app customization,
  * full theme engine (System, Light, Dark [Standard/AMOLED], Material You [Standard/AMOLED]),
  * and built-in localization for 10 popular languages.
@@ -547,7 +547,7 @@ public class SettingsActivity extends Activity {
         addSectionTitle(root, s("sec_categories"));
         LinearLayout catsCard = createCard();
 
-        // 1. Lockscreen & AOD (9 tweaks — glass toggles live in Glass Customizer)
+        // 1. Lockscreen & AOD (9 tweaks - glass toggles live in Glass Customizer)
         final ToggleItem[] lsItems = new ToggleItem[]{
                 new ToggleItem(BlurPrefs.KEY_LS_SHORTCUT_SPACING, s("ls_shortcut_sp_t"), s("ls_shortcut_sp_s")),
                 new ToggleItem(BlurPrefs.KEY_LS_HIDE_NAV_HANDLE, s("ls_hide_handle_t"), s("ls_hide_handle_s")),
@@ -573,7 +573,7 @@ public class SettingsActivity extends Activity {
         addCategoryFolderRow(catsCard, s("sec_bouncer"), bouncerItems);
         addDivider(catsCard);
 
-        // 3. Notifications & Shade (3 tweaks — blur toggles live in Glass Customizer)
+        // 3. Notifications & Shade (3 tweaks - blur toggles live in Glass Customizer)
         final ToggleItem[] notifItems = new ToggleItem[]{
                 new ToggleItem(BlurPrefs.KEY_HUN_FLY, s("hun_fly_t"), s("hun_fly_s")),
                 new ToggleItem(BlurPrefs.KEY_NOTIF_POPUP_EXPO, s("notif_popup_t"), s("notif_popup_s")),
@@ -582,14 +582,14 @@ public class SettingsActivity extends Activity {
         addCategoryFolderRow(catsCard, s("sec_notif_shade"), notifItems);
         addDivider(catsCard);
 
-        // 4. Icons & Folders (1 tweak — icon blur toggles live in Glass Customizer)
+        // 4. Icons & Folders (1 tweak - icon blur toggles live in Glass Customizer)
         final ToggleItem[] iconItems = new ToggleItem[]{
                 new ToggleItem(BlurPrefs.KEY_ICONS_ALL_APPS_MONO, s("ic_allapps_t"), s("ic_allapps_s"))
         };
         addCategoryFolderRow(catsCard, s("sec_icons_short"), iconItems);
         addDivider(catsCard);
 
-        // 5. Launcher & Recents (5 tweaks — blur toggles live in Glass Customizer)
+        // 5. Launcher & Recents (5 tweaks - blur toggles live in Glass Customizer)
         final ToggleItem[] launcherRecItems = new ToggleItem[]{
                 new ToggleItem(BlurPrefs.KEY_RECENTS_NO_MENU_DIM, s("rec_nodim_t"), s("rec_nodim_s")),
                 new ToggleItem(BlurPrefs.KEY_LAUNCHER_ANIM_EXPO, s("launcher_anim_t"), s("launcher_anim_s")),
@@ -610,7 +610,7 @@ public class SettingsActivity extends Activity {
         addCategoryFolderRow(catsCard, s("sec_navigation"), navItems);
         addDivider(catsCard);
 
-        // 7. Sound, Haptics & Display (3 tweaks — volume blur toggle lives in Glass Customizer)
+        // 7. Sound, Haptics & Display (3 tweaks - volume blur toggle lives in Glass Customizer)
         final ToggleItem[] displayItems = new ToggleItem[]{
                 new ToggleItem(BlurPrefs.KEY_VOLUME_MOTION, s("vol_motion_t"), s("vol_motion_s")),
                 new ToggleItem(BlurPrefs.KEY_HAPTIC_NO_THROTTLE, s("haptic_no_thr_t"), s("haptic_no_thr_s")),

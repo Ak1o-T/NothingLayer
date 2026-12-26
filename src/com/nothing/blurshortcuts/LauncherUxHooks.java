@@ -43,7 +43,7 @@ import static com.nothing.blurshortcuts.HookUtils.findClassSafe;
 import static com.nothing.blurshortcuts.HookUtils.findFieldSafe;
 
 /**
- * Nothing Launcher UX & Gesture hooks (Stage 1 — no DexKit):
+ * Nothing Launcher UX & Gesture hooks (Stage 1 - no DexKit):
  *  - 27. App drawer back gesture (no predictive-back shrink, light 0.96 home pull-back, 300ms easeOutExpo close)
  *  - 28. One-handed reach (swipe up from left/right screen edge on home screen to gather icons toward thumb)
  */
@@ -1025,7 +1025,7 @@ public final class LauncherUxHooks {
             int save = canvas.save();
             canvas.clipPath(mPath);
 
-            // 1. Native HWUI FrostedBackdropDrawable (zero SurfaceFlinger delay, scales 1:1 from Frame 0)
+            // 1. Native HWUI FrostedBackdropDrawable (zero SurfaceFlinger delay, scales from frame 0)
             ensureFrostedDrawable();
             if (mFrostedDrawable != null) {
                 mHost.getLocationOnScreen(mLoc);

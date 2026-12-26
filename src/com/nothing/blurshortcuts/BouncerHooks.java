@@ -34,7 +34,7 @@ import static com.nothing.blurshortcuts.HookUtils.findPrefixedMethod;
  *  2. Better PIN pad (round translucent digit circles + even 20dp grid spacing)
  *  3. PIN dots under the prompt (16dp below status message instead of against keypad)
  *  4. Emergency call aligned with under-display fingerprint sensor
- *  5. Bouncer follows your finger (1:1 swipe translation + normalized easeOutExpo settle)
+ *  5. Bouncer follows your finger (direct swipe translation + normalized easeOutExpo settle)
  *  6. Lighter wake from AOD (async AOD cover release + skip status icon audit & looper statsd)
  */
 public final class BouncerHooks {
@@ -601,7 +601,7 @@ public final class BouncerHooks {
         }
     }
 
-    // 5. Bouncer follows your finger (1:1 translation + smooth easeOutExpo settle)
+    // 5. Bouncer follows your finger (direct translation + smooth easeOutExpo settle)
     private static final float EXPO_SCALE = 1f - (float) Math.pow(2.0, -10.0);
 
     private static Float getHalfScreenDp() {

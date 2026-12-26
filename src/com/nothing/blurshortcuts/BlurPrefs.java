@@ -137,17 +137,17 @@ public final class BlurPrefs {
 
     // Unified 0..100% perceptual blur (p^1.5) & opacity (p^1.6) scale across all 8 glass zones
     // Stock optical equivalents sit around ~63% blur (32 dp) / ~63% opacity (1.0x alpha)
-    public static final int DEFAULT_GLASS_HUN_BLUR = 63;      // 0..100% (63% ≈ 32 dp stock)
-    public static final int DEFAULT_GLASS_VOL_BLUR = 58;      // 0..100% (58% ≈ 28 dp)
-    public static final int DEFAULT_GLASS_RECENTS_BLUR = 49;  // 0..100% (49% ≈ 22 dp)
-    public static final int DEFAULT_GLASS_WIDGET_BLUR = 57;   // 0..100% (57% ≈ 15.06 native radius)
-    public static final int DEFAULT_GLASS_TOAST_BLUR = 58;    // 0..100% (58% ≈ 28 dp)
-    public static final int DEFAULT_GLASS_POWER_BLUR = 58;    // 0..100% (58% ≈ 28 dp)
-    public static final int DEFAULT_GLASS_OVERLAY_BLUR = 58;  // 0..100% (58% ≈ 28 dp)
-    public static final int DEFAULT_GLASS_DRAWER_BLUR = 63;   // 0..100% (63% ≈ 32 dp)
-    public static final int DEFAULT_GLASS_BACK_BLUR = 58;     // 0..100% (58% ≈ 28 dp)
-    public static final int DEFAULT_GLASS_HOME_MENU_BLUR = 58;// 0..100% (58% ≈ 28 dp)
-    public static final int DEFAULT_GLASS_OPACITY = 63;       // 0..100% (63% ≈ 1.0x stock alpha)
+    public static final int DEFAULT_GLASS_HUN_BLUR = 63;      // 0..100% (63% ~ 32 dp stock)
+    public static final int DEFAULT_GLASS_VOL_BLUR = 58;      // 0..100% (58% ~ 28 dp)
+    public static final int DEFAULT_GLASS_RECENTS_BLUR = 49;  // 0..100% (49% ~ 22 dp)
+    public static final int DEFAULT_GLASS_WIDGET_BLUR = 57;   // 0..100% (57% ~ 15.06 native radius)
+    public static final int DEFAULT_GLASS_TOAST_BLUR = 58;    // 0..100% (58% ~ 28 dp)
+    public static final int DEFAULT_GLASS_POWER_BLUR = 58;    // 0..100% (58% ~ 28 dp)
+    public static final int DEFAULT_GLASS_OVERLAY_BLUR = 58;  // 0..100% (58% ~ 28 dp)
+    public static final int DEFAULT_GLASS_DRAWER_BLUR = 63;   // 0..100% (63% ~ 32 dp)
+    public static final int DEFAULT_GLASS_BACK_BLUR = 58;     // 0..100% (58% ~ 28 dp)
+    public static final int DEFAULT_GLASS_HOME_MENU_BLUR = 58;// 0..100% (58% ~ 28 dp)
+    public static final int DEFAULT_GLASS_OPACITY = 63;       // 0..100% (63% ~ 1.0x stock alpha)
     public static final boolean DEFAULT_GLASS_BORDER = false;
 
     // App UI appearance & localization
@@ -255,7 +255,7 @@ public final class BlurPrefs {
 
     /**
      * Idempotent one-time V2 + V3 glass scale migration. Safe to call from SettingsActivity
-     * or PrefsProvider on every openPrefs() — no-op once V3 flag is set.
+     * or PrefsProvider on every openPrefs() - no-op once V3 flag is set.
      */
     public static boolean migrateGlassPrefsIfNeeded(Context ctx, SharedPreferences sp) {
         if (sp == null) return false;

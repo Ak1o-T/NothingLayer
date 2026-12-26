@@ -48,7 +48,7 @@ import static com.nothing.blurshortcuts.HookUtils.getStaticFieldSafe;
  *  - Translucent frosted scrim (Nothing Neutral or Material You + Density slider 0..100%)
  *  - Frosted glass pill search bar with optional specular border (NTAppsSearchContainerLayout)
  *  - Softened header protection & transparent nav bar scrim over glass
- *  - Dedicated toggle: when disabled, restores 100% stock Nothing Launcher appearance live
+ *  - Dedicated toggle: when disabled, restores stock Nothing Launcher appearance live
  */
 public final class AppDrawerGlassHooks {
 
@@ -975,7 +975,7 @@ public final class AppDrawerGlassHooks {
         if (vg.getTag(TAG_ORIG_CLIP_PADDING) == null) {
             vg.setTag(TAG_ORIG_CLIP_PADDING, vg.getClipToPadding());
         }
-        // Only unclip padding (keeps top edge cleanly clipped below the status bar!)
+        // Only unclip padding (keeps top edge cleanly clipped below the status bar)
         vg.setClipToPadding(false);
         ensureLayoutManagerExtraSpaceHook(vg);
 
@@ -1138,7 +1138,7 @@ public final class AppDrawerGlassHooks {
                 }
             }
 
-            // In default all-apps list mode (not Smart Drawer!), draw the big frosted card behind the app grid
+            // In default all-apps list mode (not Smart Drawer), draw the big frosted card behind the app grid
             if (drawnCount == 0 && isDefaultListMode(rv) && rv instanceof ViewGroup) {
                 ViewGroup vg = (ViewGroup) rv;
                 int childCount = vg.getChildCount();
@@ -1165,7 +1165,7 @@ public final class AppDrawerGlassHooks {
                             } catch (Throwable ignored) {}
                         }
 
-                        // Anchor resting cardTop when at scrollY == 0, then translate smoothly upward 1:1 with scrollY
+                        // Anchor resting cardTop when at scrollY == 0, then translate smoothly upward matching scrollY
                         // so the rounded top border scrolls cleanly off-screen instead of cutting across icons.
                         float cardTop;
                         if (scrollY <= 0) {
@@ -1986,7 +1986,7 @@ public final class AppDrawerGlassHooks {
                                 nativeCanvas.drawRect(0f, 0f, w, h, sSearchPillTintPaint);
                                 nativeCanvas.restore();
 
-                                // Crisp directional specular glass border (cached LinearGradient -> 0 allocs/frame at 120 FPS)
+                                // directional specular glass border (cached LinearGradient -> 0 allocs/frame at 120 FPS)
                                 if (GlassStyleConfig.sDrawerBorder) {
                                     float strokeW = Math.max(2f, 1.1f * density);
                                     sSearchPillBorderPaint.setStrokeWidth(strokeW);
@@ -2353,7 +2353,7 @@ public final class AppDrawerGlassHooks {
             }
 
             // 3. Elevated frosted glass highlight for the first-match app tile (e.g. "JBL Port...", "hh работа")
-            // inside the Apps card — adapted for Dark & Light themes, Density slider, and Material You.
+            // inside the Apps card - adapted for Dark & Light themes, Density slider, and Material You.
             if (w >= 60f * density && w < acv.getWidth() * 0.48f && h >= 72f * density) {
                 int p = Math.max(0, Math.min(100, GlassStyleConfig.sDrawerOpacity));
                 float scale = 0.70f + (p / 100.0f) * 0.60f;

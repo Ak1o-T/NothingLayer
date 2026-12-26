@@ -849,7 +849,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         sAppContext = app;
                         loadPrefsFromXSharedPreferences();
                         ensurePrefsReceiverRegistered(app);
-                        Log.i(TAG, "Application.onCreate called! Initializing with app ClassLoader.");
+                        Log.i(TAG, "Application.onCreate called Initializing with app ClassLoader.");
                         initSystemUI(app.getClassLoader());
                     }
                 }
@@ -895,7 +895,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
             });
 
-            Log.i(TAG, "Successfully enabled Flags.enableLockscreenBlur!");
+            Log.i(TAG, "Successfully enabled Flags.enableLockscreenBlur");
         } catch (Throwable t) {
             Log.w(TAG, "Flags hook check: " + t.getMessage());
         }
@@ -953,7 +953,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             if (setAnimateEntranceMethod != null) setAnimateEntranceMethod.setAccessible(true);
             if (completeTransitionNowMethod != null) completeTransitionNowMethod.setAccessible(true);
             if (onThemeChangedMethod != null) onThemeChangedMethod.setAccessible(true);
-            Log.i(TAG, "FrostedBackdropDrawable methods reflected successfully!");
+            Log.i(TAG, "FrostedBackdropDrawable methods reflected successfully");
         } catch (Throwable t) {
             Log.w(TAG, "Frosted classes check: " + t.getMessage());
         }
@@ -963,7 +963,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             sLucentColorUtilsInstance = XposedHelpers.getStaticObjectField(lucentCls, "INSTANCE");
             sGetLucentColorMethod = lucentCls.getMethod("getLucentColor", Context.class, String.class);
             sGetLucentColorMethod.setAccessible(true);
-            Log.i(TAG, "LucentColorUtils reflected successfully!");
+            Log.i(TAG, "LucentColorUtils reflected successfully");
         } catch (Throwable t) {
             Log.w(TAG, "LucentColorUtils check: " + t.getMessage());
         }
@@ -974,7 +974,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             ClassLoader composeCl = shortcutProviderClass.getClassLoader();
 
             // Strip solid background plate from BackgroundKt ONLY when called inside ShortcutElementProvider.shortcutBackground
-            // (zero-overhead ThreadLocal guard instead of expensive Thread.getStackTrace() on every Compose view!)
+            // (zero-overhead ThreadLocal guard instead of expensive Thread.getStackTrace() on every Compose view)
             try {
                 Class<?> bgKtClass = composeCl.loadClass("androidx.compose.foundation.BackgroundKt");
                 XC_MethodHook stripBgHook = new XC_MethodHook() {
@@ -1220,7 +1220,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
             }
 
-            Log.e(TAG, "Successfully hooked Compose ShortcutElementProvider!");
+            Log.e(TAG, "Successfully hooked Compose ShortcutElementProvider");
         } catch (Throwable t) {
             Log.e(TAG, "ShortcutElementProvider hook check: " + t.getMessage());
         }
@@ -1260,7 +1260,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 try { XposedBridge.hookAllMethods(kvmCls, "sendUserPresent", bouncerDoneHook); } catch (Throwable ignored) {}
                 try { XposedBridge.hookAllMethods(kvmCls, "keyguardDone", bouncerDoneHook); } catch (Throwable ignored) {}
                 try { XposedBridge.hookAllMethods(kvmCls, "handleKeyguardDone", bouncerDoneHook); } catch (Throwable ignored) {}
-                Log.i(TAG, "KeyguardViewMediator hooked for instant sleep/wake response!");
+                Log.i(TAG, "KeyguardViewMediator hooked for instant sleep/wake response");
             } catch (Throwable t) {
                 Log.e(TAG, "KeyguardViewMediator hook check: " + t.getMessage());
             }
@@ -1583,7 +1583,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 } catch (Throwable ignored) {}
             } catch (Throwable ignored) {}
 
-            // 1:1 Synchronized Fade-Out for Bouncer Transitions (matching widgets & bottom buttons)
+            // Synchronized Fade-Out for Bouncer Transitions (matching widgets & bottom buttons)
             // Fast early-out when not on Lockscreen + cached Field[] per transition class
             XC_MethodHook progressHook = new XC_MethodHook() {
                 @Override
@@ -2288,7 +2288,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
                     View bgView = (View) param.thisObject;
 
-                    // Ultra-fast Shade exit: when notification shade is expanded (state 0 or 2)
+                    // Fast Shade exit: when notification shade is expanded (state 0 or 2)
                     // and this card has no active blur, skip all tag/reflection checks completely.
                     if (sShadeExpandedCached && sStatusBarStateResolved && sStatusBarState != 1
                             && !Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) {
@@ -2297,7 +2297,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                     View parent = (View) bgView.getParent();
 
-                    // Guarantee recycled / re-attached grouped & standalone cards are always tracked
+                    // Ensure recycled / re-attached grouped & standalone cards are always tracked
                     if (!Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BG_REGISTERED))) {
                         registerNotifBgView(bgView);
                     }
@@ -2383,8 +2383,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                     }
 
                     // Fast-path for BOTH Shade modes (Home/App -> Shade [0] AND Lockscreen -> Shade [2]):
-                    // Notifications in the notification shade must be 100% native stock system cards (zero blur,
-                    // zero clipPath, zero view-tree walks) at full 120Hz!
+                    // Notifications in the notification shade must be stock system cards (zero blur,
+                    // zero clipPath, zero view-tree walks) at full 120Hz
                     int fastState = sStatusBarStateResolved ? sStatusBarState : getCurrentStatusBarState();
                     if ((fastState == 0 && sStatusBarState == 0) || (fastState == 2 && sStatusBarState == 2)) {
                         if (isShelf || !fastIsHun) {
@@ -2399,7 +2399,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     // Only mBackgroundNormal should ever draw notification card backgrounds.
                     // mBackgroundDimmed must NEVER draw on parent/single rows because it causes stacked darker layers.
                     // When a group is collapsed, child rows inside NotificationChildrenContainer must NEVER draw.
-                    // When a group is expanded, each child row MUST draw its own background card!
+                    // When a group is expanded, each child row MUST draw its own background card
                     if (!isShelf) {
                         int bgId = bgView.getId();
                         if (sIdBackgroundDimmed <= 0 && ctx != null && ctx.getResources() != null) {
@@ -2558,7 +2558,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     }
 
                     // 1. Version 3: Floating Heads-Up Notification (HUN)
-                    // Pinned floating heads-up alert outside the shade (reuse fastIsHun — avoid double reflection)
+                    // Pinned floating heads-up alert outside the shade (reuse fastIsHun - avoid double reflection)
                     boolean isHun = fastIsHun;
 
                     // 2. Version 1 vs Version 2 Detection:
@@ -2760,7 +2760,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     int drawTop = Math.max(bgTop, clipTop);
                     int drawBottom = clipBottom > 0 ? (actualHeight - clipBottom) : actualHeight;
 
-                    // 1:1 Appear / Disappear & Custom Outline bounds sync for Floating HUNs:
+                    // Appear / Disappear & Custom Outline bounds sync for Floating HUNs:
                     // Nothing OS 5.0 animates HUN expand/shrink via ExpandableOutlineView.mOutlineRect (0 -> 248 -> 0).
                     boolean hunAppearAnimating = false;
                     if (isHun && row != null) {
@@ -2871,7 +2871,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     if (topRadius > maxRadius) topRadius = maxRadius;
                     if (bottomRadius > maxRadius) bottomRadius = maxRadius;
 
-                    // Reusable fast draw path (zero GC allocations)
+                    // Reusable fast draw path (no per-frame allocations)
                     sDrawRectF.set(drawLeft, drawTop, drawRight, drawBottom);
                     sCornerRadii[0] = topRadius;
                     sCornerRadii[1] = topRadius;
@@ -2890,18 +2890,18 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                     // 3-VERSION NOTIFICATION RENDERER DISPATCHER
                     if (isHun) {
-                        // Version 3: Floating Heads-Up Notification Card (Zero-lag motion & frosted glass)
+                        // Version 3: Floating Heads-Up Notification Card (motion & frosted glass)
                         renderHeadsUpCard(canvas, bgView, row, drawLeft, drawTop, drawRight, drawBottom,
                                 topRadius, bottomRadius, sClipPath, isDark, densityF, combinedAlpha, hunAppearAnimating);
                     } else {
-                        // Version 2: Notification Shade System Card (100% Stock System Background, Zero Blur)
+                        // Version 2: Notification Shade System Card (stock System Background, Zero Blur)
                         if (solidWeight > 0.01f) {
                             renderShadeSystemCard(canvas, bgView, ctx, isShelf, drawLeft, drawTop, drawRight, drawBottom,
                                     sClipPath, isDark, combinedAlpha, solidWeight);
                         }
 
                         // Version 1: Lockscreen Frosted Glass Card (Wallpaper Blur + Predictive Back fading)
-                        // HWUI already multiplies bgView's canvas by stackAlpha * rowAlpha * bgAlpha, so avoid squaring alpha!
+                        // HWUI already multiplies bgView's canvas by stackAlpha * rowAlpha * bgAlpha, so avoid squaring alpha
                         if (blurWeight > 0.01f) {
                             float lsRenderAlpha = (onKeyguard && sKeyguardAlpha < stackAlpha && stackAlpha > 0.01f)
                                     ? Math.max(0f, Math.min(1f, sKeyguardAlpha / stackAlpha))
@@ -2917,7 +2917,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
                     canvas.restore();
 
-                    // Cancel original onDraw because we cleanly render the chosen version!
+                    // Cancel original onDraw because we cleanly render the chosen version
                     param.setResult(null);
                 }
             };
@@ -3014,13 +3014,13 @@ public class XposedInit implements IXposedHookLoadPackage {
                         }
                     }
                 });
-                Log.i(TAG, "RemoteInputView hooked for frosted glass styling!");
+                Log.i(TAG, "RemoteInputView hooked for frosted glass styling");
             } catch (Throwable t) {
                 Log.d(TAG, "RemoteInputView hook check: " + t.getMessage());
             }
 
             sInitialized = true;
-            Log.i(TAG, "NotificationBackgroundView hooked for frosted glass blur style!");
+            Log.i(TAG, "NotificationBackgroundView hooked for frosted glass blur style");
         } catch (Throwable t) {
             Log.e(TAG, "Notification hooks check: " + t.getMessage());
         }
@@ -3039,7 +3039,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             sLsToShadeProgress = 0f;
             sFractionToShade = 0f;
             // Refresh FrostedBackdropDrawable instances when returning to Lockscreen (0/2 -> 1)
-            // so Nothing OS FrostedBackdropProvider re-binds its active lockscreen wallpaper texture!
+            // so Nothing OS FrostedBackdropProvider re-binds its active lockscreen wallpaper texture
             if (oldState != 1) {
                 leftDrawable = null;
                 rightDrawable = null;
@@ -3090,7 +3090,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     // 3 NOTIFICATION RENDERERS: LOCKSCREEN (BLUR) | SHADE (NO BLUR) | HEADS-UP
     /**
      * Mode 1: Lockscreen Frosted Glass Card (Version 1 - Blur)
-     * Authentic Nothing OS FrostedBackdropDrawable (exact widget frosted glass blur & tint)
+     * Nothing OS FrostedBackdropDrawable (exact widget frosted glass blur & tint)
      * Supporting grouped notifications, child rows, shelf icon collage, and smooth bouncer/shade fade.
      */
     private static void renderLockscreenCard(
@@ -3161,7 +3161,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
         }
 
-        // 1. Render authentic Nothing OS frosted glass card
+        // 1. Render Nothing OS frosted glass card
         int alpha255 = Math.max(0, Math.min(255, Math.round(255 * combinedAlpha * blurWeight)));
         if (frosted != null) {
             if (ctx != null) {
@@ -3273,7 +3273,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     /**
      * Mode 2: Notification Shade System Card (Version 2 - No Blur / Stock Nothing OS Background)
-     * 100% Authentic Nothing OS background drawable, zero blur, clean grouping
+     * Nothing OS background drawable, zero blur, clean grouping
      */
     private static void renderShadeSystemCard(
             Canvas canvas, View bgView, Context ctx, boolean isShelf,
@@ -3313,7 +3313,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     /**
      * Mode 3: Floating Heads-Up Notification Card (Option 1 - Predictive Dynamic Blur)
      * SurfaceFlinger BackgroundBlurDrawable with 1-VSYNC velocity prediction compensation
-     * combined with authentic Nothing OS frosted Lucent tint and specular border highlight.
+     * combined with Nothing OS frosted Lucent tint and specular border highlight.
      */
     private static void renderHeadsUpCard(
             Canvas canvas, View bgView, View row,
@@ -3426,7 +3426,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             }
         }
 
-        // 4. Render authentic Nothing OS translucent Lucent frosted tint over the blur
+        // 4. Render Nothing OS translucent Lucent frosted tint over the blur
         int frostedColor = GlassStyleConfig.applyLightReadabilityBoost(
                 GlassStyleConfig.adjustTintColor(ctx, getFrostedBackdropColor(ctx, isDark), isDark, GlassStyleConfig.sHunOpacity),
                 isDark, GlassStyleConfig.sHunOpacity, GlassStyleConfig.HUN_LIGHT_TINT_ALPHA_BOOST,
@@ -3461,7 +3461,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             canvas.drawPath(clipPath, glassTintPaint);
         }
 
-        // 5. Crisp directional specular glass border highlight (per-view cached LinearGradient)
+        // 5. directional specular glass border highlight (per-view cached LinearGradient)
         if (alpha255 > 0 && GlassStyleConfig.sHunBorder) {
             HunBorderCache bc = (HunBorderCache) bgView.getTag(TAG_KEY_HUN_BORDER_CACHE);
             if (bc == null) {
@@ -3595,7 +3595,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static boolean isRowHun(View row) {
         if (row == null) return false;
         // When the notification shade is expanded (SHADE expanded or SHADE_LOCKED),
-        // no notification row may keep HUN glass blur — shade cards must stay native stock.
+        // no notification row may keep HUN glass blur - shade cards must stay native stock.
         if (isShadeExpanded()) {
             if (Boolean.TRUE.equals(row.getTag(TAG_KEY_WAS_HUN))) {
                 row.setTag(TAG_KEY_WAS_HUN, null);
@@ -3794,7 +3794,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 int curTop = Math.max(bgTop, ct);
                 int curBot = cb > 0 ? (h - cb) : h;
 
-                // Track AppearAnimation / CustomOutline / ClipBounds for 1:1 shrink & expand sync
+                // Track AppearAnimation / CustomOutline / ClipBounds for shrink & expand sync
                 float appearFrac = -1f;
                 float outAlpha = 1f;
                 int oL = 0, oT = 0, oR = 0, oB = 0;
@@ -4156,7 +4156,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         float alpha;
         if (isLsToBouncer) {
             // Lockscreen -> Bouncer:
-            // 1:1 match with Compose widgets & bottom buttons:
+            // match with Compose widgets & bottom buttons:
             // fractionRange(to = 0.3f, easing = Easings.PredictiveBack)
             float fraction = Math.min(1.0f, rawProgress / 0.3f);
             float eased = evaluatePredictiveBack(fraction);
@@ -4955,7 +4955,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             final Field fDrwContext = HookUtils.findFieldSafe(drwCls, "context");
             final Field fDrwTintPaint = HookUtils.findFieldSafe(drwCls, "tintPaint");
 
-            // Hook buildColorFilter(FrostedBackdropConfig, int tintColor) — controls actual blurred glass tint & density!
+            // Hook buildColorFilter(FrostedBackdropConfig, int tintColor) - controls actual blurred glass tint & density
             XposedBridge.hookAllMethods(drwCls, "buildColorFilter", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
