@@ -2836,6 +2836,29 @@ public class IconsBlurHook {
      */
     private static volatile Field[] sFolderCoverDrawableFields = null;
     private static volatile boolean sFolderCoverFieldsScanned = false;
+    private static final ConcurrentHashMap<Class<?>, Field[]> sCoverChildDrawableFields = new ConcurrentHashMap<>();
+
+    private static Field[] getDrawableFieldsCached(Class<?> cls) {
+        Field[] cached = sCoverChildDrawableFields.get(cls);
+        if (cached != null) return cached;
+        java.util.ArrayList<Field> found = new java.util.ArrayList<>();
+        Class<?> cur = cls;
+        while (cur != null && cur != View.class && cur != Object.class) {
+            for (Field f : cur.getDeclaredFields()) {
+                if (Drawable.class.isAssignableFrom(f.getType())) {
+                    String fn = f.getName().toLowerCase(java.util.Locale.ROOT);
+                    if (!fn.contains("background") && !fn.contains("frosted") && !fn.contains("dot") && !fn.contains("badge")) {
+                        f.setAccessible(true);
+                        found.add(f);
+                    }
+                }
+            }
+            cur = cur.getSuperclass();
+        }
+        Field[] arr = found.toArray(new Field[0]);
+        sCoverChildDrawableFields.put(cls, arr);
+        return arr;
+    }
 
     private static void tintFolderCoverDrawable(Drawable d, boolean isDark, PorterDuffColorFilter lightFilter) {
         if (d == null || d instanceof ColorDrawable || d instanceof GradientDrawable) return;
@@ -2884,6 +2907,14 @@ public class IconsBlurHook {
                             }
                         } else if (c instanceof ImageView) {
                             tintFolderCoverDrawable(((ImageView) c).getDrawable(), isDark, lightFilter);
+                        }
+                        for (Field cf : getDrawableFieldsCached(c.getClass())) {
+                            try {
+                                Object val = cf.get(c);
+                                if (val instanceof Drawable) {
+                                    tintFolderCoverDrawable((Drawable) val, isDark, lightFilter);
+                                }
+                            } catch (Throwable ignored) {}
                         }
                     }
 
