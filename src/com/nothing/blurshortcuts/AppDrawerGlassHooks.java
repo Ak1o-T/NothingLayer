@@ -202,6 +202,8 @@ public final class AppDrawerGlassHooks {
     private static volatile long sLastAllAppsActiveUptime = 0L;
     private static volatile boolean sCachedAllAppsActive = false;
     private static volatile long sLastScrollInvalidateUptime = 0L;
+    private static volatile long sLastProgressInvalidateUptime = 0L;
+    private static volatile float sLastDrawerProgress = 1.0f;
     private static WeakReference<View> sLastTrackedSearchComposeRef = new WeakReference<>(null);
     private static WeakReference<View> sLastTrackedSearchListComposeRef = new WeakReference<>(null);
     private static final int[] sTmpPrLoc = new int[2];
@@ -608,39 +610,55 @@ public final class AppDrawerGlassHooks {
             }
         });
 
-        // Dynamically update App Drawer icon & panel FrostedBackdropDrawable during swipe open/close at 120 FPS
+        // Dynamically update App Drawer icon & panel FrostedBackdropDrawable during swipe open/close
         XposedBridge.hookAllMethods(transCtrlCls, "setProgress", new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!sPrefEnabled) return;
+                float prog = sLastDrawerProgress;
+                if (param.args != null && param.args.length > 0 && param.args[0] instanceof Float) {
+                    prog = (Float) param.args[0];
+                    sLastDrawerProgress = prog;
+                }
                 View appsView = sAppsViewRef.get();
-                if (appsView instanceof ViewGroup && appsView.getVisibility() == View.VISIBLE) {
-                    IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
-                    for (View rv : sRecyclerViews) {
-                        if (rv != null && rv.isAttachedToWindow()) rv.invalidate();
-                    }
-                    for (View pr : sPredictionRows) {
-                        if (pr != null && pr.isAttachedToWindow()) pr.invalidate();
-                    }
-                    for (View sc : sSmartFolderCards) {
-                        if (sc != null && sc.isAttachedToWindow()) sc.invalidate();
-                    }
-                    for (View se : sSmartEntranceCards) {
-                        if (se != null && se.isAttachedToWindow()) se.invalidate();
-                    }
-                    for (View sl : sSearchLayouts) {
-                        if (sl != null && sl.isAttachedToWindow()) sl.invalidate();
-                    }
-                    for (View cv : sSearchComposeViews) {
-                        if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
-                    }
-                    invalidateSearchBarCoordinatorOnly();
-                    for (View cv : sSearchListComposeViews) {
-                        if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
-                    }
-                    for (View sv : sSuggestItemViews) {
-                        if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
-                    }
+                if (!(appsView instanceof ViewGroup) || appsView.getVisibility() != View.VISIBLE
+                        || appsView.getAlpha() < 0.05f) {
+                    return;
+                }
+                boolean settled = (prog <= 0.005f || prog >= 0.995f);
+                long now = android.os.SystemClock.uptimeMillis();
+                if (!settled && (now - sLastProgressInvalidateUptime) < 16L) {
+                    return;
+                }
+                sLastProgressInvalidateUptime = now;
+                if (prog <= 0.005f) {
+                    sSearchBlurNodeDirty = true;
+                }
+                IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
+                for (View rv : sRecyclerViews) {
+                    if (rv != null && rv.isAttachedToWindow()) rv.invalidate();
+                }
+                for (View pr : sPredictionRows) {
+                    if (pr != null && pr.isAttachedToWindow()) pr.invalidate();
+                }
+                for (View sc : sSmartFolderCards) {
+                    if (sc != null && sc.isAttachedToWindow()) sc.invalidate();
+                }
+                for (View se : sSmartEntranceCards) {
+                    if (se != null && se.isAttachedToWindow()) se.invalidate();
+                }
+                for (View sl : sSearchLayouts) {
+                    if (sl != null && sl.isAttachedToWindow()) sl.invalidate();
+                }
+                for (View cv : sSearchComposeViews) {
+                    if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                }
+                invalidateSearchBarCoordinatorOnly();
+                for (View cv : sSearchListComposeViews) {
+                    if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                }
+                for (View sv : sSuggestItemViews) {
+                    if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
                 }
             }
         });
@@ -778,7 +796,7 @@ public final class AppDrawerGlassHooks {
                         if (!ntAllAppsRvCls.isInstance(param.thisObject)) return;
                         sSearchBlurNodeDirty = true;
                         long now = android.os.SystemClock.uptimeMillis();
-                        if (now - sLastScrollInvalidateUptime < 7L) return;
+                        if (now - sLastScrollInvalidateUptime < 16L) return;
                         sLastScrollInvalidateUptime = now;
                         ViewGroup vg = (ViewGroup) param.thisObject;
                         IconsBlurHook.invalidateDrawerIconsDrawOnly(vg);
@@ -792,10 +810,12 @@ public final class AppDrawerGlassHooks {
                         for (View pr : sPredictionRows) {
                             if (pr != null && pr.isAttachedToWindow() && pr.isShown()) pr.invalidate();
                         }
-                        for (View cv : sSearchComposeViews) {
-                            if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
+                        if (now - sLastSearchNodeRecordUptime >= 32L) {
+                            for (View cv : sSearchComposeViews) {
+                                if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
+                            }
+                            invalidateSearchBarLayer();
                         }
-                        invalidateSearchBarLayer();
                     }
                 });
                 XposedBridge.hookAllMethods(rvSuper, "onScrollStateChanged", new XC_MethodHook() {
@@ -1739,10 +1759,11 @@ public final class AppDrawerGlassHooks {
                                     listRelMoved = true;
                                 }
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
+                                boolean drawerTransitioning = (sLastDrawerProgress > 0.02f && sLastDrawerProgress < 0.98f);
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
-                                boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 16L);
-                                boolean needRecord = !hasDisplayList || sizeOrBlurChanged
-                                        || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk);
+                                boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 32L);
+                                boolean needRecord = !drawerTransitioning && (!hasDisplayList || sizeOrBlurChanged
+                                        || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk));
 
                                 if (needRecord) {
                                     setRecordingSearchBlur(true);
@@ -1833,7 +1854,9 @@ public final class AppDrawerGlassHooks {
                                     baseD.setBounds(0, 0, iw, ih);
                                     baseD.draw(nativeCanvas);
                                 }
-                                nativeCanvas.drawRenderNode(sSearchBlurNode);
+                                if (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList()) {
+                                    nativeCanvas.drawRenderNode(sSearchBlurNode);
+                                }
 
                                 // Translucent frosted glass tint (light enough in Light Theme so icons & photos shine through cleanly)
                                 int baseTint = isDark ? 0x3416161C : 0x24FFFFFF;

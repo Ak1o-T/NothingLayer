@@ -2147,7 +2147,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 sShadeExpandedCheckUptime = android.os.SystemClock.uptimeMillis();
                                 if (changed) {
                                     sHunStateGen++;
-                                    if (expanded && sStatusBarState != 1) {
+                                    if (expanded && sStatusBarState != 1 && !sNotificationBlursCleared) {
                                         clearAllNotificationBlurs();
                                     }
                                 }
@@ -3468,6 +3468,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static class BlurredCapsuleDrawable extends GradientDrawable {
         private final Drawable mBlurDrawable;
         private final Drawable mOrigBg;
+        private int mLastSyncAlpha = -1;
 
         BlurredCapsuleDrawable(Drawable blurDrawable, Drawable origBg) {
             super();
@@ -3488,6 +3489,8 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         void setSyncAlpha(int alpha255) {
+            if (alpha255 == mLastSyncAlpha) return;
+            mLastSyncAlpha = alpha255;
             if (mBlurDrawable != null) {
                 mBlurDrawable.setAlpha(alpha255);
                 mBlurDrawable.setVisible(alpha255 > 0, false);
@@ -4774,12 +4777,15 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         @Override
         public boolean onPreDraw() {
+            if (sShadeExpandedCached && mBlurHidden) {
+                return true;
+            }
             View bgView = mBgViewRef.get();
             if (bgView == null) {
                 selfRemove();
                 return true;
             }
-            if (!bgView.isAttachedToWindow() || !bgView.isShown()) {
+            if (sShadeExpandedCached || !bgView.isAttachedToWindow() || !bgView.isShown()) {
                 hideHunBlur(bgView);
                 return true;
             }
@@ -4993,6 +4999,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         @Override
         public boolean onPreDraw() {
+            if (sStatusBarState != 1 || !sScreenAwake || sBouncerFullyShown || sLsToShadeProgress >= 0.99f) return true;
             View bgView = mBgViewRef.get();
             if (bgView == null) {
                 ViewTreeObserver vto = mVtoRef.get();
@@ -5002,7 +5009,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                 return true;
             }
             if (!bgView.isAttachedToWindow() || !bgView.isShown()) return true;
-            if (sStatusBarState != 1 || !sScreenAwake || sBouncerFullyShown || sLsToShadeProgress >= 0.99f) return true;
 
             View row = mRowRef.get();
             if (row == null) {
@@ -5338,7 +5344,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     if (bgView.isAttachedToWindow()) bgView.invalidate();
                 } catch (Throwable ignored) {}
             }
-            if (sNsslView != null) {
+            if (cleared > 0 && sNsslView != null) {
                 try {
                     sNsslView.invalidate();
                 } catch (Throwable ignored) {}
@@ -6813,7 +6819,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                     }
                 }
 
-                if (forceInvalidate || loc[0] != mLastX || loc[1] != mLastY || w != mLastW || h != mLastH
+                boolean posChanged = (loc[0] != mLastX || loc[1] != mLastY);
+                boolean needsPosInv = (rfd == null || rfd.needsPositionInvalidation());
+                if (forceInvalidate || (posChanged && needsPosInv) || w != mLastW || h != mLastH
                         || chipR != mLastChipR || chipB != mLastChipB) {
                     mLastX = loc[0];
                     mLastY = loc[1];
@@ -6822,6 +6830,9 @@ public class XposedInit implements IXposedHookLoadPackage {
                     mLastChipR = chipR;
                     mLastChipB = chipB;
                     target.invalidate();
+                } else if (posChanged) {
+                    mLastX = loc[0];
+                    mLastY = loc[1];
                 }
                 return true;
             }
@@ -7737,8 +7748,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                             snapshotView.transformMatrixToGlobal(mTmpMatrix);
                             host.transformMatrixToLocal(mTmpMatrix);
 
-                            int saveCount = (combinedAlpha < 0.99f)
-                                    ? canvas.saveLayerAlpha(b.left, b.top, b.right, b.bottom, effAlpha255)
+                            int saveCount = (alpha255 < 253)
+                                    ? canvas.saveLayerAlpha(b.left, b.top, b.right, b.bottom, alpha255)
                                     : canvas.save();
                             canvas.concat(mTmpMatrix);
                             canvas.scale(SNAPSHOT_BLUR_UPSCALE, SNAPSHOT_BLUR_UPSCALE);
