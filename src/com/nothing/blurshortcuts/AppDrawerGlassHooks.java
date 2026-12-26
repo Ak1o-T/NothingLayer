@@ -654,10 +654,11 @@ public final class AppDrawerGlassHooks {
                     return;
                 }
                 long now = android.os.SystemClock.uptimeMillis();
-                if ((now - sLastProgressInvalidateUptime) < 32L) {
+                if ((now - sLastProgressInvalidateUptime) < 16L) {
                     return;
                 }
                 sLastProgressInvalidateUptime = now;
+                IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
                 invalidateShownViews(sPredictionRows);
                 invalidateShownViews(sSmartFolderCards);
                 invalidateShownViews(sSmartEntranceCards);
