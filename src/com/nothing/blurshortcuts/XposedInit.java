@@ -4511,22 +4511,18 @@ public class XposedInit implements IXposedHookLoadPackage {
                 SurfaceLumaSampler.hasValidSample(bgView));
         int baseTintAlpha = Color.alpha(frostedColor);
         if (row != null && combinedAlpha > 0.1f) {
-            if (isDark && !SurfaceLumaSampler.hasValidSample(bgView)) {
-                SurfaceLumaSampler.neutralizeHunButtons(row, true, true, 0xF2FFFFFF);
-            }
             if (!SurfaceLumaSampler.hasState(bgView)) {
+                int initFg = GlassStyleConfig.getAdaptiveForegroundColor(ctx, isDark);
+                int initSec = GlassStyleConfig.getAdaptiveSecondaryColor(ctx, isDark);
+                SurfaceLumaSampler.applyToSubtree(row, isDark, initFg, initSec, true, false, true, true);
                 final WeakReference<View> hunRowRef = new WeakReference<>(row);
                 final WeakReference<View> hunBgRef = new WeakReference<>(bgView);
-                final boolean hunIsDarkTheme = isDark;
                 SurfaceLumaSampler.attachOrUpdate(bgView, frostedColor, new SurfaceLumaSampler.Callback() {
                     @Override
                     public void onAdaptiveColor(boolean isDarkBg, int fgColor, int secondaryColor) {
                         View r = hunRowRef.get();
                         if (r != null && r.isAttachedToWindow() && isRowHun(r)) {
-                            SurfaceLumaSampler.applyToSubtree(r, fgColor, secondaryColor, true, false, true);
-                            if (hunIsDarkTheme) {
-                                SurfaceLumaSampler.neutralizeHunButtons(r, true, isDarkBg, fgColor);
-                            }
+                            SurfaceLumaSampler.applyToSubtree(r, isDarkBg, fgColor, secondaryColor, true, false, true, true);
                             View b = hunBgRef.get();
                             if (b != null) b.invalidate();
                         }

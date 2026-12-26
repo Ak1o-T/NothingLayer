@@ -40,7 +40,6 @@ public final class SurfaceLumaSampler {
     private static final int TAG_ORIG_BTN_BG = 0x7e0b9304;
     private static final int TAG_ORIG_BTN_BG_TINT = 0x7e0b9305;
     private static final int TAG_NEUTRAL_BTN_DARK = 0x7e0b9306;
-    private static final int TAG_HUN_BTNS_SCANNED_DARK = 0x7e0b9307;
     private static final Object NULL_TINT_SENTINEL = new Object();
 
     private static volatile int sIdExpandButtonPill = -1;
@@ -447,7 +446,40 @@ public final class SurfaceLumaSampler {
      */
     public static void applyToSubtree(View root, int fgColor, int secondaryColor,
                                       boolean saveOriginal, boolean tintImages, boolean skipViewsWithBg) {
+        applyToSubtree(root, true, fgColor, secondaryColor, saveOriginal, tintImages, skipViewsWithBg, false);
+    }
+
+    /**
+     * Unified single-pass traversal for both Light and Dark HUN/Volume surfaces.
+     * When styleHunButtons is true, also removes the expand_button_pill oval (keeping a clean
+     * chevron like in the shade) and styles action buttons with the Home Icon Popup glass tone
+     * + neutral outline, saving all originals for restoreOriginalColors().
+     */
+    public static void applyToSubtree(View root, boolean isDarkBg, int fgColor, int secondaryColor,
+                                      boolean saveOriginal, boolean tintImages, boolean skipViewsWithBg,
+                                      boolean styleHunButtons) {
         if (root == null) return;
+        if (styleHunButtons && sIdExpandButtonPill < 0) {
+            Context ctx = root.getContext();
+            if (ctx != null) {
+                try {
+                    sIdExpandButtonPill = ctx.getResources().getIdentifier("expand_button_pill", "id", "android");
+                    sIdExpandButtonIcon = ctx.getResources().getIdentifier("expand_button_icon", "id", "android");
+                } catch (Throwable ignored) {
+                    sIdExpandButtonPill = 0;
+                    sIdExpandButtonIcon = 0;
+                }
+            }
+        }
+        if (styleHunButtons) {
+            int id = root.getId();
+            if (sIdExpandButtonPill > 0 && id == sIdExpandButtonPill) {
+                clearExpandPillBackground(root, saveOriginal);
+            } else if (sIdExpandButtonIcon > 0 && id == sIdExpandButtonIcon && root instanceof ImageView) {
+                applyImageTint((ImageView) root, fgColor, saveOriginal);
+                return;
+            }
+        }
         if (root instanceof TextView) {
             TextView tv = (TextView) root;
             if (!tv.isEnabled()) return;
@@ -460,6 +492,15 @@ public final class SurfaceLumaSampler {
             if (tv.getCurrentTextColor() != targetColor) {
                 tv.setTextColor(targetColor);
             }
+            if (styleHunButtons && tv instanceof Button) {
+                Drawable bg = tv.getBackground();
+                boolean isEmphasized = "com.android.internal.widget.EmphasizedNotificationButton".equals(tv.getClass().getName());
+                if (bg != null && (isEmphasized || isPillButtonBackground(bg))) {
+                    float density = tv.getResources().getDisplayMetrics().density;
+                    int vInsetPx = isEmphasized ? Math.round(4f * density) : 0;
+                    applyNeutralPillBackground(tv, isDarkBg, density, vInsetPx, saveOriginal);
+                }
+            }
             return;
         }
         if (tintImages && root instanceof ImageView) {
@@ -470,15 +511,7 @@ public final class SurfaceLumaSampler {
             if (skipViewsWithBg && iv.getBackground() != null) {
                 return;
             }
-            if (saveOriginal && iv.getTag(TAG_ORIG_IMG_TINT) == null) {
-                ColorStateList orig = iv.getImageTintList();
-                iv.setTag(TAG_ORIG_IMG_TINT, orig != null ? orig : NULL_TINT_SENTINEL);
-            }
-            ColorStateList targetCsl = getCachedColorStateList(fgColor);
-            ColorStateList cur = iv.getImageTintList();
-            if (cur != targetCsl && (cur == null || cur.getDefaultColor() != fgColor)) {
-                iv.setImageTintList(targetCsl);
-            }
+            applyImageTint(iv, fgColor, saveOriginal);
             return;
         }
         if (root instanceof ViewGroup) {
@@ -487,113 +520,62 @@ public final class SurfaceLumaSampler {
             for (int i = 0; i < n; i++) {
                 View child = vg.getChildAt(i);
                 if (child == null || child.getVisibility() == View.GONE) continue;
-                applyToSubtree(child, fgColor, secondaryColor, saveOriginal, tintImages, skipViewsWithBg);
+                applyToSubtree(child, isDarkBg, fgColor, secondaryColor,
+                        saveOriginal, tintImages, skipViewsWithBg, styleHunButtons);
             }
         }
     }
 
-    /**
-     * Neutralizes theme-colored HUN action buttons (EmphasizedNotificationButton / SmartReply pills)
-     * and the expand button pill in dark mode so they stay neutral glass like in light mode,
-     * saving originals for restoreOriginalColors() when the HUN enters the stock shade.
-     */
-    public static void neutralizeHunButtons(View row, boolean isDarkTheme, boolean isDarkBg, int fgColor) {
-        if (row == null || !isDarkTheme) return;
-        Boolean prevScanned = (Boolean) row.getTag(TAG_HUN_BTNS_SCANNED_DARK);
-        if (prevScanned != null && prevScanned.booleanValue() == isDarkBg) {
-            return;
+    private static void applyImageTint(ImageView iv, int fgColor, boolean saveOriginal) {
+        if (saveOriginal && iv.getTag(TAG_ORIG_IMG_TINT) == null) {
+            ColorStateList orig = iv.getImageTintList();
+            iv.setTag(TAG_ORIG_IMG_TINT, orig != null ? orig : NULL_TINT_SENTINEL);
         }
-        Context ctx = row.getContext();
-        if (ctx == null) return;
-        if (sIdExpandButtonPill < 0) {
-            try {
-                sIdExpandButtonPill = ctx.getResources().getIdentifier("expand_button_pill", "id", "android");
-                sIdExpandButtonIcon = ctx.getResources().getIdentifier("expand_button_icon", "id", "android");
-            } catch (Throwable ignored) {
-                sIdExpandButtonPill = 0;
-                sIdExpandButtonIcon = 0;
-            }
+        ColorStateList targetCsl = getCachedColorStateList(fgColor);
+        ColorStateList cur = iv.getImageTintList();
+        if (cur != targetCsl && (cur == null || cur.getDefaultColor() != fgColor)) {
+            iv.setImageTintList(targetCsl);
         }
-        float density = ctx.getResources().getDisplayMetrics().density;
-        neutralizeHunButtonsRecursive(row, isDarkBg, fgColor, density);
-        row.setTag(TAG_HUN_BTNS_SCANNED_DARK, Boolean.valueOf(isDarkBg));
     }
 
-    private static void neutralizeHunButtonsRecursive(View view, boolean isDarkBg, int fgColor, float density) {
-        if (view == null || view.getVisibility() == View.GONE) return;
-
-        int id = view.getId();
-        if (sIdExpandButtonPill > 0 && id == sIdExpandButtonPill) {
-            applyNeutralPillBackground(view, isDarkBg, density, 999f, 0, false);
-        } else if (sIdExpandButtonIcon > 0 && id == sIdExpandButtonIcon && view instanceof ImageView) {
-            ImageView iv = (ImageView) view;
-            if (iv.getTag(TAG_ORIG_IMG_TINT) == null) {
-                ColorStateList orig = iv.getImageTintList();
-                iv.setTag(TAG_ORIG_IMG_TINT, orig != null ? orig : NULL_TINT_SENTINEL);
-            }
-            ColorStateList targetCsl = getCachedColorStateList(fgColor);
-            ColorStateList cur = iv.getImageTintList();
-            if (cur != targetCsl && (cur == null || cur.getDefaultColor() != fgColor)) {
-                iv.setImageTintList(targetCsl);
-            }
-            return;
-        } else if (view instanceof Button) {
-            Button btn = (Button) view;
-            if (!btn.isEnabled()) return;
-            if (btn.getTag(TAG_ORIG_TEXT_COLOR) == null) {
-                ColorStateList origText = btn.getTextColors();
-                if (origText != null) btn.setTag(TAG_ORIG_TEXT_COLOR, origText);
-            }
-            if (btn.getCurrentTextColor() != fgColor) {
-                btn.setTextColor(fgColor);
-            }
-            Drawable bg = btn.getBackground();
-            boolean isEmphasized = "com.android.internal.widget.EmphasizedNotificationButton".equals(btn.getClass().getName());
-            boolean hasPillBg = isEmphasized || isPillButtonBackground(bg);
-            if (hasPillBg && bg != null) {
-                int vInsetPx = isEmphasized ? Math.round(4f * density) : 0;
-                applyNeutralPillBackground(btn, isDarkBg, density, 20f * density, vInsetPx, true);
-            }
-            return;
+    private static void clearExpandPillBackground(View v, boolean saveOriginal) {
+        if (v.getBackground() == null && v.getTag(TAG_ORIG_BTN_BG) != null) return;
+        if (saveOriginal && v.getTag(TAG_ORIG_BTN_BG) == null) {
+            Drawable origBg = v.getBackground();
+            v.setTag(TAG_ORIG_BTN_BG, origBg != null ? origBg : NULL_TINT_SENTINEL);
+            ColorStateList origTint = v.getBackgroundTintList();
+            v.setTag(TAG_ORIG_BTN_BG_TINT, origTint != null ? origTint : NULL_TINT_SENTINEL);
         }
-
-        if (view instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) view;
-            int n = vg.getChildCount();
-            for (int i = 0; i < n; i++) {
-                View child = vg.getChildAt(i);
-                if (child != null && child.getVisibility() != View.GONE) {
-                    neutralizeHunButtonsRecursive(child, isDarkBg, fgColor, density);
-                }
-            }
-        }
+        int pl = v.getPaddingLeft();
+        int pt = v.getPaddingTop();
+        int pr = v.getPaddingRight();
+        int pb = v.getPaddingBottom();
+        try { v.setBackgroundTintList(null); } catch (Throwable ignored) {}
+        v.setBackground(null);
+        v.setPadding(pl, pt, pr, pb);
     }
 
     private static boolean isPillButtonBackground(Drawable bg) {
         if (bg == null) return false;
-        if (bg instanceof GradientDrawable) return true;
-        if (bg instanceof InsetDrawable) return true;
+        if (bg instanceof GradientDrawable || bg instanceof InsetDrawable) return true;
         if (bg instanceof RippleDrawable) {
             RippleDrawable rd = (RippleDrawable) bg;
-            int count = rd.getNumberOfLayers();
-            for (int i = 0; i < count; i++) {
+            for (int i = 0; i < rd.getNumberOfLayers(); i++) {
                 if (rd.getId(i) == android.R.id.mask) continue;
                 Drawable layer = rd.getDrawable(i);
-                if (layer instanceof InsetDrawable || layer instanceof GradientDrawable) {
-                    return true;
-                }
+                if (layer instanceof InsetDrawable || layer instanceof GradientDrawable) return true;
             }
         }
         return false;
     }
 
     private static void applyNeutralPillBackground(View v, boolean isDarkBg, float density,
-                                                   float cornerRadiusPx, int vInsetPx, boolean withRipple) {
+                                                   int vInsetPx, boolean saveOriginal) {
         Boolean prevDark = (Boolean) v.getTag(TAG_NEUTRAL_BTN_DARK);
         if (prevDark != null && prevDark.booleanValue() == isDarkBg) {
             return;
         }
-        if (v.getTag(TAG_ORIG_BTN_BG) == null) {
+        if (saveOriginal && v.getTag(TAG_ORIG_BTN_BG) == null) {
             Drawable origBg = v.getBackground();
             v.setTag(TAG_ORIG_BTN_BG, origBg != null ? origBg : NULL_TINT_SENTINEL);
             ColorStateList origTint = v.getBackgroundTintList();
@@ -605,27 +587,24 @@ public final class SurfaceLumaSampler {
         int pr = v.getPaddingRight();
         int pb = v.getPaddingBottom();
 
+        // Match Home Icon Popup inner button tone (0x2E000000 dark / 0x36FFFFFF light)
+        // + clean neutral capsule outline matching the Notification Shade buttons.
         GradientDrawable shape = new GradientDrawable();
         shape.setShape(GradientDrawable.RECTANGLE);
-        shape.setCornerRadius(cornerRadiusPx);
-        shape.setColor(isDarkBg ? 0x24FFFFFF : 0x16000000);
-        shape.setStroke(Math.max(1, Math.round(1.0f * density)), isDarkBg ? 0x2BFFFFFF : 0x24000000);
+        shape.setCornerRadius(999f);
+        shape.setColor(isDarkBg ? 0x2E000000 : 0x36FFFFFF);
+        shape.setStroke(Math.max(1, Math.round(1.0f * density)), isDarkBg ? 0x42FFFFFF : 0x33000000);
 
         Drawable content = (vInsetPx > 0) ? new InsetDrawable(shape, 0, vInsetPx, 0, vInsetPx) : shape;
-        Drawable finalBg;
-        if (withRipple) {
-            GradientDrawable maskShape = new GradientDrawable();
-            maskShape.setShape(GradientDrawable.RECTANGLE);
-            maskShape.setCornerRadius(cornerRadiusPx);
-            maskShape.setColor(0xFF000000);
-            Drawable mask = (vInsetPx > 0) ? new InsetDrawable(maskShape, 0, vInsetPx, 0, vInsetPx) : maskShape;
-            finalBg = new RippleDrawable(
-                    ColorStateList.valueOf(isDarkBg ? 0x33FFFFFF : 0x22000000),
-                    content,
-                    mask);
-        } else {
-            finalBg = content;
-        }
+        GradientDrawable maskShape = new GradientDrawable();
+        maskShape.setShape(GradientDrawable.RECTANGLE);
+        maskShape.setCornerRadius(999f);
+        maskShape.setColor(0xFF000000);
+        Drawable mask = (vInsetPx > 0) ? new InsetDrawable(maskShape, 0, vInsetPx, 0, vInsetPx) : maskShape;
+        RippleDrawable finalBg = new RippleDrawable(
+                ColorStateList.valueOf(isDarkBg ? 0x28FFFFFF : 0x20000000),
+                content,
+                mask);
 
         try { v.setBackgroundTintList(null); } catch (Throwable ignored) {}
         v.setBackground(finalBg);
@@ -633,10 +612,9 @@ public final class SurfaceLumaSampler {
         v.setTag(TAG_NEUTRAL_BTN_DARK, Boolean.valueOf(isDarkBg));
     }
 
-    /** Restores original text/icon colors and button backgrounds saved by applyToSubtree / neutralizeHunButtons. */
+    /** Restores original text/icon colors and button backgrounds saved by applyToSubtree(). */
     public static void restoreOriginalColors(View root) {
         if (root == null) return;
-        root.setTag(TAG_HUN_BTNS_SCANNED_DARK, null);
         Object origBtnBg = root.getTag(TAG_ORIG_BTN_BG);
         if (origBtnBg != null) {
             int pl = root.getPaddingLeft();
