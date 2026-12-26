@@ -2853,6 +2853,7 @@ public class IconsBlurHook {
     private static volatile Field[] sFolderCoverDrawableFields = null;
     private static volatile Field[] sFolderCoverHelperFields = null;
     private static volatile boolean sFolderCoverFieldsScanned = false;
+    private static final int TAG_COVER_ORIG_TEXT_COLOR = 0x7e0b9310;
     private static final ConcurrentHashMap<Class<?>, Field[]> sCoverChildDrawableFields = new ConcurrentHashMap<>();
 
     private static Field[] getDrawableFieldsCached(Class<?> cls) {
@@ -2932,7 +2933,27 @@ public class IconsBlurHook {
                         if (fiH > 0 && c.getHeight() < fiH / 2) continue; // skip folder_icon_name label
                         if (c instanceof TextView) {
                             TextView tv = (TextView) c;
-                            if (tv.getText() != null && tv.getText().length() > 0) continue; // preserve emoji/text covers
+                            boolean isCoverView = c.getClass().getName().endsWith(".CoverView");
+                            if (isCoverView && tv.getText() != null && tv.getText().length() > 0) {
+                                // Nothing OS renders monochrome emoji/symbol folder covers as text inside CoverView
+                                if (!isDark) {
+                                    if (tv.getTag(TAG_COVER_ORIG_TEXT_COLOR) == null) {
+                                        android.content.res.ColorStateList orig = tv.getTextColors();
+                                        if (orig != null) tv.setTag(TAG_COVER_ORIG_TEXT_COLOR, orig);
+                                    }
+                                    int targetInk = GlassStyleConfig.getLightGlyphColor(ctx);
+                                    if (tv.getCurrentTextColor() != targetInk) {
+                                        tv.setTextColor(targetInk);
+                                    }
+                                } else {
+                                    Object orig = tv.getTag(TAG_COVER_ORIG_TEXT_COLOR);
+                                    if (orig instanceof android.content.res.ColorStateList) {
+                                        tv.setTextColor((android.content.res.ColorStateList) orig);
+                                        tv.setTag(TAG_COVER_ORIG_TEXT_COLOR, null);
+                                    }
+                                }
+                            }
+                            if (!isCoverView && tv.getText() != null && tv.getText().length() > 0) continue;
                             Drawable[] cds = tv.getCompoundDrawables();
                             if (cds != null) {
                                 for (Drawable cd : cds) tintFolderCoverDrawable(cd, isDark, lightFilter);
