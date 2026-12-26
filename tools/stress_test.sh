@@ -9,12 +9,13 @@ set -euo pipefail
 
 ROUNDS="${1:-5}"
 SERIAL="${2:-${ANDROID_SERIAL:-00019156O000893}}"
+LOCK_PIN="${LOCK_PIN:-}"
 ADB="adb -s ${SERIAL}"
 
 echo "=== NothingLayer Module Stress Test ==="
 echo "Serial : ${SERIAL}"
 echo "Device : $(${ADB} shell getprop ro.product.model | tr -d '\r') (Android $(${ADB} shell getprop ro.build.version.release | tr -d '\r'))"
-echo "Rounds : ${ROUNDS}"
+echo "Rounds : ${ROUNDS} (lockscreen=$( [ -n "${LOCK_PIN}" ] && echo enabled || echo skipped ))"
 echo ""
 
 get_pid() {
@@ -145,6 +146,20 @@ for r in $(seq 1 "${ROUNDS}"); do
 
     ${ADB} shell input keyevent KEYCODE_HOME
     sleep 0.40
+
+    # 6. Optional Lockscreen + Bouncer + Unlock Zoom (stresses LockscreenHooks, LockscreenAnimHooks, BouncerHooks, LS blur)
+    if [ -n "${LOCK_PIN}" ]; then
+        ${ADB} shell input keyevent KEYCODE_SLEEP
+        sleep 0.65
+        ${ADB} shell input keyevent KEYCODE_WAKEUP
+        sleep 0.65
+        ${ADB} shell input swipe 630 2200 630 800 220
+        sleep 0.45
+        ${ADB} shell input text "${LOCK_PIN}"
+        sleep 0.15
+        ${ADB} shell input keyevent KEYCODE_ENTER
+        sleep 0.75
+    fi
 done
 
 END_TS="$(date +%s)"
