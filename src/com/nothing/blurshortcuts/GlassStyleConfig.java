@@ -92,6 +92,7 @@ public final class GlassStyleConfig {
     public static volatile boolean sBackBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
     public static volatile boolean sHomeMenuBorder = BlurPrefs.DEFAULT_GLASS_BORDER;
 
+    public static final int DARK_GLYPH_COLOR = 0xF5F2F3F7;  // Nothing OS date_date_text_color (night)
     public static final int LIGHT_GLYPH_COLOR = 0xCC06070C; // Nothing OS date_date_text_color (light)
 
     private static volatile int sCachedAccentDark = 0;
@@ -251,11 +252,11 @@ public final class GlassStyleConfig {
 
     /**
      * Computes adaptive neutral foreground color (text & monochrome icons) for frosted glass surfaces:
-     * - Dark effective background: crisp white.
+     * - Dark effective background: Nothing OS Date-widget ink (#F5F2F3F7).
      * - Light effective background: Nothing OS Date-widget ink (#CC06070C).
      */
     public static int getAdaptiveForegroundColor(Context ctx, boolean isDarkBg) {
-        return isDarkBg ? 0xF2FFFFFF : LIGHT_GLYPH_COLOR;
+        return isDarkBg ? DARK_GLYPH_COLOR : LIGHT_GLYPH_COLOR;
     }
 
     /** Secondary/subtitle adaptive foreground color (e.g. timestamp, app name, secondary icons). */

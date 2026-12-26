@@ -528,7 +528,7 @@ public class IconsBlurHook {
     private static final Map<View, Object> themedViewTags = Collections.synchronizedMap(new WeakHashMap<View, Object>());
 
     // Pre-allocated color filters (zero per-frame GC pressure; transparent placeholders are created per-View)
-    private static final PorterDuffColorFilter DARK_GLYPH_FILTER = new PorterDuffColorFilter(0xFFF1F1F1, PorterDuff.Mode.SRC_IN);
+    private static final PorterDuffColorFilter DARK_GLYPH_FILTER = new PorterDuffColorFilter(GlassStyleConfig.DARK_GLYPH_COLOR, PorterDuff.Mode.SRC_IN);
     private static volatile int sCachedLightGlyphColor = 0;
     private static volatile PorterDuffColorFilter sCachedLightGlyphFilter = null;
 
@@ -1555,21 +1555,23 @@ public class IconsBlurHook {
                     floatingAnimStates.remove(clipView);
 
                     // Leave folder open/close backdrop to Nothing OS's native mFolderFrostedDrawable,
-                    // but align the floating folder cover glyph in light mode to Date-widget ink.
+                    // but align the floating folder cover glyph to Date-widget ink in both themes.
                     try {
                         if (civIsFolderField != null && Boolean.TRUE.equals(civIsFolderField.get(clipView))) {
-                            if (sPrefFolderBlur && !HookUtils.isDarkMode(clipView.getContext())) {
-                                PorterDuffColorFilter lf = getGlyphFilter(clipView.getContext(), false);
+                            if (sPrefFolderBlur) {
+                                Context cCtx = clipView.getContext();
+                                boolean cDark = HookUtils.isDarkMode(cCtx);
+                                PorterDuffColorFilter cf = getGlyphFilter(cCtx, cDark);
                                 if (civFgField != null) {
                                     Object fgObj = civFgField.get(clipView);
                                     if (fgObj instanceof Drawable) {
-                                        tintFolderCoverDrawable((Drawable) fgObj, false, lf);
+                                        tintFolderCoverDrawable((Drawable) fgObj, cf);
                                     }
                                 }
                                 if (civBgField != null) {
                                     Object bgObj = civBgField.get(clipView);
                                     if (bgObj instanceof Drawable) {
-                                        tintFolderCoverDrawable((Drawable) bgObj, false, lf);
+                                        tintFolderCoverDrawable((Drawable) bgObj, cf);
                                     }
                                 }
                             }
@@ -2658,7 +2660,7 @@ public class IconsBlurHook {
         if (delegate == null) return;
         Object activeL = getActiveLauncher();
         Context activeCtx = (activeL instanceof Context) ? (Context) activeL : null;
-        int targetFg = isDark ? 0xFFF1F1F1 : GlassStyleConfig.getLightGlyphColor(activeCtx);
+        int targetFg = isDark ? GlassStyleConfig.DARK_GLYPH_COLOR : GlassStyleConfig.getLightGlyphColor(activeCtx);
         String cName = delegate.getClass().getName();
 
         // 1. AutomatedIconDelegate: neutralize artificial plates/glow
@@ -2878,38 +2880,34 @@ public class IconsBlurHook {
         return arr;
     }
 
-    private static void tintFolderCoverDrawable(Drawable d, boolean isDark, PorterDuffColorFilter lightFilter) {
-        if (d == null || d instanceof ColorDrawable || d instanceof GradientDrawable) return;
+    private static void tintFolderCoverDrawable(Drawable d, PorterDuffColorFilter filter) {
+        if (d == null || filter == null || d instanceof ColorDrawable || d instanceof GradientDrawable) return;
         String cn = d.getClass().getName();
         if (cn.contains("FrostedBackdrop") || cn.contains("PreviewBackground") || cn.contains("RippleDrawable")) return;
         if (android.os.Build.VERSION.SDK_INT >= 23 && d instanceof android.graphics.drawable.DrawableWrapper) {
             Drawable inner = ((android.graphics.drawable.DrawableWrapper) d).getDrawable();
             if (inner != null && inner != d) {
-                tintFolderCoverDrawable(inner, isDark, lightFilter);
+                tintFolderCoverDrawable(inner, filter);
                 return;
             }
         }
         if (d instanceof android.graphics.drawable.LayerDrawable) {
             android.graphics.drawable.LayerDrawable ld = (android.graphics.drawable.LayerDrawable) d;
             for (int i = 0; i < ld.getNumberOfLayers(); i++) {
-                tintFolderCoverDrawable(ld.getDrawable(i), isDark, lightFilter);
+                tintFolderCoverDrawable(ld.getDrawable(i), filter);
             }
             return;
         }
         if (android.os.Build.VERSION.SDK_INT >= 26 && d instanceof android.graphics.drawable.AdaptiveIconDrawable) {
             android.graphics.drawable.AdaptiveIconDrawable aid = (android.graphics.drawable.AdaptiveIconDrawable) d;
             if (android.os.Build.VERSION.SDK_INT >= 33 && aid.getMonochrome() != null) {
-                tintFolderCoverDrawable(aid.getMonochrome(), isDark, lightFilter);
+                tintFolderCoverDrawable(aid.getMonochrome(), filter);
             } else {
-                tintFolderCoverDrawable(aid.getForeground(), isDark, lightFilter);
+                tintFolderCoverDrawable(aid.getForeground(), filter);
             }
             return;
         }
-        if (!isDark) {
-            if (d.getColorFilter() != lightFilter) d.setColorFilter(lightFilter);
-        } else if (d.getColorFilter() == sCachedLightGlyphFilter) {
-            d.setColorFilter(null);
-        }
+        if (d.getColorFilter() != filter) d.setColorFilter(filter);
     }
 
     private static void hookFolderIconCovers(ClassLoader cl) {
@@ -2923,9 +2921,10 @@ public class IconsBlurHook {
                     Context ctx = fi.getContext();
                     if (ctx == null) return;
                     boolean isDark = HookUtils.isDarkMode(ctx);
-                    PorterDuffColorFilter lightFilter = isDark ? null : getGlyphFilter(ctx, false);
+                    PorterDuffColorFilter glyphFilter = getGlyphFilter(ctx, isDark);
+                    int targetInk = isDark ? GlassStyleConfig.DARK_GLYPH_COLOR : GlassStyleConfig.LIGHT_GLYPH_COLOR;
 
-                    // 1. Scan child cover view (Nothing OS uses a square TextView/ImageView child for cover glyph)
+                    // 1. Scan child cover view (Nothing OS uses CoverView / ImageView child for cover glyph)
                     int fiH = fi.getHeight();
                     for (int i = 0; i < fi.getChildCount(); i++) {
                         View c = fi.getChildAt(i);
@@ -2936,44 +2935,35 @@ public class IconsBlurHook {
                             boolean isCoverView = c.getClass().getName().endsWith(".CoverView");
                             if (isCoverView && tv.getText() != null && tv.getText().length() > 0) {
                                 // Nothing OS renders monochrome emoji/symbol folder covers as text inside CoverView
-                                if (!isDark) {
-                                    if (tv.getTag(TAG_COVER_ORIG_TEXT_COLOR) == null) {
-                                        android.content.res.ColorStateList orig = tv.getTextColors();
-                                        if (orig != null) tv.setTag(TAG_COVER_ORIG_TEXT_COLOR, orig);
-                                    }
-                                    int targetInk = GlassStyleConfig.getLightGlyphColor(ctx);
-                                    if (tv.getCurrentTextColor() != targetInk) {
-                                        tv.setTextColor(targetInk);
-                                    }
-                                } else {
-                                    Object orig = tv.getTag(TAG_COVER_ORIG_TEXT_COLOR);
-                                    if (orig instanceof android.content.res.ColorStateList) {
-                                        tv.setTextColor((android.content.res.ColorStateList) orig);
-                                        tv.setTag(TAG_COVER_ORIG_TEXT_COLOR, null);
-                                    }
+                                if (tv.getTag(TAG_COVER_ORIG_TEXT_COLOR) == null) {
+                                    android.content.res.ColorStateList orig = tv.getTextColors();
+                                    if (orig != null) tv.setTag(TAG_COVER_ORIG_TEXT_COLOR, orig);
+                                }
+                                if (tv.getCurrentTextColor() != targetInk) {
+                                    tv.setTextColor(targetInk);
                                 }
                             }
                             if (!isCoverView && tv.getText() != null && tv.getText().length() > 0) continue;
                             Drawable[] cds = tv.getCompoundDrawables();
                             if (cds != null) {
-                                for (Drawable cd : cds) tintFolderCoverDrawable(cd, isDark, lightFilter);
+                                for (Drawable cd : cds) tintFolderCoverDrawable(cd, glyphFilter);
                             }
                             Drawable[] rcds = tv.getCompoundDrawablesRelative();
                             if (rcds != null) {
-                                for (Drawable cd : rcds) tintFolderCoverDrawable(cd, isDark, lightFilter);
+                                for (Drawable cd : rcds) tintFolderCoverDrawable(cd, glyphFilter);
                             }
-                            tintFolderCoverDrawable(tv.getBackground(), isDark, lightFilter);
+                            tintFolderCoverDrawable(tv.getBackground(), glyphFilter);
                             if (android.os.Build.VERSION.SDK_INT >= 23) {
-                                tintFolderCoverDrawable(tv.getForeground(), isDark, lightFilter);
+                                tintFolderCoverDrawable(tv.getForeground(), glyphFilter);
                             }
                         } else if (c instanceof ImageView) {
-                            tintFolderCoverDrawable(((ImageView) c).getDrawable(), isDark, lightFilter);
+                            tintFolderCoverDrawable(((ImageView) c).getDrawable(), glyphFilter);
                         }
                         for (Field cf : getDrawableFieldsCached(c.getClass())) {
                             try {
                                 Object val = cf.get(c);
                                 if (val instanceof Drawable) {
-                                    tintFolderCoverDrawable((Drawable) val, isDark, lightFilter);
+                                    tintFolderCoverDrawable((Drawable) val, glyphFilter);
                                 }
                             } catch (Throwable ignored) {}
                         }
@@ -3011,7 +3001,7 @@ public class IconsBlurHook {
                             try {
                                 Object val = f.get(fi);
                                 if (val instanceof Drawable) {
-                                    tintFolderCoverDrawable((Drawable) val, isDark, lightFilter);
+                                    tintFolderCoverDrawable((Drawable) val, glyphFilter);
                                 }
                             } catch (Throwable ignored) {}
                         }
@@ -3025,7 +3015,7 @@ public class IconsBlurHook {
                                 for (Field df : getDrawableFieldsCached(helper.getClass())) {
                                     Object val = df.get(helper);
                                     if (val instanceof Drawable) {
-                                        tintFolderCoverDrawable((Drawable) val, isDark, lightFilter);
+                                        tintFolderCoverDrawable((Drawable) val, glyphFilter);
                                     }
                                 }
                             } catch (Throwable ignored) {}
