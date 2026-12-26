@@ -348,24 +348,43 @@ public class IconsBlurHook {
         } catch (Throwable ignored) {}
     }
 
+    private static final Map<Drawable, float[]> sDrawerDrawableState =
+            Collections.synchronizedMap(new WeakHashMap<Drawable, float[]>());
+
     public static void updateDrawerFrostedDrawable(Drawable d, float targetX, float targetY, float radius, boolean themeChanged) {
         if (d == null) return;
         try {
-            d.setCallback(null);
+            float[] st = sDrawerDrawableState.get(d);
+            boolean first = (st == null);
+            boolean posChanged = first || Math.abs(st[0] - targetX) > 0.1f || Math.abs(st[1] - targetY) > 0.1f;
+            boolean radChanged = first || Math.abs(st[2] - radius) > 0.1f;
+            if (!first && !themeChanged && !posChanged && !radChanged) {
+                return;
+            }
+            if (first || themeChanged) {
+                d.setCallback(null);
+            }
             if (themeChanged && onThemeChangedMethod != null) {
                 try { onThemeChangedMethod.invoke(d); } catch (Throwable ignored) {}
             }
-            if (setAnimateEntranceMethod != null) {
+            if ((first || themeChanged) && setAnimateEntranceMethod != null) {
                 setAnimateEntranceMethod.invoke(d, false);
             }
-            if (setClipRadiusMethod != null) {
+            if ((first || themeChanged || radChanged) && setClipRadiusMethod != null) {
                 setClipRadiusMethod.invoke(d, radius);
             }
-            if (updateOffsetMethod != null) {
+            if ((first || themeChanged || posChanged) && updateOffsetMethod != null) {
                 updateOffsetMethod.invoke(d, targetX, targetY);
             }
-            if (completeTransitionNowMethod != null) {
+            if ((first || themeChanged) && completeTransitionNowMethod != null) {
                 completeTransitionNowMethod.invoke(d);
+            }
+            if (st == null) {
+                sDrawerDrawableState.put(d, new float[]{targetX, targetY, radius});
+            } else {
+                st[0] = targetX;
+                st[1] = targetY;
+                st[2] = radius;
             }
         } catch (Throwable ignored) {}
     }

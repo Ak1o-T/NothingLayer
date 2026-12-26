@@ -1369,6 +1369,14 @@ public final class AppDrawerGlassHooks {
         canvas.restore();
     }
 
+    private static Class<?> sCachedPanelItemClass;
+    private static Field sCachedPanelFirstField;
+    private static Field sCachedPanelSecondField;
+    private static Field sCachedPanelLeftField;
+    private static Field sCachedPanelTopField;
+    private static Field sCachedPanelRightField;
+    private static Field sCachedPanelBottomField;
+
     private static boolean extractPanelRect(Object item, float defaultLeft, float defaultRight, RectF out) {
         if (item == null) return false;
         if (item instanceof RectF) {
@@ -1389,8 +1397,29 @@ public final class AppDrawerGlassHooks {
         }
         try {
             Class<?> c = item.getClass();
-            Field fFirst = findFieldSafe(c, "first");
-            Field fSecond = findFieldSafe(c, "second");
+            Field fFirst, fSecond, fL, fT, fR, fB;
+            if (c == sCachedPanelItemClass) {
+                fFirst = sCachedPanelFirstField;
+                fSecond = sCachedPanelSecondField;
+                fL = sCachedPanelLeftField;
+                fT = sCachedPanelTopField;
+                fR = sCachedPanelRightField;
+                fB = sCachedPanelBottomField;
+            } else {
+                fFirst = findFieldSafe(c, "first");
+                fSecond = findFieldSafe(c, "second");
+                fL = findFieldSafe(c, "left");
+                fT = findFieldSafe(c, "top");
+                fR = findFieldSafe(c, "right");
+                fB = findFieldSafe(c, "bottom");
+                sCachedPanelItemClass = c;
+                sCachedPanelFirstField = fFirst;
+                sCachedPanelSecondField = fSecond;
+                sCachedPanelLeftField = fL;
+                sCachedPanelTopField = fT;
+                sCachedPanelRightField = fR;
+                sCachedPanelBottomField = fB;
+            }
             if (fFirst != null && fSecond != null) {
                 Object a = fFirst.get(item);
                 Object b = fSecond.get(item);
@@ -1400,10 +1429,6 @@ public final class AppDrawerGlassHooks {
                     return true;
                 }
             }
-            Field fL = findFieldSafe(c, "left");
-            Field fT = findFieldSafe(c, "top");
-            Field fR = findFieldSafe(c, "right");
-            Field fB = findFieldSafe(c, "bottom");
             if (fT != null && fB != null) {
                 float l = (fL != null) ? ((Number) fL.get(item)).floatValue() : defaultLeft;
                 float r = (fR != null) ? ((Number) fR.get(item)).floatValue() : defaultRight;

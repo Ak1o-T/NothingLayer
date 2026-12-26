@@ -2148,6 +2148,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                                 if (changed) {
                                     sHunStateGen++;
                                     if (expanded && sStatusBarState != 1 && !sNotificationBlursCleared) {
+                                        sNotificationBlursCleared = true;
                                         clearAllNotificationBlurs();
                                     }
                                 }
@@ -2678,6 +2679,14 @@ public class XposedInit implements IXposedHookLoadPackage {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
                     View bgView = (View) param.thisObject;
+
+                    // Ultra-fast Shade exit: when notification shade is expanded (state 0 or 2)
+                    // and this card has no active blur, skip all tag/reflection checks completely.
+                    if (sShadeExpandedCached && sStatusBarStateResolved && sStatusBarState != 1
+                            && !Boolean.TRUE.equals(bgView.getTag(TAG_KEY_BLUR_ACTIVE))) {
+                        return;
+                    }
+
                     View parent = (View) bgView.getParent();
 
                     // Guarantee recycled / re-attached grouped & standalone cards are always tracked
