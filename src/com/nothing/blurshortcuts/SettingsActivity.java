@@ -3286,84 +3286,89 @@ public class SettingsActivity extends Activity {
         // 1C. Master "All elements at once" blur, opacity & border card
         addGlassMasterAllZonesCard(body, uiRefreshers);
 
-        // 2. Per-surface blur (unified 0..100% optical scale), density (0..100%), border & enable toggles
-        addGlassZoneCard(body, s("glass_zone_hun"),
-                BlurPrefs.KEY_HUN_BLUR, null,
-                BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.DEFAULT_GLASS_HUN_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_HUN_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_HUN_BORDER, uiRefreshers,
+        // 2. Grouped per-category glass zones (6 clean groups; sliders sync all underlying keys)
+        addGlassZoneCard(body, s("glass_grp_notifs"),
+                null,
+                new ToggleItem[]{
+                        new ToggleItem(BlurPrefs.KEY_HUN_BLUR, s("glass_zone_hun"), null),
+                        new ToggleItem(BlurPrefs.KEY_LOCKSCREEN_NOTIFICATIONS, s("ls_notifs_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_TOAST_BLUR, s("glass_zone_toast"), null)
+                },
+                new String[]{BlurPrefs.KEY_GLASS_HUN_BLUR, BlurPrefs.KEY_GLASS_TOAST_BLUR},
+                BlurPrefs.DEFAULT_GLASS_HUN_BLUR, 100, "%",
+                new String[]{BlurPrefs.KEY_GLASS_HUN_OPACITY, BlurPrefs.KEY_GLASS_TOAST_OPACITY},
+                BlurPrefs.DEFAULT_GLASS_OPACITY,
+                new String[]{BlurPrefs.KEY_GLASS_HUN_BORDER, BlurPrefs.KEY_GLASS_TOAST_BORDER},
+                uiRefreshers,
                 new Runnable() { @Override public void run() { previewHunNotification(); } });
-        addGlassZoneCard(body, s("glass_zone_vol"),
-                BlurPrefs.KEY_VOLUME_BLUR, null,
-                BlurPrefs.KEY_GLASS_VOL_BLUR, BlurPrefs.DEFAULT_GLASS_VOL_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_VOL_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_VOL_BORDER, uiRefreshers,
-                new Runnable() { @Override public void run() { previewVolumePanel(); } });
+
+        addGlassZoneCard(body, s("glass_grp_home"),
+                null,
+                new ToggleItem[]{
+                        new ToggleItem(BlurPrefs.KEY_ICONS_WORKSPACE_BLUR, s("ic_ws_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_ICONS_FOLDER_BLUR, s("ic_folder_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_ICONS_DRAG_BLUR, s("ic_drag_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_LOCKSCREEN_SHORTCUTS, s("ls_shortcuts_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_HOME_MENU_BLUR, s("home_menu_opts_t"), null),
+                        new ToggleItem(BlurPrefs.KEY_ICON_POPUP_BLUR, s("home_menu_icon_t"), null)
+                },
+                new String[]{BlurPrefs.KEY_GLASS_WIDGET_BLUR, BlurPrefs.KEY_GLASS_HOME_MENU_BLUR},
+                BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR, 100, "%",
+                new String[]{BlurPrefs.KEY_GLASS_WIDGET_OPACITY, BlurPrefs.KEY_GLASS_HOME_MENU_OPACITY},
+                BlurPrefs.DEFAULT_GLASS_OPACITY,
+                new String[]{BlurPrefs.KEY_GLASS_WIDGET_BORDER, BlurPrefs.KEY_GLASS_HOME_MENU_BORDER},
+                uiRefreshers,
+                new Runnable() { @Override public void run() { previewHomeScreen(); } });
+
+        addGlassZoneCard(body, s("glass_zone_drawer"),
+                BlurPrefs.KEY_APP_DRAWER_BLUR, null,
+                new String[]{BlurPrefs.KEY_GLASS_DRAWER_BLUR},
+                BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR, 100, "%",
+                new String[]{BlurPrefs.KEY_GLASS_DRAWER_OPACITY},
+                BlurPrefs.DEFAULT_GLASS_OPACITY,
+                new String[]{BlurPrefs.KEY_GLASS_DRAWER_BORDER},
+                uiRefreshers,
+                new Runnable() { @Override public void run() { previewAppDrawer(); } });
+
         addGlassZoneCard(body, s("glass_zone_rec"),
                 null,
                 new ToggleItem[]{
                         new ToggleItem(BlurPrefs.KEY_RECENTS_PILL, s("rec_pill_t"), null),
                         new ToggleItem(BlurPrefs.KEY_RECENTS_MENU, s("rec_menu_t"), null),
-                        new ToggleItem(BlurPrefs.KEY_RECENTS_CLEAR_ALL, s("rec_clear_t"), null),
-                        new ToggleItem(BlurPrefs.KEY_APP_TRANSITION_BLUR, s("app_trans_blur_t"), null)
+                        new ToggleItem(BlurPrefs.KEY_RECENTS_CLEAR_ALL, s("rec_clear_t"), null)
                 },
-                BlurPrefs.KEY_GLASS_RECENTS_BLUR, BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_RECENTS_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_RECENTS_BORDER, uiRefreshers,
+                new String[]{BlurPrefs.KEY_GLASS_RECENTS_BLUR},
+                BlurPrefs.DEFAULT_GLASS_RECENTS_BLUR, 100, "%",
+                new String[]{BlurPrefs.KEY_GLASS_RECENTS_OPACITY},
+                BlurPrefs.DEFAULT_GLASS_OPACITY,
+                new String[]{BlurPrefs.KEY_GLASS_RECENTS_BORDER},
+                uiRefreshers,
                 new Runnable() { @Override public void run() { runRootKeyevent("KEYCODE_APP_SWITCH"); } });
-        addGlassZoneCard(body, s("glass_zone_wid"),
+
+        addGlassZoneCard(body, s("glass_zone_vol"),
+                BlurPrefs.KEY_VOLUME_BLUR, null,
+                new String[]{BlurPrefs.KEY_GLASS_VOL_BLUR},
+                BlurPrefs.DEFAULT_GLASS_VOL_BLUR, 100, "%",
+                new String[]{BlurPrefs.KEY_GLASS_VOL_OPACITY},
+                BlurPrefs.DEFAULT_GLASS_OPACITY,
+                new String[]{BlurPrefs.KEY_GLASS_VOL_BORDER},
+                uiRefreshers,
+                new Runnable() { @Override public void run() { previewVolumePanel(); } });
+
+        addGlassZoneCard(body, s("glass_grp_sys"),
                 null,
                 new ToggleItem[]{
-                        new ToggleItem(BlurPrefs.KEY_LOCKSCREEN_SHORTCUTS, s("ls_shortcuts_t"), null),
-                        new ToggleItem(BlurPrefs.KEY_LOCKSCREEN_NOTIFICATIONS, s("ls_notifs_t"), null),
-                        new ToggleItem(BlurPrefs.KEY_ICONS_WORKSPACE_BLUR, s("ic_ws_t"), null),
-                        new ToggleItem(BlurPrefs.KEY_ICONS_FOLDER_BLUR, s("ic_folder_t"), null),
-                        new ToggleItem(BlurPrefs.KEY_ICONS_DRAG_BLUR, s("ic_drag_t"), null)
+                        new ToggleItem(BlurPrefs.KEY_POWER_MENU_BLUR, s("glass_zone_power"), null),
+                        new ToggleItem(BlurPrefs.KEY_OVERLAY_BLUR, s("glass_zone_overlay"), null),
+                        new ToggleItem(BlurPrefs.KEY_BACK_GESTURE_AOSP, s("glass_zone_back"), null)
                 },
-                BlurPrefs.KEY_GLASS_WIDGET_BLUR, BlurPrefs.DEFAULT_GLASS_WIDGET_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_WIDGET_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_WIDGET_BORDER, uiRefreshers,
-                new Runnable() { @Override public void run() { previewHomeScreen(); } });
-        addGlassZoneCard(body, s("glass_zone_toast"),
-                BlurPrefs.KEY_TOAST_BLUR, null,
-                BlurPrefs.KEY_GLASS_TOAST_BLUR, BlurPrefs.DEFAULT_GLASS_TOAST_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_TOAST_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_TOAST_BORDER, uiRefreshers,
-                new Runnable() { @Override public void run() { previewToast(); } });
-        addGlassZoneCard(body, s("glass_zone_power"),
-                BlurPrefs.KEY_POWER_MENU_BLUR, null,
-                BlurPrefs.KEY_GLASS_POWER_BLUR, BlurPrefs.DEFAULT_GLASS_POWER_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_POWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_POWER_BORDER, uiRefreshers,
+                new String[]{BlurPrefs.KEY_GLASS_POWER_BLUR, BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.KEY_GLASS_BACK_BLUR},
+                BlurPrefs.DEFAULT_GLASS_POWER_BLUR, 100, "%",
+                new String[]{BlurPrefs.KEY_GLASS_POWER_OPACITY, BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.KEY_GLASS_BACK_OPACITY},
+                BlurPrefs.DEFAULT_GLASS_OPACITY,
+                new String[]{BlurPrefs.KEY_GLASS_POWER_BORDER, BlurPrefs.KEY_GLASS_OVERLAY_BORDER, BlurPrefs.KEY_GLASS_BACK_BORDER},
+                uiRefreshers,
                 new Runnable() { @Override public void run() { runRootKeyevent("--longpress 26"); } });
-        addGlassZoneCard(body, s("glass_zone_overlay"),
-                BlurPrefs.KEY_OVERLAY_BLUR, null,
-                BlurPrefs.KEY_GLASS_OVERLAY_BLUR, BlurPrefs.DEFAULT_GLASS_OVERLAY_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_OVERLAY_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_OVERLAY_BORDER, uiRefreshers,
-                new Runnable() { @Override public void run() { runRootKeyevent("120"); } });
-        addGlassZoneCard(body, s("glass_zone_drawer"),
-                BlurPrefs.KEY_APP_DRAWER_BLUR, null,
-                BlurPrefs.KEY_GLASS_DRAWER_BLUR, BlurPrefs.DEFAULT_GLASS_DRAWER_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_DRAWER_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_DRAWER_BORDER, uiRefreshers,
-                new Runnable() { @Override public void run() { previewAppDrawer(); } });
-        addGlassZoneCard(body, s("glass_zone_back"),
-                BlurPrefs.KEY_BACK_GESTURE_AOSP, null,
-                BlurPrefs.KEY_GLASS_BACK_BLUR, BlurPrefs.DEFAULT_GLASS_BACK_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_BACK_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_BACK_BORDER, uiRefreshers,
-                null);
-        addGlassZoneCard(body, s("glass_zone_home_menu"),
-                null,
-                new ToggleItem[]{
-                        new ToggleItem(BlurPrefs.KEY_HOME_MENU_BLUR, s("home_menu_opts_t"), null),
-                        new ToggleItem(BlurPrefs.KEY_ICON_POPUP_BLUR, s("home_menu_icon_t"), null)
-                },
-                BlurPrefs.KEY_GLASS_HOME_MENU_BLUR, BlurPrefs.DEFAULT_GLASS_HOME_MENU_BLUR, 100, "%",
-                BlurPrefs.KEY_GLASS_HOME_MENU_OPACITY, BlurPrefs.DEFAULT_GLASS_OPACITY,
-                BlurPrefs.KEY_GLASS_HOME_MENU_BORDER, uiRefreshers,
-                null);
 
         sv.addView(body, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -3459,9 +3464,9 @@ public class SettingsActivity extends Activity {
             String zoneTitle,
             final String masterToggleKey,
             final ToggleItem[] subToggles,
-            final String blurKey, final int blurDef, final int blurMax, final String blurUnit,
-            final String opKey, final int opDef,
-            final String borderKey,
+            final String[] blurKeys, final int blurDef, final int blurMax, final String blurUnit,
+            final String[] opKeys, final int opDef,
+            final String[] borderKeys,
             List<Runnable> refreshers,
             final Runnable previewAction
     ) {
@@ -3571,9 +3576,9 @@ public class SettingsActivity extends Activity {
             updateControlsAlpha.run();
         }
 
-        addGlassSliderRow(controlsBox, s("glass_blur_lbl"), blurKey, blurDef, blurMax, blurUnit, refreshers);
-        addGlassSliderRow(controlsBox, s("glass_opacity_lbl"), opKey, opDef, 100, "%", refreshers);
-        addGlassBorderToggleRow(controlsBox, s("glass_border_lbl"), borderKey, refreshers);
+        addGlassSliderRow(controlsBox, s("glass_blur_lbl"), blurKeys, blurDef, blurMax, blurUnit, refreshers);
+        addGlassSliderRow(controlsBox, s("glass_opacity_lbl"), opKeys, opDef, 100, "%", refreshers);
+        addGlassBorderToggleRow(controlsBox, s("glass_border_lbl"), borderKeys, refreshers);
         card.addView(controlsBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -3635,7 +3640,7 @@ public class SettingsActivity extends Activity {
     private void addGlassBorderToggleRow(
             LinearLayout card,
             String label,
-            final String key,
+            final String[] keys,
             List<Runnable> refreshers
     ) {
         LinearLayout row = new LinearLayout(this);
@@ -3658,7 +3663,7 @@ public class SettingsActivity extends Activity {
             @Override
             public void run() {
                 syncing[0] = true;
-                sw.setChecked(mPrefs.getBoolean(key, BlurPrefs.DEFAULT_GLASS_BORDER));
+                sw.setChecked(mPrefs.getBoolean(keys[0], BlurPrefs.DEFAULT_GLASS_BORDER));
                 syncing[0] = false;
             }
         };
@@ -3669,7 +3674,9 @@ public class SettingsActivity extends Activity {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 if (syncing[0]) return;
-                mPrefs.edit().putBoolean(key, isChecked).apply();
+                SharedPreferences.Editor ed = mPrefs.edit();
+                for (String k : keys) ed.putBoolean(k, isChecked);
+                ed.apply();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }
         });
@@ -4277,7 +4284,7 @@ public class SettingsActivity extends Activity {
     private void addGlassSliderRow(
             LinearLayout card,
             String label,
-            final String key,
+            final String[] keys,
             final int defVal,
             int maxVal,
             final String unit,
@@ -4310,7 +4317,7 @@ public class SettingsActivity extends Activity {
         final Runnable sync = new Runnable() {
             @Override
             public void run() {
-                int v = mPrefs.getInt(key, defVal);
+                int v = mPrefs.getInt(keys[0], defVal);
                 sb.setProgress(v);
                 valTv.setText(unit.isEmpty() ? String.valueOf(v) : (v + " " + unit));
             }
@@ -4329,7 +4336,10 @@ public class SettingsActivity extends Activity {
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
-                mPrefs.edit().putInt(key, seekBar.getProgress()).apply();
+                int val = seekBar.getProgress();
+                SharedPreferences.Editor ed = mPrefs.edit();
+                for (String k : keys) ed.putInt(k, val);
+                ed.apply();
                 for (Runnable r : refreshers) r.run();
                 BlurPrefs.broadcastAll(SettingsActivity.this, mPrefs);
             }

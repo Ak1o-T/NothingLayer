@@ -198,6 +198,9 @@ public final class AppStrings {
         en.put("glass_zone_home_menu", "Home screen menu");
         en.put("home_menu_opts_t", "Home screen options");
         en.put("home_menu_icon_t", "App icon menu");
+        en.put("glass_grp_notifs", "Notifications");
+        en.put("glass_grp_home", "Home screen & widgets");
+        en.put("glass_grp_sys", "System panels & gestures");
         en.put("glass_preview_btn", "Preview");
         en.put("glass_preview_hun_title", "NothingLayer Preview");
         en.put("glass_preview_hun_text", "Live frosted glass pop-up notification");
@@ -401,6 +404,9 @@ public final class AppStrings {
         ru.put("glass_zone_home_menu", "Меню рабочего стола");
         ru.put("home_menu_opts_t", "Меню экрана");
         ru.put("home_menu_icon_t", "Меню иконок");
+        ru.put("glass_grp_notifs", "Уведомления");
+        ru.put("glass_grp_home", "Рабочий стол и виджеты");
+        ru.put("glass_grp_sys", "Системные панели и жесты");
         ru.put("glass_preview_btn", "Показать");
         ru.put("glass_preview_hun_title", "Предпросмотр NothingLayer");
         ru.put("glass_preview_hun_text", "Тестовое всплывающее уведомление с матовым стеклом");
@@ -604,6 +610,9 @@ public final class AppStrings {
         zh.put("glass_zone_home_menu", "主屏幕菜单");
         zh.put("home_menu_opts_t", "桌面选项");
         zh.put("home_menu_icon_t", "应用图标菜单");
+        zh.put("glass_grp_notifs", "通知");
+        zh.put("glass_grp_home", "主屏幕与小组件");
+        zh.put("glass_grp_sys", "系统面板与手势");
         zh.put("glass_preview_btn", "预览");
         zh.put("glass_preview_hun_title", "NothingLayer 预览");
         zh.put("glass_preview_hun_text", "实时毛玻璃悬浮通知预览");
@@ -807,6 +816,9 @@ public final class AppStrings {
         es.put("glass_zone_home_menu", "Menú de pantalla de inicio");
         es.put("home_menu_opts_t", "Opciones de inicio");
         es.put("home_menu_icon_t", "Menú de iconos");
+        es.put("glass_grp_notifs", "Notificaciones");
+        es.put("glass_grp_home", "Pantalla de inicio y widgets");
+        es.put("glass_grp_sys", "Paneles del sistema y gestos");
         es.put("glass_preview_btn", "Probar");
         es.put("glass_preview_hun_title", "Vista previa de NothingLayer");
         es.put("glass_preview_hun_text", "Notificación emergente con cristal esmerilado");
@@ -1010,6 +1022,9 @@ public final class AppStrings {
         de.put("glass_zone_home_menu", "Startbildschirm-Menü");
         de.put("home_menu_opts_t", "Startbildschirm-Optionen");
         de.put("home_menu_icon_t", "App-Symbol-Menü");
+        de.put("glass_grp_notifs", "Benachrichtigungen");
+        de.put("glass_grp_home", "Startbildschirm & Widgets");
+        de.put("glass_grp_sys", "System-Panels & Gesten");
         de.put("glass_preview_btn", "Testen");
         de.put("glass_preview_hun_title", "NothingLayer Vorschau");
         de.put("glass_preview_hun_text", "Live-Milchglas Pop-up-Benachrichtigung");
@@ -1213,6 +1228,9 @@ public final class AppStrings {
         fr.put("glass_zone_home_menu", "Menu de l'écran d'accueil");
         fr.put("home_menu_opts_t", "Options d'accueil");
         fr.put("home_menu_icon_t", "Menu d'icônes");
+        fr.put("glass_grp_notifs", "Notifications");
+        fr.put("glass_grp_home", "Écran d'accueil et widgets");
+        fr.put("glass_grp_sys", "Panneaux système et gestes");
         fr.put("glass_preview_btn", "Tester");
         fr.put("glass_preview_hun_title", "Aperçu NothingLayer");
         fr.put("glass_preview_hun_text", "Notification flottante en verre dépoli");
@@ -1416,6 +1434,9 @@ public final class AppStrings {
         pt.put("glass_zone_home_menu", "Menu da tela inicial");
         pt.put("home_menu_opts_t", "Opções da tela inicial");
         pt.put("home_menu_icon_t", "Menu de ícones");
+        pt.put("glass_grp_notifs", "Notificações");
+        pt.put("glass_grp_home", "Tela inicial e widgets");
+        pt.put("glass_grp_sys", "Painéis do sistema e gestos");
         pt.put("glass_preview_btn", "Testar");
         pt.put("glass_preview_hun_title", "Prévia do NothingLayer");
         pt.put("glass_preview_hun_text", "Notificação flutuante com vidro fosco");
@@ -1619,6 +1640,9 @@ public final class AppStrings {
         ja.put("glass_zone_home_menu", "ホーム画面メニュー");
         ja.put("home_menu_opts_t", "ホームオプション");
         ja.put("home_menu_icon_t", "アプリアイコンメニュー");
+        ja.put("glass_grp_notifs", "通知");
+        ja.put("glass_grp_home", "ホーム画面とウィジェット");
+        ja.put("glass_grp_sys", "システムパネルとジェスチャー");
         ja.put("glass_preview_btn", "プレビュー");
         ja.put("glass_preview_hun_title", "NothingLayer プレビュー");
         ja.put("glass_preview_hun_text", "フロストガラスのポップアップ通知テスト");
@@ -1822,6 +1846,9 @@ public final class AppStrings {
         ko.put("glass_zone_home_menu", "홈 화면 메뉴");
         ko.put("home_menu_opts_t", "홈 화면 옵션");
         ko.put("home_menu_icon_t", "앱 아이콘 메뉴");
+        ko.put("glass_grp_notifs", "알림");
+        ko.put("glass_grp_home", "홈 화면 및 위젯");
+        ko.put("glass_grp_sys", "시스템 패널 및 제스처");
         ko.put("glass_preview_btn", "미리보기");
         ko.put("glass_preview_hun_title", "NothingLayer 미리보기");
         ko.put("glass_preview_hun_text", "프로스트 글래스 팝업 알림 테스트");
@@ -2025,6 +2052,9 @@ public final class AppStrings {
         uk.put("glass_zone_home_menu", "Меню головного екрана");
         uk.put("home_menu_opts_t", "Меню екрана");
         uk.put("home_menu_icon_t", "Меню іконок");
+        uk.put("glass_grp_notifs", "Сповіщення");
+        uk.put("glass_grp_home", "Головний екран і віджети");
+        uk.put("glass_grp_sys", "Системні панелі та жести");
         uk.put("glass_preview_btn", "Показати");
         uk.put("glass_preview_hun_title", "Попередній перегляд NothingLayer");
         uk.put("glass_preview_hun_text", "Тестове спливаюче сповіщення з матовим склом");

@@ -1,14 +1,14 @@
 # Состояние: NothingLayer
 
-Обновлено: 2026-12-25
+Обновлено: 2026-12-26
 
 ## Что это
 Xposed/LSPosed-модуль визуальных/анимационных улучшений Nothing OS 5.0 (Android 17) + компаньон. Package `com.nothing.blurshortcuts`, репо `Ak1o-T/NothingLayer`.
 
 ## Что работает
-- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `a18066255355…3d9f2ab9`).
+- Версия `v2.1.1` (`versionCode 53`), ветка `master`, сборка `./build.sh` → `bin/NothingLayer.apk` (R8, SHA-256 `4dbc674f9072…6c19242b`).
 - **Безопасность и надёжность (P0):** валидация APK + потоковый лимит 50 МиБ и реальный 60с таймаут `su` (отдельный reader-поток) в `UpdateChecker`; `sPrefIconGenEnabled`-гард; `SYNC_PREFS`; `PrefsProvider` (`exported="true"`) защищён `isCallerAllowed()` (UID 2000 → `SecurityException`, подтверждено); актуальные `DisplayMetrics` при повороте в `NavigationHooks`; main-looper гард `refreshLive()` в `AppDrawerGlassHooks`.
-- **Пресеты и плоский блюр (10 зон):** 4 встроенных пресета выровнены по всем 10 зонам (`35/25`, `58/58`, `78/75`, `100/90`) и не трогают `border`/`tint`; `DEFAULT_GLASS_BORDER = false`; убран `1.18×` буст Recents и AGSL-шейдер `HUN_FROSTED_AGSL`; добавлены отдельные зоны в «Кастомизации стекла» для капсулы «Назад» (`BackgroundBlurDrawable` в `NavigationHooks`) и «Меню рабочего стола» (2 тумблера: `OptionsPopupView` + `PopupContainerWithArrow` на нативном HWUI `FrostedBackdropDrawable` в `LauncherUxHooks`, 10 языков, 199/199 ключей).
+- **Пресеты и плоский блюр (6 групп / 10 ключей):** «Настройка стекла» сгруппирована в 6 карточек (Уведомления, Рабочий стол и виджеты, Меню приложений, Фоновые приложения, Меню громкости, Системные панели и жесты; ползунки синхронно обновляют все 10 базовых зон, 202/202 ключа в 10 языках); 4 встроенных пресета выровнены (`35/25`, `58/58`, `78/75`, `100/90`) и не трогают `border`/`tint`; `DEFAULT_GLASS_BORDER = false`; убран `1.18×` буст Recents и AGSL-шейдер `HUN_FROSTED_AGSL`.
 - **Калибровка и миграция (`BlurPrefs.java`, `XposedInit.java`, `PrefsProvider.java`):**
   - Идемпотентная V2+V3 миграция в `BlurPrefs.openPrefs()` + in-memory fallback: `normalizePrefsMap()` и `PrefsProvider` сохраняют `_internal_glass_blur_pct_v2/v3`; fallback в `applyPrefsMap()` зеркалит дисковую миграцию (V2 dp→pct в диапазоне, затем V3 gamma).
   - После перезапуска SystemUI и Launcher на устройстве в их `nothing_layer_prefs_cache.xml` присутствуют V2=true/V3=true, значения в `blur_prefs.xml` остаются `63/58/49/57/58/58/58/63`, opacity `63`; повторной миграции нет (`32/28/22/15 dp` для HUN/Volume/Recents/Widget).
