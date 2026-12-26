@@ -637,43 +637,43 @@ public final class AppDrawerGlassHooks {
                 IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
                 synchronized (sRecyclerViews) {
                     for (View rv : sRecyclerViews) {
-                        if (rv != null && rv.isAttachedToWindow()) rv.invalidate();
+                        if (rv != null && rv.isAttachedToWindow() && rv.isShown()) rv.invalidate();
                     }
                 }
                 synchronized (sPredictionRows) {
                     for (View pr : sPredictionRows) {
-                        if (pr != null && pr.isAttachedToWindow()) pr.invalidate();
+                        if (pr != null && pr.isAttachedToWindow() && pr.isShown()) pr.invalidate();
                     }
                 }
                 synchronized (sSmartFolderCards) {
                     for (View sc : sSmartFolderCards) {
-                        if (sc != null && sc.isAttachedToWindow()) sc.invalidate();
+                        if (sc != null && sc.isAttachedToWindow() && sc.isShown()) sc.invalidate();
                     }
                 }
                 synchronized (sSmartEntranceCards) {
                     for (View se : sSmartEntranceCards) {
-                        if (se != null && se.isAttachedToWindow()) se.invalidate();
+                        if (se != null && se.isAttachedToWindow() && se.isShown()) se.invalidate();
                     }
                 }
                 synchronized (sSearchLayouts) {
                     for (View sl : sSearchLayouts) {
-                        if (sl != null && sl.isAttachedToWindow()) sl.invalidate();
+                        if (sl != null && sl.isAttachedToWindow() && sl.isShown()) sl.invalidate();
                     }
                 }
                 synchronized (sSearchComposeViews) {
                     for (View cv : sSearchComposeViews) {
-                        if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                        if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
                     }
                 }
                 invalidateSearchBarCoordinatorOnly();
                 synchronized (sSearchListComposeViews) {
                     for (View cv : sSearchListComposeViews) {
-                        if (cv != null && cv.isAttachedToWindow()) cv.invalidate();
+                        if (cv != null && cv.isAttachedToWindow() && cv.isShown()) cv.invalidate();
                     }
                 }
                 synchronized (sSuggestItemViews) {
                     for (View sv : sSuggestItemViews) {
-                        if (sv != null && sv.isAttachedToWindow()) sv.invalidate();
+                        if (sv != null && sv.isAttachedToWindow() && sv.isShown()) sv.invalidate();
                     }
                 }
             }

@@ -162,13 +162,14 @@ public final class MotionHooks {
                     if (!orig) return;
 
                     // Do not blur while in arranging / open folders, or in ALL_APPS when App Drawer glass is OFF
-                    boolean inAllApps = (stateAllApps != null) && isControllerInState(param.thisObject, containerField,
-                            getStateManager, getState, getTargetState, getStableState, stateAllApps);
+                    int flags = classifyControllerState(param.thisObject, containerField,
+                            getStateManager, getState, getTargetState, getStableState,
+                            stateAllApps, stateOverview, skipStates);
+                    boolean inAllApps = (flags & STATE_FLAG_ALL_APPS) != 0;
                     if (inAllApps && AppDrawerGlassHooks.isEnabled()) {
                         return;
                     }
-                    if (inAllApps || isControllerInAnyState(param.thisObject, containerField, getStateManager,
-                            getState, getTargetState, getStableState, skipStates)) {
+                    if (inAllApps || (flags & STATE_FLAG_SKIP) != 0) {
                         param.setResult(false);
                     }
                 }
@@ -189,13 +190,14 @@ public final class MotionHooks {
                     protected void beforeHookedMethod(MethodHookParam param) {
                         if (!sPrefAppTransitionBlur) return;
                         float depth = (Float) param.args[0];
-                        boolean inAllApps = (stateAllApps != null) && isControllerInState(param.thisObject, containerField,
-                                getStateManager, getState, getTargetState, getStableState, stateAllApps);
+                        int flags = classifyControllerState(param.thisObject, containerField,
+                                getStateManager, getState, getTargetState, getStableState,
+                                stateAllApps, stateOverview, skipStates);
+                        boolean inAllApps = (flags & STATE_FLAG_ALL_APPS) != 0;
                         if (inAllApps && AppDrawerGlassHooks.isEnabled()) {
                             return;
                         }
-                        if (inAllApps || isControllerInAnyState(param.thisObject, containerField, getStateManager,
-                                getState, getTargetState, getStableState, skipStates)) {
+                        if (inAllApps || (flags & STATE_FLAG_SKIP) != 0) {
                             // Keep wallpaper sharp in drawer (when off) / folder / edit mode
                             if (depth <= 0.55f) {
                                 param.setResult(0f);
@@ -210,8 +212,7 @@ public final class MotionHooks {
                         }
                         sLastDepth = depth;
 
-                        boolean fromOverview = isControllerStableState(param.thisObject, containerField,
-                                getStateManager, getStableState, stateOverview);
+                        boolean fromOverview = (flags & STATE_FLAG_STABLE_OVERVIEW) != 0;
                         float mapped;
                         if (sDepthFalling && !fromOverview) {
                             mapped = Math.max(0f, Math.min(1f,
@@ -230,59 +231,40 @@ public final class MotionHooks {
         }
     }
 
-    private static boolean isControllerInState(Object controller, Field containerField,
+    private static final int STATE_FLAG_ALL_APPS = 1;
+    private static final int STATE_FLAG_SKIP = 2;
+    private static final int STATE_FLAG_STABLE_OVERVIEW = 4;
+
+    private static int classifyControllerState(Object controller, Field containerField,
                                                Method getStateManager, Method getState,
                                                Method getTarget, Method getStable,
-                                               Object targetState) {
-        if (controller == null || containerField == null || getStateManager == null || targetState == null) {
-            return false;
+                                               Object stateAllApps, Object stateOverview,
+                                               Set<Object> skipStates) {
+        if (controller == null || containerField == null || getStateManager == null) {
+            return 0;
         }
+        int flags = 0;
         try {
             Object container = containerField.get(controller);
-            if (container == null) return false;
+            if (container == null) return 0;
             Object sm = getStateManager.invoke(container);
-            if (sm == null) return false;
-            if (getState != null && getState.invoke(sm) == targetState) return true;
-            if (getTarget != null && getTarget.invoke(sm) == targetState) return true;
-            if (getStable != null && getStable.invoke(sm) == targetState) return true;
+            if (sm == null) return 0;
+            Object st = (getState != null) ? getState.invoke(sm) : null;
+            Object tg = (getTarget != null) ? getTarget.invoke(sm) : null;
+            Object sb = (getStable != null) ? getStable.invoke(sm) : null;
+            if (stateAllApps != null && (st == stateAllApps || tg == stateAllApps || sb == stateAllApps)) {
+                flags |= STATE_FLAG_ALL_APPS;
+            }
+            if (!skipStates.isEmpty() && ((st != null && skipStates.contains(st))
+                    || (tg != null && skipStates.contains(tg))
+                    || (sb != null && skipStates.contains(sb)))) {
+                flags |= STATE_FLAG_SKIP;
+            }
+            if (stateOverview != null && sb == stateOverview) {
+                flags |= STATE_FLAG_STABLE_OVERVIEW;
+            }
         } catch (Throwable ignored) {}
-        return false;
-    }
-
-    private static boolean isControllerInAnyState(Object controller, Field containerField,
-                                                  Method getStateManager, Method getState,
-                                                  Method getTarget, Method getStable,
-                                                  Set<Object> targets) {
-        if (controller == null || containerField == null || getStateManager == null || targets.isEmpty()) {
-            return false;
-        }
-        try {
-            Object container = containerField.get(controller);
-            if (container == null) return false;
-            Object sm = getStateManager.invoke(container);
-            if (sm == null) return false;
-            if (getState != null && targets.contains(getState.invoke(sm))) return true;
-            if (getTarget != null && targets.contains(getTarget.invoke(sm))) return true;
-            if (getStable != null && targets.contains(getStable.invoke(sm))) return true;
-        } catch (Throwable ignored) {}
-        return false;
-    }
-
-    private static boolean isControllerStableState(Object controller, Field containerField,
-                                                   Method getStateManager, Method getStable,
-                                                   Object expected) {
-        if (controller == null || containerField == null || getStateManager == null
-                || getStable == null || expected == null) {
-            return false;
-        }
-        try {
-            Object container = containerField.get(controller);
-            if (container == null) return false;
-            Object sm = getStateManager.invoke(container);
-            if (sm == null) return false;
-            return getStable.invoke(sm) == expected;
-        } catch (Throwable ignored) {}
-        return false;
+        return flags;
     }
 
     // =========================================================================

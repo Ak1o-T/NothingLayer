@@ -601,6 +601,7 @@ public class IconsBlurHook {
     private static final android.util.LruCache<Bitmap, Bitmap> compositePlateCacheLight = new android.util.LruCache<>(64);
     private static final android.util.LruCache<Bitmap, Bitmap> compositePlateCacheDark = new android.util.LruCache<>(64);
     private static volatile int sThemeTransitionGen = 0;
+    private static volatile Class<?> sBubbleTextClass = null;
     private static ClassLoader launcherClassLoader;
     private static volatile Object allAppsStoreInstance;
 
@@ -1757,6 +1758,7 @@ public class IconsBlurHook {
                 btvCls = XposedHelpers.findClass("com.android.launcher3.BubbleTextView", cl);
             } catch (Throwable ignored) {}
             final Class<?> btvClassRef = btvCls;
+            sBubbleTextClass = btvCls;
 
             XC_MethodHook iconOnDrawHook = new XC_MethodHook() {
                     @Override
@@ -1924,11 +1926,16 @@ public class IconsBlurHook {
                         }
 
                         // If this specific app is overridden to "system", skip drawing frosted backdrop behind it
-                        ComponentName viewComp = extractComponentFromView(view);
-                        String viewPkg = (viewComp != null) ? viewComp.getPackageName() : extractPackageFromView(view);
-                        if (viewPkg != null && BlurPrefs.ICON_STYLE_SYSTEM.equals(
-                                LiveIconGenerator.resolveEffectiveStyle(viewPkg, sPrefIconGenStyle, sIconOverrides))) {
+                        if (BlurPrefs.ICON_STYLE_SYSTEM.equals(sPrefIconGenStyle) && sIconOverrides.isEmpty()) {
                             return;
+                        }
+                        if (!sIconOverrides.isEmpty()) {
+                            ComponentName viewComp = extractComponentFromView(view);
+                            String viewPkg = (viewComp != null) ? viewComp.getPackageName() : extractPackageFromView(view);
+                            if (viewPkg != null && BlurPrefs.ICON_STYLE_SYSTEM.equals(
+                                    LiveIconGenerator.resolveEffectiveStyle(viewPkg, sPrefIconGenStyle, sIconOverrides))) {
+                                return;
+                            }
                         }
 
                         Object provider = getFrostedProvider(context, view.getClass().getClassLoader());
@@ -1983,9 +1990,9 @@ public class IconsBlurHook {
                         }
 
                         try {
-                            GlassStyleConfig.disableForceDark(view);
                             BackdropState state = backdropStates.get(view);
                             if (state == null) {
+                                GlassStyleConfig.disableForceDark(view);
                                 Drawable frostedDrawable = (Drawable) XposedHelpers.newInstance(drawableClass, context, provider);
                                 if (frostedDrawable != null) {
                                     frostedDrawable.setCallback(null);
@@ -2037,20 +2044,23 @@ public class IconsBlurHook {
 
                                 updateWallpaperCache(provider);
 
-                                boolean needsUpdate = uiModeChanged || state.forceUpdateOnNextDraw ||
+                                boolean radiusChanged = (Math.abs(state.lastRadius - cornerRadius) > 0.1f);
+                                boolean bitmapChanged = (state.lastBitmap != cachedBlurredWallpaper);
+                                boolean fullSync = uiModeChanged || state.forceUpdateOnNextDraw || bitmapChanged;
+                                boolean needsUpdate = fullSync || radiusChanged ||
                                         (Math.abs(state.lastTargetX - targetX) > 0.1f) ||
                                         (Math.abs(state.lastTargetY - targetY) > 0.1f) ||
-                                        (Math.abs(state.lastRadius - cornerRadius) > 0.1f) ||
-                                        (Math.abs(state.lastWpOffsetX - cachedWallpaperOffsetX) > 0.1f) ||
-                                        (state.lastBitmap != cachedBlurredWallpaper);
+                                        (Math.abs(state.lastWpOffsetX - cachedWallpaperOffsetX) > 0.1f);
 
                                 if (needsUpdate) {
-                                    if (setAnimateEntranceMethod != null) {
+                                    if (fullSync && setAnimateEntranceMethod != null) {
                                         setAnimateEntranceMethod.invoke(state.drawable, false);
                                     }
-                                    setClipRadiusMethod.invoke(state.drawable, cornerRadius);
+                                    if (fullSync || radiusChanged) {
+                                        setClipRadiusMethod.invoke(state.drawable, cornerRadius);
+                                    }
                                     updateOffsetMethod.invoke(state.drawable, targetX, targetY);
-                                    if (completeTransitionNowMethod != null) {
+                                    if (fullSync && completeTransitionNowMethod != null) {
                                         completeTransitionNowMethod.invoke(state.drawable);
                                     }
                                     state.lastTargetX = targetX;
@@ -2770,17 +2780,17 @@ public class IconsBlurHook {
      * Skips reflection and bitmap sanitization (handled on layout/animation end).
      */
     private static void invalidateIconsDrawOnly(ViewGroup vg) {
-        if (vg == null) return;
+        if (vg == null || vg.getVisibility() != View.VISIBLE) return;
         try {
+            final Class<?> btvCls = sBubbleTextClass;
             int count = vg.getChildCount();
             for (int i = 0; i < count; i++) {
                 View child = vg.getChildAt(i);
-                if (child == null) continue;
-                if (child instanceof TextView && child.getClass().getName().contains("BubbleTextView")) {
-                    Drawable[] cds = ((TextView) child).getCompoundDrawables();
-                    if (cds != null && cds.length > 1 && cds[1] != null) {
-                        cds[1].invalidateSelf();
-                    }
+                if (child == null || child.getVisibility() != View.VISIBLE) continue;
+                boolean isBtv = (btvCls != null)
+                        ? btvCls.isInstance(child)
+                        : (child instanceof TextView && child.getClass().getName().contains("BubbleTextView"));
+                if (isBtv) {
                     child.invalidate();
                 } else if (child instanceof ViewGroup) {
                     invalidateIconsDrawOnly((ViewGroup) child);

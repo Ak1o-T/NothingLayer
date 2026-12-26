@@ -825,14 +825,15 @@ public final class SystemGlassHooks {
                             return true;
                         }
 
-                        h.getLocationOnScreen(mLoc);
-                        int sx = mLoc[0];
-                        int sy = mLoc[1];
                         int w = h.getWidth();
                         int hPx = h.getHeight();
-
+                        int sx = mLastScreenX;
+                        int sy = mLastScreenY;
                         boolean moved = false;
                         if (mKind == KIND_OVERLAY) {
+                            h.getLocationOnScreen(mLoc);
+                            sx = mLoc[0];
+                            sy = mLoc[1];
                             moved = (mLastScreenX != Integer.MIN_VALUE && (sx != mLastScreenX || sy != mLastScreenY));
                             if (moved) {
                                 float rawVx = (float) (sx - mLastScreenX);

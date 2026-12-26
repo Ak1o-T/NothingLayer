@@ -289,6 +289,7 @@ public final class LauncherUxHooks {
     private static float sPickRadius = 0f;
     private static boolean sReplaying = false;
     private static Runnable sPendingReplay = null;
+    private static Runnable sPendingRestore = null;
     private static Handler sMainHandler = null;
 
     // Cached reflection for ThumbReach
@@ -399,6 +400,7 @@ public final class LauncherUxHooks {
         int action = ev.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             cancelPendingReplay();
+            cancelPendingRestore();
             if (sMode == MODE_ACTIVE) return Boolean.TRUE;
             sMode = MODE_IDLE;
             int w = activity.getWindow().getDecorView().getWidth();
@@ -471,6 +473,13 @@ public final class LauncherUxHooks {
         if (sPendingReplay != null) {
             mainHandler().removeCallbacks(sPendingReplay);
             sPendingReplay = null;
+        }
+    }
+
+    private static void cancelPendingRestore() {
+        if (sPendingRestore != null) {
+            mainHandler().removeCallbacks(sPendingRestore);
+            sPendingRestore = null;
         }
     }
 
@@ -743,9 +752,15 @@ public final class LauncherUxHooks {
             target.hl = 0f;
             applyReachItem(target);
             target.view.performClick();
-            mainHandler().postDelayed(new Runnable() {
-                @Override public void run() { restoreThumbReach(); }
-            }, 250L);
+            cancelPendingRestore();
+            sPendingRestore = new Runnable() {
+                @Override
+                public void run() {
+                    if (sPendingRestore == this) sPendingRestore = null;
+                    restoreThumbReach();
+                }
+            };
+            mainHandler().postDelayed(sPendingRestore, 250L);
         } else {
             for (ReachItem it : sItems) {
                 if (it.hlAnim != null) it.hlAnim.cancel();
@@ -785,6 +800,7 @@ public final class LauncherUxHooks {
 
     private static void resetThumbReach() {
         cancelPendingReplay();
+        cancelPendingRestore();
         if (sHeld != null) {
             sHeld.recycle();
             sHeld = null;

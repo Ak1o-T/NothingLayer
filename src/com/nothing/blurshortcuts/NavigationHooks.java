@@ -493,6 +493,8 @@ public final class NavigationHooks {
                 private long lastColorCheckMs = 0L;
                 private int cachedArrowColor = 0;
                 private boolean paintStyleWasFill = false;
+                private Drawable lastBlurDrawableRef = null;
+                private int lastBackBlurPx = -1;
 
                 private float pos(Object self, Field f) throws Throwable {
                     return (Float) getPos.invoke(f.get(self));
@@ -612,7 +614,11 @@ public final class NavigationHooks {
                                 int bb = Math.round(Math.max(vy0, vy1));
                                 if (br - bl > 2 && bb - bt > 2) {
                                     try {
-                                        fSetBlurR.invoke(bd, blurPx);
+                                        if (bd != lastBlurDrawableRef || blurPx != lastBackBlurPx) {
+                                            fSetBlurR.invoke(bd, blurPx);
+                                            lastBlurDrawableRef = bd;
+                                            lastBackBlurPx = blurPx;
+                                        }
                                         float eR = Math.max(0f, edge * s);
                                         float fR = Math.max(0f, far * s);
                                         if (fSetCorner4 != null) {

@@ -141,7 +141,6 @@ public final class SurfaceLumaSampler {
         if (!(tag instanceof SamplerState)) return false;
         SamplerState st = (SamplerState) tag;
         return st.listener != null
-                && st.lastSampleGen == st.registerGen
                 && st.lastRawLuma >= 0f
                 && st.lastDarkBg != null;
     }
@@ -324,7 +323,7 @@ public final class SurfaceLumaSampler {
             }
         }
 
-        unregisterInternal(state);
+        unregisterInternal(state, !scChanged);
 
         try {
             final int myRegGen = ++state.registerGen;
@@ -334,7 +333,7 @@ public final class SurfaceLumaSampler {
                     if (state.listener != this || state.registerGen != myRegGen) return;
                     View v = state.viewRef.get();
                     if (v == null || !v.isAttachedToWindow()) {
-                        unregisterInternal(state);
+                        unregisterInternal(state, false);
                         return;
                     }
                     state.lastSampleGen = myRegGen;
@@ -351,7 +350,7 @@ public final class SurfaceLumaSampler {
             CompositionSamplingListener.register(state.listener, displayId, sc, state.registeredRect);
             state.consecutiveFailures = 0;
         } catch (Throwable t1) {
-            unregisterInternal(state);
+            unregisterInternal(state, false);
             if (t1 instanceof NoClassDefFoundError || t1 instanceof NoSuchMethodError || t1 instanceof SecurityException) {
                 sSamplingAvailable = false;
             } else {
@@ -382,7 +381,7 @@ public final class SurfaceLumaSampler {
         }
     }
 
-    private static void unregisterInternal(SamplerState state) {
+    private static void unregisterInternal(SamplerState state, boolean preserveLastSample) {
         if (state == null) return;
         state.registerGen++;
         if (state.pending) {
@@ -400,9 +399,11 @@ public final class SurfaceLumaSampler {
         }
         state.registeredStopLayer = null;
         state.registeredRect.setEmpty();
-        state.lastRawLuma = -1f;
-        state.lastDarkBg = null;
-        state.lastSampleGen = -1;
+        if (!preserveLastSample) {
+            state.lastRawLuma = -1f;
+            state.lastDarkBg = null;
+            state.lastSampleGen = -1;
+        }
     }
 
     public static void detach(View view) {
@@ -410,7 +411,7 @@ public final class SurfaceLumaSampler {
         Object tag = view.getTag(TAG_SAMPLER_STATE);
         if (tag instanceof SamplerState) {
             SamplerState state = (SamplerState) tag;
-            unregisterInternal(state);
+            unregisterInternal(state, false);
             if (state.detachListener != null) {
                 try { view.removeOnAttachStateChangeListener(state.detachListener); } catch (Throwable ignored) {}
                 state.detachListener = null;
@@ -442,7 +443,8 @@ public final class SurfaceLumaSampler {
                 ColorStateList orig = tv.getTextColors();
                 if (orig != null) tv.setTag(TAG_ORIG_TEXT_COLOR, orig);
             }
-            int targetColor = (tv.getTextSize() < 34f && tv.getAlpha() < 0.85f) ? secondaryColor : fgColor;
+            float secThresholdPx = 13f * tv.getResources().getDisplayMetrics().scaledDensity;
+            int targetColor = (tv.getTextSize() < secThresholdPx && tv.getAlpha() < 0.85f) ? secondaryColor : fgColor;
             if (tv.getCurrentTextColor() != targetColor) {
                 tv.setTextColor(targetColor);
             }
