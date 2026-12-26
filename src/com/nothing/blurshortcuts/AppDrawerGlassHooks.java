@@ -69,6 +69,7 @@ public final class AppDrawerGlassHooks {
     private static final int TAG_ORIG_SHEET_SCRIM_COLOR = 0x7e0b920e;
     private static final int TAG_APPLIED_GEN = 0x7e0b920f;
     private static final int TAG_ORIG_HEADER_ALPHA = 0x7e0b9210;
+    private static final int TAG_TRACKED_CARD = 0x7e0b9211;
     private static final float TARGET_ALL_APPS_DEPTH = 1.0f;
 
     /**
@@ -204,6 +205,7 @@ public final class AppDrawerGlassHooks {
     private static volatile long sLastScrollInvalidateUptime = 0L;
     private static volatile long sLastProgressInvalidateUptime = 0L;
     private static volatile float sLastDrawerProgress = 1.0f;
+    private static volatile boolean sLastSettledOpen = false;
     private static WeakReference<View> sLastTrackedSearchComposeRef = new WeakReference<>(null);
     private static WeakReference<View> sLastTrackedSearchListComposeRef = new WeakReference<>(null);
     private static final int[] sTmpPrLoc = new int[2];
@@ -615,7 +617,8 @@ public final class AppDrawerGlassHooks {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!sPrefEnabled) return;
-                float prog = sLastDrawerProgress;
+                float prevProg = sLastDrawerProgress;
+                float prog = prevProg;
                 if (param.args != null && param.args.length > 0 && param.args[0] instanceof Float) {
                     prog = (Float) param.args[0];
                     sLastDrawerProgress = prog;
@@ -623,27 +626,41 @@ public final class AppDrawerGlassHooks {
                 View appsView = sAppsViewRef.get();
                 if (!(appsView instanceof ViewGroup) || appsView.getVisibility() != View.VISIBLE
                         || appsView.getAlpha() < 0.05f) {
+                    sLastSettledOpen = false;
                     return;
                 }
-                boolean settled = (prog <= 0.005f || prog >= 0.995f);
+                boolean settledOpen = (prog <= 0.005f);
+                if (settledOpen) {
+                    if (sLastSettledOpen) return;
+                    sLastSettledOpen = true;
+                    sLastProgressInvalidateUptime = android.os.SystemClock.uptimeMillis();
+                    sSearchBlurNodeDirty = true;
+                    IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
+                    invalidateShownViews(sRecyclerViews);
+                    invalidateShownViews(sPredictionRows);
+                    invalidateShownViews(sSmartFolderCards);
+                    invalidateShownViews(sSmartEntranceCards);
+                    invalidateShownViews(sSearchLayouts);
+                    invalidateShownViews(sSearchComposeViews);
+                    invalidateSearchBarCoordinatorOnly();
+                    invalidateShownViews(sSearchListComposeViews);
+                    invalidateShownViews(sSuggestItemViews);
+                    return;
+                }
+                sLastSettledOpen = false;
+                // Closing gesture (Home swipe up from nav bar) or fading out: let HWUI animate
+                // existing layers at 120Hz with zero DisplayList rebuilds on the UI thread.
+                if (prog >= 0.995f || prog > prevProg + 0.001f || appsView.getAlpha() < 0.85f) {
+                    return;
+                }
                 long now = android.os.SystemClock.uptimeMillis();
-                if (!settled && (now - sLastProgressInvalidateUptime) < 16L) {
+                if ((now - sLastProgressInvalidateUptime) < 32L) {
                     return;
                 }
                 sLastProgressInvalidateUptime = now;
-                if (prog <= 0.005f) {
-                    sSearchBlurNodeDirty = true;
-                }
-                IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
-                invalidateShownViews(sRecyclerViews);
                 invalidateShownViews(sPredictionRows);
                 invalidateShownViews(sSmartFolderCards);
                 invalidateShownViews(sSmartEntranceCards);
-                invalidateShownViews(sSearchLayouts);
-                invalidateShownViews(sSearchComposeViews);
-                invalidateSearchBarCoordinatorOnly();
-                invalidateShownViews(sSearchListComposeViews);
-                invalidateShownViews(sSuggestItemViews);
             }
         });
     }
@@ -1221,8 +1238,11 @@ public final class AppDrawerGlassHooks {
             protected void beforeHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof View)) return;
                 View v = (View) param.thisObject;
-                synchronized (sPredictionRows) {
-                    sPredictionRows.add(v);
+                if (!Boolean.TRUE.equals(v.getTag(TAG_TRACKED_CARD))) {
+                    v.setTag(TAG_TRACKED_CARD, Boolean.TRUE);
+                    synchronized (sPredictionRows) {
+                        sPredictionRows.add(v);
+                    }
                 }
                 applyPredictionRowGlass(v);
                 if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
@@ -1282,8 +1302,11 @@ public final class AppDrawerGlassHooks {
             protected void beforeHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof View)) return;
                 View v = (View) param.thisObject;
-                synchronized (sSmartFolderCards) {
-                    sSmartFolderCards.add(v);
+                if (!Boolean.TRUE.equals(v.getTag(TAG_TRACKED_CARD))) {
+                    v.setTag(TAG_TRACKED_CARD, Boolean.TRUE);
+                    synchronized (sSmartFolderCards) {
+                        sSmartFolderCards.add(v);
+                    }
                 }
                 applySmartFolderCardGlass(v);
                 if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
@@ -1335,8 +1358,11 @@ public final class AppDrawerGlassHooks {
             protected void beforeHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof View)) return;
                 View v = (View) param.thisObject;
-                synchronized (sSmartEntranceCards) {
-                    sSmartEntranceCards.add(v);
+                if (!Boolean.TRUE.equals(v.getTag(TAG_TRACKED_CARD))) {
+                    v.setTag(TAG_TRACKED_CARD, Boolean.TRUE);
+                    synchronized (sSmartEntranceCards) {
+                        sSmartEntranceCards.add(v);
+                    }
                 }
                 applySmartEntranceCardGlass(v);
                 if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
@@ -1872,11 +1898,12 @@ public final class AppDrawerGlassHooks {
                                 } else if (!Float.isNaN(sLastSearchListRelX) || !Float.isNaN(sLastSearchListRelY)) {
                                     listRelMoved = true;
                                 }
+                                boolean drawerTransitioning = (sLastDrawerProgress > 0.005f);
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
                                 boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 32L);
                                 boolean needRecord = !hasDisplayList || sizeOrBlurChanged
-                                        || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk);
+                                        || (!drawerTransitioning && (sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk);
 
                                 if (needRecord) {
                                     setRecordingSearchBlur(true);
