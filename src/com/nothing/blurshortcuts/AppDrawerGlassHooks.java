@@ -204,15 +204,6 @@ public final class AppDrawerGlassHooks {
     private static volatile long sLastScrollInvalidateUptime = 0L;
     private static volatile long sLastProgressInvalidateUptime = 0L;
     private static volatile float sLastDrawerProgress = 1.0f;
-    private static volatile boolean sDeferSearchBlurUntilPosted = false;
-    private static final Runnable sPostSettleSearchBlurRunnable = new Runnable() {
-        @Override
-        public void run() {
-            sDeferSearchBlurUntilPosted = false;
-            sSearchBlurNodeDirty = true;
-            invalidateSearchBarLayer();
-        }
-    };
     private static WeakReference<View> sLastTrackedSearchComposeRef = new WeakReference<>(null);
     private static WeakReference<View> sLastTrackedSearchListComposeRef = new WeakReference<>(null);
     private static final int[] sTmpPrLoc = new int[2];
@@ -635,17 +626,13 @@ public final class AppDrawerGlassHooks {
                     return;
                 }
                 boolean settled = (prog <= 0.005f || prog >= 0.995f);
-                if (!settled) {
-                    sDeferSearchBlurUntilPosted = true;
-                }
                 long now = android.os.SystemClock.uptimeMillis();
                 if (!settled && (now - sLastProgressInvalidateUptime) < 16L) {
                     return;
                 }
                 sLastProgressInvalidateUptime = now;
                 if (prog <= 0.005f) {
-                    sMainHandler.removeCallbacks(sPostSettleSearchBlurRunnable);
-                    sMainHandler.post(sPostSettleSearchBlurRunnable);
+                    sSearchBlurNodeDirty = true;
                 }
                 IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) appsView);
                 synchronized (sRecyclerViews) {
@@ -1796,12 +1783,10 @@ public final class AppDrawerGlassHooks {
                                     listRelMoved = true;
                                 }
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
-                                boolean drawerTransitioning = (sLastDrawerProgress > 0.02f && sLastDrawerProgress < 0.98f);
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
                                 boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 32L);
-                                boolean needRecord = !drawerTransitioning && !sDeferSearchBlurUntilPosted
-                                        && (!hasDisplayList || sizeOrBlurChanged
-                                        || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk));
+                                boolean needRecord = !hasDisplayList || sizeOrBlurChanged
+                                        || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk);
 
                                 if (needRecord) {
                                     setRecordingSearchBlur(true);
