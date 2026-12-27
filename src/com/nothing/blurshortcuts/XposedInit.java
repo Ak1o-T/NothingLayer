@@ -278,6 +278,32 @@ public class XposedInit implements IXposedHookLoadPackage {
     private static final Paint solidBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint sHunBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    private static final Path sHunBorderPath = new Path();
+    private static final RectF sHunBorderRectF = new RectF();
+    private static final float[] sHunBorderRadii = new float[8];
+
+    private static void drawInsetHunBorder(
+            Canvas canvas, LinearGradient grad, int alpha255, float densityF,
+            int drawLeft, int drawTop, int drawRight, int drawBottom,
+            float topRadius, float bottomRadius) {
+        float sw = Math.max(1.5f, 1.05f * densityF);
+        float half = sw * 0.5f;
+        sHunBorderRectF.set(drawLeft + half, drawTop + half, drawRight - half, drawBottom - half);
+        float maxR = Math.min(sHunBorderRectF.width(), sHunBorderRectF.height()) * 0.5f;
+        float tr = Math.max(0f, Math.min(topRadius - half, maxR));
+        float br = Math.max(0f, Math.min(bottomRadius - half, maxR));
+        sHunBorderRadii[0] = tr; sHunBorderRadii[1] = tr;
+        sHunBorderRadii[2] = tr; sHunBorderRadii[3] = tr;
+        sHunBorderRadii[4] = br; sHunBorderRadii[5] = br;
+        sHunBorderRadii[6] = br; sHunBorderRadii[7] = br;
+        sHunBorderPath.reset();
+        sHunBorderPath.addRoundRect(sHunBorderRectF, sHunBorderRadii, Path.Direction.CW);
+        sHunBorderPaint.setShader(grad);
+        sHunBorderPaint.setAlpha(alpha255);
+        sHunBorderPaint.setStrokeWidth(sw);
+        canvas.drawPath(sHunBorderPath, sHunBorderPaint);
+    }
+
     static {
         glassTintPaint.setStyle(Paint.Style.FILL);
         glassBorderPaint.setStyle(Paint.Style.STROKE);
@@ -3234,10 +3260,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                 bc.b = drawBottom;
                 bc.dark = isDark;
             }
-            sHunBorderPaint.setShader(bc.grad);
-            sHunBorderPaint.setAlpha(alpha255);
-            sHunBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * densityF));
-            canvas.drawPath(clipPath, sHunBorderPaint);
+            drawInsetHunBorder(canvas, bc.grad, alpha255, densityF,
+                    drawLeft, drawTop, drawRight, drawBottom, topRadius, bottomRadius);
         }
 
         // 2. Ripple effect for touch feedback on lockscreen cards
@@ -3484,10 +3508,8 @@ public class XposedInit implements IXposedHookLoadPackage {
                 bc.b = drawBottom;
                 bc.dark = isDark;
             }
-            sHunBorderPaint.setShader(bc.grad);
-            sHunBorderPaint.setAlpha(alpha255);
-            sHunBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * densityF));
-            canvas.drawPath(clipPath, sHunBorderPaint);
+            drawInsetHunBorder(canvas, bc.grad, alpha255, densityF,
+                    drawLeft, drawTop, drawRight, drawBottom, topRadius, bottomRadius);
         }
 
         // 6. Ripple effect for touch feedback on floating HUN cards

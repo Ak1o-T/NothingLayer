@@ -1011,10 +1011,14 @@ public final class SystemGlassHooks {
                 int strokeColor = isDark
                         ? GlassStyleConfig.GLASS_STROKE_COLOR_DARK
                         : GlassStyleConfig.GLASS_STROKE_COLOR_LIGHT;
+                float sw = Math.max(1.5f, 1.0f * density);
+                float half = sw * 0.5f;
                 mBorderPaint.setColor(strokeColor);
                 mBorderPaint.setAlpha(Math.round(Color.alpha(strokeColor) * (alpha255 / 255f)));
-                mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.0f * density));
-                canvas.drawPath(mPath, mBorderPaint);
+                mBorderPaint.setStrokeWidth(sw);
+                mRectF.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
+                float br = Math.max(0f, cornerPx - half);
+                canvas.drawRoundRect(mRectF, br, br, mBorderPaint);
             }
 
             canvas.restore();

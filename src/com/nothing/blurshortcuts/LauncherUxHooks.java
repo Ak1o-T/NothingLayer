@@ -10,15 +10,23 @@ import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.RenderEffect;
+import android.graphics.RenderNode;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -806,9 +814,11 @@ public final class LauncherUxHooks {
         finishThumbReach(sItems);
     }
 
-    // Home Screen Long-Press OptionsPopupView Frosted Glass Blur (Native HWUI)
+    // Home Screen Long-Press OptionsPopupView & PopupContainerWithArrow Frosted Glass Blur (HUN-style live RenderNode)
     private static final int TAG_HOME_OPT_ORIG_BG = 0x7e0b9501;
+    private static final int TAG_HOME_POPUP_BLUR_HOST = 0x7e0b9502;
     private static ClassLoader sLauncherCl;
+    private static boolean sRecordingPopupBlur = false;
 
     private static void installHomeMenuBlur(ClassLoader cl) {
         sLauncherCl = cl;
@@ -847,7 +857,9 @@ public final class LauncherUxHooks {
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (!(param.thisObject instanceof View)) return;
                         View dsv = (View) param.thisObject;
-                        applyGlassToViewIfEligible(dsv, sPrefIconPopupBlur, true, true);
+                        ViewGroup rootPopup = findOwningPopup(dsv);
+                        boolean hasBlurredAncestor = hasBlurredGlassAncestor(dsv, rootPopup);
+                        applyGlassToViewIfEligible(rootPopup, dsv, sPrefIconPopupBlur, true, true, hasBlurredAncestor);
                     }
                 };
                 XposedBridge.hookAllMethods(deepShortcutCls, "applyShortcutInfo", shortcutHook);
@@ -860,6 +872,60 @@ public final class LauncherUxHooks {
         }
     }
 
+    private static ViewGroup findOwningPopup(View v) {
+        if (v == null) return null;
+        android.view.ViewParent p = v.getParent();
+        int guard = 0;
+        while (p instanceof ViewGroup && guard++ < 10) {
+            String cn = p.getClass().getName();
+            if (cn.contains("OptionsPopup") || cn.contains("PopupContainer")) {
+                return (ViewGroup) p;
+            }
+            p = p.getParent();
+        }
+        return null;
+    }
+
+    private static boolean hasBlurredGlassAncestor(View v, ViewGroup stopAt) {
+        if (v == null) return false;
+        android.view.ViewParent p = v.getParent();
+        int guard = 0;
+        while (p instanceof View && guard++ < 8) {
+            View pv = (View) p;
+            if (pv.getBackground() instanceof HomeOptionGlassDrawable) {
+                HomeOptionGlassDrawable d = (HomeOptionGlassDrawable) pv.getBackground();
+                if (!d.mNestedActionPill) return true;
+            }
+            if (pv == stopAt) break;
+            p = pv.getParent();
+        }
+        return false;
+    }
+
+    private static PopupBackdropBlur getOrCreatePopupBackdrop(final ViewGroup rootPopup) {
+        if (rootPopup == null) return null;
+        Object existing = rootPopup.getTag(TAG_HOME_POPUP_BLUR_HOST);
+        if (existing instanceof PopupBackdropBlur) {
+            return (PopupBackdropBlur) existing;
+        }
+        final PopupBackdropBlur host = new PopupBackdropBlur(rootPopup);
+        rootPopup.setTag(TAG_HOME_POPUP_BLUR_HOST, host);
+        rootPopup.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                host.invalidateCache();
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                host.release();
+                v.setTag(TAG_HOME_POPUP_BLUR_HOST, null);
+                v.removeOnAttachStateChangeListener(this);
+            }
+        });
+        return host;
+    }
+
     private static void applyHomePopupGlassIfMatched(final ViewGroup popup) {
         if (popup == null) return;
         String cn = popup.getClass().getName();
@@ -867,13 +933,17 @@ public final class LauncherUxHooks {
         boolean isIconPopup = !isOptions && cn.contains("PopupContainer");
         if (!isOptions && !isIconPopup) return;
         final boolean enabled = isOptions ? sPrefHomeMenuBlur : sPrefIconPopupBlur;
-        styleHomeOptionChildren(popup, popup, 0, enabled);
+        if (enabled) {
+            PopupBackdropBlur host = getOrCreatePopupBackdrop(popup);
+            if (host != null) host.invalidateCache();
+        }
+        styleHomeOptionChildren(popup, popup, 0, enabled, false);
         if (isIconPopup) {
             popup.post(new Runnable() {
                 @Override
                 public void run() {
                     if (popup.isAttachedToWindow()) {
-                        styleHomeOptionChildren(popup, popup, 0, sPrefIconPopupBlur);
+                        styleHomeOptionChildren(popup, popup, 0, sPrefIconPopupBlur, false);
                     }
                 }
             });
@@ -881,15 +951,18 @@ public final class LauncherUxHooks {
                 @Override
                 public void run() {
                     if (popup.isAttachedToWindow()) {
-                        styleHomeOptionChildren(popup, popup, 0, sPrefIconPopupBlur);
+                        PopupBackdropBlur host = getOrCreatePopupBackdrop(popup);
+                        if (host != null) host.invalidateCache();
+                        styleHomeOptionChildren(popup, popup, 0, sPrefIconPopupBlur, false);
                     }
                 }
             }, 80L);
         }
     }
 
-    private static boolean applyGlassToViewIfEligible(View c, boolean enabled,
-                                                      boolean fullCapsule, boolean innerTone) {
+    private static boolean applyGlassToViewIfEligible(ViewGroup rootPopup, View c, boolean enabled,
+                                                      boolean fullCapsule, boolean innerTone,
+                                                      boolean nestedActionPill) {
         if (c == null || c.getVisibility() != View.VISIBLE) return false;
         if (c instanceof android.widget.ImageView) return false;
         Drawable bg = c.getBackground();
@@ -907,10 +980,17 @@ public final class LauncherUxHooks {
             }
         }
         if (enabled) {
+            GlassStyleConfig.disableForceDark(c);
+            PopupBackdropBlur backdrop = (!nestedActionPill && rootPopup != null)
+                    ? getOrCreatePopupBackdrop(rootPopup) : null;
             if (!(bg instanceof HomeOptionGlassDrawable)) {
                 c.setTag(TAG_HOME_OPT_ORIG_BG, bg);
                 RippleDrawable ripple = (bg instanceof RippleDrawable) ? (RippleDrawable) bg : null;
-                c.setBackground(new HomeOptionGlassDrawable(c, ripple, fullCapsule, innerTone));
+                c.setBackground(new HomeOptionGlassDrawable(
+                        c, rootPopup, backdrop, ripple, fullCapsule, innerTone, nestedActionPill));
+            } else {
+                HomeOptionGlassDrawable existing = (HomeOptionGlassDrawable) bg;
+                existing.updateRole(rootPopup, backdrop, fullCapsule, innerTone, nestedActionPill);
             }
             c.invalidate();
         } else if (bg instanceof HomeOptionGlassDrawable) {
@@ -934,7 +1014,8 @@ public final class LauncherUxHooks {
         return false;
     }
 
-    private static void styleHomeOptionChildren(ViewGroup rootPopup, ViewGroup vg, int depth, boolean enabled) {
+    private static void styleHomeOptionChildren(ViewGroup rootPopup, ViewGroup vg, int depth,
+                                                boolean enabled, boolean insideBlurredContainer) {
         if (vg == null || depth > 6) return;
         int n = vg.getChildCount();
         for (int i = 0; i < n; i++) {
@@ -945,20 +1026,238 @@ public final class LauncherUxHooks {
             boolean isLeafShortcut = cn.contains("DeepShortcut");
             Drawable bg = c.getBackground();
             if (c instanceof ViewGroup && !isLeafShortcut && hasDeepShortcutDescendant((ViewGroup) c, 0)) {
-                // Outer shortcut container: 28dp rounded frosted card (matches App Drawer folder card)
+                // Outer shortcut container: 28dp rounded HUN-style live frosted card
+                boolean blurredHere = insideBlurredContainer;
                 if (bg != null) {
-                    applyGlassToViewIfEligible(c, enabled, false, false);
+                    if (applyGlassToViewIfEligible(rootPopup, c, enabled, false, false, false)) {
+                        blurredHere = true;
+                    }
                 }
-                styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled);
+                styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled, blurredHere);
                 continue;
             }
             if (bg != null) {
-                // Leaf DeepShortcutView pills get full capsule sides + App Drawer folder icon contrast tone;
-                // top action pill & OptionsPopupView rows get full capsule sides + standard frosted tone.
-                applyGlassToViewIfEligible(c, enabled, true, isLeafShortcut);
+                // Leaf DeepShortcutView pills inside a blurred outer container render as clean HUN-style
+                // action capsules (no double blur / double border); top action bar & OptionsPopupView rows
+                // get full HUN live blur + Lucent tint + optional directional specular border.
+                boolean nestedAction = isLeafShortcut && insideBlurredContainer;
+                applyGlassToViewIfEligible(rootPopup, c, enabled, true, isLeafShortcut, nestedAction);
             }
             if (c instanceof ViewGroup && !isLeafShortcut) {
-                styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled);
+                styleHomeOptionChildren(rootPopup, (ViewGroup) c, depth + 1, enabled, insideBlurredContainer);
+            }
+        }
+    }
+
+    /**
+     * Shared GPU RenderNode backdrop blur for a Launcher popup (OptionsPopupView / PopupContainerWithArrow).
+     * Captures the wallpaper + all DragLayer children underneath the popup (Workspace, Hotseat, widgets, icons)
+     * at 0.25x downscale and applies RenderEffect.createBlurEffect(sHomeMenuBlurDp), matching HUN live glass.
+     */
+    private static final class PopupBackdropBlur {
+        private final ViewGroup mRootPopup;
+        private RenderNode mNode;
+        private RenderEffect mCachedEffect;
+        private float mCachedBlurPx = -1f;
+        private Drawable mWallpaperDrawable;
+        private int mLastW = -1;
+        private int mLastH = -1;
+        private int mLastPadPx = 0;
+        private int mLastBlurDp = -1;
+        private int mLastUiMode = -1;
+        private float mLastPopupLeft = Float.NaN;
+        private float mLastPopupTop = Float.NaN;
+        private long mLastRecordUptime = 0L;
+        private boolean mDirty = true;
+        private final int[] mDlLoc = new int[2];
+
+        PopupBackdropBlur(ViewGroup rootPopup) {
+            this.mRootPopup = rootPopup;
+        }
+
+        void invalidateCache() {
+            mDirty = true;
+        }
+
+        void release() {
+            if (Build.VERSION.SDK_INT >= 29 && mNode != null) {
+                try {
+                    mNode.discardDisplayList();
+                } catch (Throwable ignored) {}
+            }
+            mNode = null;
+            mCachedEffect = null;
+            mCachedBlurPx = -1f;
+            mWallpaperDrawable = null;
+            mDirty = true;
+        }
+
+        private Drawable ensureWallpaperDrawable(Context ctx) {
+            if (mWallpaperDrawable != null) return mWallpaperDrawable;
+            ClassLoader cl = (sLauncherCl != null) ? sLauncherCl : mRootPopup.getClass().getClassLoader();
+            Drawable d = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
+            if (d != null) {
+                XposedInit.registerNoBorderFrostedDrawable(d);
+                mWallpaperDrawable = d;
+            }
+            return mWallpaperDrawable;
+        }
+
+        boolean drawSlice(Canvas canvas, View card, int cardW, int cardH, float alphaF, int uiMode, float density) {
+            if (Build.VERSION.SDK_INT < 31 || !canvas.isHardwareAccelerated() || sRecordingPopupBlur) {
+                return false;
+            }
+            android.view.ViewParent parent = mRootPopup.getParent();
+            if (!(parent instanceof ViewGroup)) return false;
+            ViewGroup dragLayer = (ViewGroup) parent;
+
+            int popW = mRootPopup.getWidth();
+            int popH = mRootPopup.getHeight();
+            if (popW <= 2 || popH <= 2) return false;
+
+            int padPx = Math.max(8, Math.round(16f * density));
+            float popupLeftInDl = mRootPopup.getLeft() + mRootPopup.getTranslationX();
+            float popupTopInDl = mRootPopup.getTop() + mRootPopup.getTranslationY();
+            int blurDp = GlassStyleConfig.sHomeMenuBlurDp;
+            boolean themeChanged = (mLastUiMode != -1 && mLastUiMode != uiMode);
+            boolean sizeOrConfigChanged = (popW != mLastW || popH != mLastH
+                    || padPx != mLastPadPx || blurDp != mLastBlurDp || themeChanged);
+            boolean moved = Float.isNaN(mLastPopupLeft)
+                    || Math.abs(popupLeftInDl - mLastPopupLeft) > 1.5f
+                    || Math.abs(popupTopInDl - mLastPopupTop) > 1.5f;
+            boolean hasDisplayList = (mNode != null && mNode.hasDisplayList());
+            long now = SystemClock.uptimeMillis();
+            boolean throttledOk = (now - mLastRecordUptime >= 32L);
+
+            if (!hasDisplayList || sizeOrConfigChanged || ((mDirty || moved) && throttledOk)) {
+                recordBackdrop(dragLayer, popW, popH, padPx, popupLeftInDl, popupTopInDl,
+                        blurDp, uiMode, themeChanged, density, now);
+            }
+
+            if (mNode == null || !mNode.hasDisplayList()) return false;
+
+            // Compute card's exact offset inside mRootPopup (scale-invariant during animateOpen)
+            float lx = 0f;
+            float ly = 0f;
+            View cur = card;
+            int guard = 0;
+            while (cur != null && cur != mRootPopup && guard++ < 10) {
+                lx += cur.getLeft() + cur.getTranslationX();
+                ly += cur.getTop() + cur.getTranslationY();
+                android.view.ViewParent p = cur.getParent();
+                cur = (p instanceof View) ? (View) p : null;
+            }
+            if (cur != mRootPopup) return false;
+
+            int save = (alphaF < 0.99f)
+                    ? canvas.saveLayerAlpha(0f, 0f, cardW, cardH, Math.round(alphaF * 255f))
+                    : canvas.save();
+            canvas.translate(-mLastPadPx - lx, -mLastPadPx - ly);
+            canvas.scale(GlassStyleConfig.SNAPSHOT_BLUR_UPSCALE, GlassStyleConfig.SNAPSHOT_BLUR_UPSCALE);
+            canvas.drawRenderNode(mNode);
+            canvas.restoreToCount(save);
+            return true;
+        }
+
+        private void recordBackdrop(ViewGroup dragLayer, int popW, int popH, int padPx,
+                                    float popupLeftInDl, float popupTopInDl,
+                                    int blurDp, int uiMode, boolean themeChanged,
+                                    float density, long now) {
+            sRecordingPopupBlur = true;
+            try {
+                final float ds = GlassStyleConfig.SNAPSHOT_BLUR_DOWNSCALE;
+                int fullW = popW + padPx * 2;
+                int fullH = popH + padPx * 2;
+                int nodeW = Math.max(1, Math.round(fullW * ds));
+                int nodeH = Math.max(1, Math.round(fullH * ds));
+                if (mNode == null) {
+                    mNode = new RenderNode("NothingLayerPopupBlur");
+                }
+                mNode.setPosition(0, 0, nodeW, nodeH);
+
+                Context ctx = mRootPopup.getContext();
+                boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
+                dragLayer.getLocationOnScreen(mDlLoc);
+                float originInDlX = popupLeftInDl - padPx;
+                float originInDlY = popupTopInDl - padPx;
+                float originScreenX = mDlLoc[0] + originInDlX;
+                float originScreenY = mDlLoc[1] + originInDlY;
+
+                RecordingCanvas rc = mNode.beginRecording(nodeW, nodeH);
+                try {
+                    rc.clipRect(0, 0, nodeW, nodeH);
+
+                    // 1. Opaque wallpaper base (Nothing OS FrostedBackdropDrawable)
+                    Drawable wall = ensureWallpaperDrawable(ctx);
+                    if (wall != null) {
+                        IconsBlurHook.updateDrawerFrostedDrawable(wall, originScreenX, originScreenY, 0f, themeChanged);
+                        int ws = rc.save();
+                        rc.scale(ds, ds);
+                        wall.setBounds(0, 0, fullW, fullH);
+                        wall.setAlpha(255);
+                        wall.draw(rc);
+                        rc.restoreToCount(ws);
+                    } else {
+                        rc.drawColor(isDark ? 0xFF141418 : 0xFFEAECEF);
+                    }
+
+                    // 2. All DragLayer children underneath mRootPopup (Workspace, Hotseat, widgets, icons)
+                    int count = dragLayer.getChildCount();
+                    for (int i = 0; i < count; i++) {
+                        View child = dragLayer.getChildAt(i);
+                        if (child == null) continue;
+                        if (child == mRootPopup) break;
+                        if (child.getVisibility() != View.VISIBLE) continue;
+                        float childAlpha = child.getAlpha();
+                        if (childAlpha <= 0.01f) continue;
+
+                        int cs = (childAlpha < 0.99f)
+                                ? rc.saveLayerAlpha(0f, 0f, nodeW, nodeH, Math.round(childAlpha * 255f))
+                                : rc.save();
+                        try {
+                            rc.clipRect(0, 0, nodeW, nodeH);
+                            rc.scale(ds, ds);
+                            rc.translate(child.getLeft() - originInDlX, child.getTop() - originInDlY);
+                            Matrix m = child.getMatrix();
+                            if (m != null && !m.isIdentity()) {
+                                rc.concat(m);
+                            }
+                            child.draw(rc);
+                        } catch (Throwable ignored) {
+                        } finally {
+                            rc.restoreToCount(cs);
+                        }
+                    }
+                } finally {
+                    mNode.endRecording();
+                }
+
+                float blurPx = Math.max(0f, blurDp * density * ds);
+                if (blurPx < 0.5f) {
+                    mCachedEffect = null;
+                    mCachedBlurPx = 0f;
+                    mNode.setRenderEffect(null);
+                } else {
+                    if (mCachedEffect == null || Math.abs(blurPx - mCachedBlurPx) > 0.15f) {
+                        mCachedEffect = GlassStyleConfig.createRecentsBlurEffect(blurPx);
+                        mCachedBlurPx = blurPx;
+                    }
+                    mNode.setRenderEffect(mCachedEffect);
+                }
+
+                mLastW = popW;
+                mLastH = popH;
+                mLastPadPx = padPx;
+                mLastBlurDp = blurDp;
+                mLastUiMode = uiMode;
+                mLastPopupLeft = popupLeftInDl;
+                mLastPopupTop = popupTopInDl;
+                mLastRecordUptime = now;
+                mDirty = false;
+            } catch (Throwable t) {
+                Log.w(TAG, "recordBackdrop failed: " + t.getMessage());
+            } finally {
+                sRecordingPopupBlur = false;
             }
         }
     }
@@ -966,38 +1265,58 @@ public final class LauncherUxHooks {
     private static final class HomeOptionGlassDrawable extends Drawable {
         private final View mHost;
         private final RippleDrawable mRipple;
-        private final boolean mFullCapsule;
-        private final boolean mInnerTone;
+        private ViewGroup mRootPopup;
+        private PopupBackdropBlur mBackdrop;
+        private boolean mFullCapsule;
+        private boolean mInnerTone;
+        private boolean mNestedActionPill;
         private final Paint mTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF mRectF = new RectF();
         private final Path mPath = new Path();
         private final int[] mLoc = new int[2];
-        private Drawable mFrostedDrawable;
+        private Drawable mFallbackFrostedDrawable;
         private float mLastX = Float.NaN;
         private float mLastY = Float.NaN;
         private float mLastR = -1f;
         private int mLastUiMode = -1;
+        private LinearGradient mBorderGrad;
+        private int mBorderW = -1;
+        private int mBorderH = -1;
+        private boolean mBorderDark = false;
         private int mAlpha = 255;
 
-        HomeOptionGlassDrawable(View host, RippleDrawable ripple, boolean fullCapsule, boolean innerTone) {
+        HomeOptionGlassDrawable(View host, ViewGroup rootPopup, PopupBackdropBlur backdrop,
+                                RippleDrawable ripple, boolean fullCapsule, boolean innerTone,
+                                boolean nestedActionPill) {
             this.mHost = host;
+            this.mRootPopup = rootPopup;
+            this.mBackdrop = backdrop;
             this.mRipple = ripple;
             this.mFullCapsule = fullCapsule;
             this.mInnerTone = innerTone;
+            this.mNestedActionPill = nestedActionPill;
             mTintPaint.setStyle(Paint.Style.FILL);
             mBorderPaint.setStyle(Paint.Style.STROKE);
-            ensureFrostedDrawable();
         }
 
-        private void ensureFrostedDrawable() {
-            if (mFrostedDrawable != null) return;
+        void updateRole(ViewGroup rootPopup, PopupBackdropBlur backdrop,
+                        boolean fullCapsule, boolean innerTone, boolean nestedActionPill) {
+            this.mRootPopup = rootPopup;
+            this.mBackdrop = backdrop;
+            this.mFullCapsule = fullCapsule;
+            this.mInnerTone = innerTone;
+            this.mNestedActionPill = nestedActionPill;
+        }
+
+        private void ensureFallbackFrostedDrawable() {
+            if (mFallbackFrostedDrawable != null) return;
             Context ctx = mHost.getContext();
             ClassLoader cl = (sLauncherCl != null) ? sLauncherCl : mHost.getClass().getClassLoader();
             Drawable d = IconsBlurHook.createDrawerFrostedDrawable(ctx, cl);
             if (d != null) {
                 XposedInit.registerNoBorderFrostedDrawable(d);
-                mFrostedDrawable = d;
+                mFallbackFrostedDrawable = d;
             }
         }
 
@@ -1025,39 +1344,48 @@ public final class LauncherUxHooks {
             int save = canvas.save();
             canvas.clipPath(mPath);
 
-            // 1. Native HWUI FrostedBackdropDrawable (zero SurfaceFlinger delay, scales from frame 0)
-            ensureFrostedDrawable();
-            if (mFrostedDrawable != null) {
-                mHost.getLocationOnScreen(mLoc);
-                float sx = mLoc[0] + b.left;
-                float sy = mLoc[1] + b.top;
-                if (themeChanged || Float.isNaN(mLastX)
-                        || Math.abs(sx - mLastX) > 0.5f
-                        || Math.abs(sy - mLastY) > 0.5f
-                        || Math.abs(radius - mLastR) > 0.25f) {
-                    IconsBlurHook.updateDrawerFrostedDrawable(mFrostedDrawable, sx, sy, 0f, themeChanged);
-                    mLastX = sx;
-                    mLastY = sy;
-                    mLastR = radius;
+            if (mNestedActionPill) {
+                // Nested DeepShortcutView pill inside an already-blurred outer card:
+                // render like HUN action button capsules (clean contrast fill, no double blur)
+                int pillFill = isDark ? 0x2E000000 : 0x36FFFFFF;
+                int pillA = Math.max(0, Math.min(255, Math.round(Color.alpha(pillFill) * alphaF)));
+                if (pillA > 0) {
+                    mTintPaint.setColor((pillFill & 0x00FFFFFF) | (pillA << 24));
+                    canvas.drawRect(b, mTintPaint);
                 }
-                mFrostedDrawable.setBounds(b);
-                mFrostedDrawable.setAlpha(mAlpha);
-                mFrostedDrawable.draw(canvas);
-            }
+            } else {
+                // 1. Live GPU RenderNode blur of wallpaper + Workspace/Hotseat/widgets/icons (HUN-style)
+                boolean drewLiveBlur = (mBackdrop != null)
+                        && mBackdrop.drawSlice(canvas, mHost, w, h, alphaF, uiMode, density);
 
-            // 2. Subtle frosted tint adjustment (FrostedBackdropDrawable already provides the base Lucent + Material You layer)
-            int baseTint = isDark ? 0x1A18181B : 0x1EF2F3F7;
-            int frostedTint = GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sHomeMenuOpacity);
-            int tintA = Math.max(0, Math.min(255, Math.round(Color.alpha(frostedTint) * alphaF)));
-            if (tintA > 0) {
-                mTintPaint.setColor((frostedTint & 0x00FFFFFF) | (tintA << 24));
-                canvas.drawRect(b, mTintPaint);
-            }
-            if (mInnerTone) {
-                int hl = isDark ? 0x2E000000 : 0x36FFFFFF;
-                int hlA = Math.max(0, Math.min(255, Math.round(Color.alpha(hl) * alphaF)));
-                if (hlA > 0) {
-                    mTintPaint.setColor((hl & 0x00FFFFFF) | (hlA << 24));
+                // Fallback to FrostedBackdropDrawable if software canvas or API < 31
+                if (!drewLiveBlur) {
+                    ensureFallbackFrostedDrawable();
+                    if (mFallbackFrostedDrawable != null) {
+                        mHost.getLocationOnScreen(mLoc);
+                        float sx = mLoc[0] + b.left;
+                        float sy = mLoc[1] + b.top;
+                        if (themeChanged || Float.isNaN(mLastX)
+                                || Math.abs(sx - mLastX) > 0.5f
+                                || Math.abs(sy - mLastY) > 0.5f
+                                || Math.abs(radius - mLastR) > 0.25f) {
+                            IconsBlurHook.updateDrawerFrostedDrawable(mFallbackFrostedDrawable, sx, sy, 0f, themeChanged);
+                            mLastX = sx;
+                            mLastY = sy;
+                            mLastR = radius;
+                        }
+                        mFallbackFrostedDrawable.setBounds(b);
+                        mFallbackFrostedDrawable.setAlpha(mAlpha);
+                        mFallbackFrostedDrawable.draw(canvas);
+                    }
+                }
+
+                // 2. HUN-matched Nothing OS translucent Lucent frosted tint (respects sHomeMenuOpacity + Material You)
+                int baseTint = XposedInit.getFrostedBackdropColor(ctx, isDark);
+                int frostedTint = GlassStyleConfig.adjustTintColor(ctx, baseTint, isDark, GlassStyleConfig.sHomeMenuOpacity);
+                int tintA = Math.max(0, Math.min(255, Math.round(Color.alpha(frostedTint) * alphaF)));
+                if (tintA > 0) {
+                    mTintPaint.setColor((frostedTint & 0x00FFFFFF) | (tintA << 24));
                     canvas.drawRect(b, mTintPaint);
                 }
             }
@@ -1072,14 +1400,38 @@ public final class LauncherUxHooks {
 
             canvas.restoreToCount(save);
 
-            // 4. Optional flat border
-            if (GlassStyleConfig.sHomeMenuBorder) {
-                int sc = isDark ? GlassStyleConfig.GLASS_STROKE_COLOR_DARK : GlassStyleConfig.GLASS_STROKE_COLOR_LIGHT;
+            // 4. Border: nested action pills get subtle 1dp HUN-button neutral stroke;
+            // main blurred cards get optional HUN-style directional specular gradient border.
+            if (mNestedActionPill) {
+                int sc = isDark ? 0x22FFFFFF : 0x1A000000;
                 int sa = Math.max(0, Math.min(255, Math.round(Color.alpha(sc) * alphaF)));
                 if (sa > 0) {
-                    float sw = Math.max(1.5f, 1.0f * density);
+                    float sw = Math.max(1.0f, 1.0f * density);
+                    mBorderPaint.setShader(null);
                     mBorderPaint.setStrokeWidth(sw);
                     mBorderPaint.setColor((sc & 0x00FFFFFF) | (sa << 24));
+                    float half = sw * 0.5f;
+                    mRectF.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
+                    canvas.drawRoundRect(mRectF, Math.max(0f, radius - half), Math.max(0f, radius - half), mBorderPaint);
+                }
+            } else if (GlassStyleConfig.sHomeMenuBorder) {
+                int alpha255 = Math.max(0, Math.min(255, Math.round(255f * alphaF)));
+                if (alpha255 > 0) {
+                    if (mBorderGrad == null || mBorderW != w || mBorderH != h || mBorderDark != isDark) {
+                        int[] gradColors = isDark
+                                ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
+                                : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
+                        mBorderGrad = new LinearGradient(
+                                b.left, b.top, b.right, b.bottom,
+                                gradColors, GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP);
+                        mBorderW = w;
+                        mBorderH = h;
+                        mBorderDark = isDark;
+                    }
+                    float sw = Math.max(1.5f, 1.05f * density);
+                    mBorderPaint.setShader(mBorderGrad);
+                    mBorderPaint.setAlpha(alpha255);
+                    mBorderPaint.setStrokeWidth(sw);
                     float half = sw * 0.5f;
                     mRectF.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
                     canvas.drawRoundRect(mRectF, Math.max(0f, radius - half), Math.max(0f, radius - half), mBorderPaint);

@@ -1313,15 +1313,88 @@ public final class AppDrawerGlassHooks {
                 if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
                     float density = (v.getContext() != null && v.getContext().getResources() != null)
                             ? v.getContext().getResources().getDisplayMetrics().density : 3.0f;
-                    float radius = 24f * density;
-                    Object rTag = v.getTag(TAG_SMART_CORNER_RADIUS);
-                    if (rTag instanceof Float && (Float) rTag > 0f) {
-                        radius = (Float) rTag;
-                    }
+                    float radius = resolveSmartCardCornerRadius(v, 24f * density);
                     drawSingleViewFrostedCard(v, (Canvas) param.args[0], radius);
                 }
             }
         });
+    }
+
+    private static final android.graphics.Outline sSmartTmpOutline = new android.graphics.Outline();
+    private static boolean sLoggedSmartFolderRadius = false;
+
+    private static float extractDrawableCornerRadius(Drawable d, int w, int h) {
+        if (d == null) return 0f;
+        try {
+            if (d instanceof GradientDrawable) {
+                GradientDrawable gd = (GradientDrawable) d;
+                float r = gd.getCornerRadius();
+                if (r > 0f) return r;
+                try {
+                    float[] radii = gd.getCornerRadii();
+                    if (radii != null && radii.length > 0 && radii[0] > 0f) return radii[0];
+                } catch (Throwable ignored) {}
+            }
+            if (d instanceof android.graphics.drawable.DrawableWrapper) {
+                float r = extractDrawableCornerRadius(((android.graphics.drawable.DrawableWrapper) d).getDrawable(), w, h);
+                if (r > 0f) return r;
+            }
+            if (d instanceof android.graphics.drawable.LayerDrawable) {
+                android.graphics.drawable.LayerDrawable ld = (android.graphics.drawable.LayerDrawable) d;
+                for (int i = 0; i < ld.getNumberOfLayers(); i++) {
+                    float r = extractDrawableCornerRadius(ld.getDrawable(i), w, h);
+                    if (r > 0f) return r;
+                }
+            }
+            if (w > 0 && h > 0) {
+                Rect prev = d.getBounds();
+                boolean empty = (prev == null || prev.width() <= 0 || prev.height() <= 0);
+                if (empty) d.setBounds(0, 0, w, h);
+                sSmartTmpOutline.setEmpty();
+                d.getOutline(sSmartTmpOutline);
+                float or = sSmartTmpOutline.getRadius();
+                if (or > 0f) return or;
+            }
+        } catch (Throwable ignored) {}
+        return 0f;
+    }
+
+    private static float resolveSmartCardCornerRadius(View v, float fallback) {
+        Object rTag = v.getTag(TAG_SMART_CORNER_RADIUS);
+        if (rTag instanceof Float && (Float) rTag > 0f) {
+            return (Float) rTag;
+        }
+        int w = v.getWidth();
+        int h = v.getHeight();
+        float found = 0f;
+        // 1. Check original background drawable (GradientDrawable / LayerDrawable / RippleDrawable / Outline)
+        Object origBg = v.getTag(TAG_ORIG_VIEW_BG);
+        if (origBg instanceof Drawable) {
+            found = extractDrawableCornerRadius((Drawable) origBg, w, h);
+        }
+        // 2. Check ViewOutlineProvider directly (captures custom clipToOutline rounded rects)
+        if (found <= 0f && w > 0 && h > 0) {
+            try {
+                android.view.ViewOutlineProvider provider = v.getOutlineProvider();
+                if (provider != null) {
+                    sSmartTmpOutline.setEmpty();
+                    provider.getOutline(v, sSmartTmpOutline);
+                    float or = sSmartTmpOutline.getRadius();
+                    if (or > 0f) found = or;
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (found > 0f) {
+            v.setTag(TAG_SMART_CORNER_RADIUS, found);
+            if (!sLoggedSmartFolderRadius) {
+                sLoggedSmartFolderRadius = true;
+                float density = (v.getContext() != null && v.getContext().getResources() != null)
+                        ? v.getContext().getResources().getDisplayMetrics().density : 3.0f;
+                Log.i(TAG, "Resolved SmartFolderCard corner radius: " + found + "px (" + (found / density) + "dp)");
+            }
+            return found;
+        }
+        return fallback;
     }
 
     private static void applySmartFolderCardGlass(View v) {
@@ -1332,12 +1405,8 @@ public final class AppDrawerGlassHooks {
                 if (bg != null) {
                     if (v.getTag(TAG_ORIG_VIEW_BG) == null) {
                         v.setTag(TAG_ORIG_VIEW_BG, bg);
-                        if (bg instanceof GradientDrawable) {
-                            try {
-                                float cr = ((GradientDrawable) bg).getCornerRadius();
-                                if (cr > 0f) v.setTag(TAG_SMART_CORNER_RADIUS, cr);
-                            } catch (Throwable ignored) {}
-                        }
+                        float cr = extractDrawableCornerRadius(bg, v.getWidth(), v.getHeight());
+                        if (cr > 0f) v.setTag(TAG_SMART_CORNER_RADIUS, cr);
                     }
                     v.setBackground(null);
                 }
@@ -1369,11 +1438,7 @@ public final class AppDrawerGlassHooks {
                 if (sPrefEnabled && param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
                     float density = (v.getContext() != null && v.getContext().getResources() != null)
                             ? v.getContext().getResources().getDisplayMetrics().density : 3.0f;
-                    float radius = 24f * density;
-                    Object rTag = v.getTag(TAG_SMART_CORNER_RADIUS);
-                    if (rTag instanceof Float && (Float) rTag > 0f) {
-                        radius = (Float) rTag;
-                    }
+                    float radius = resolveSmartCardCornerRadius(v, 24f * density);
                     drawSingleViewFrostedCard(v, (Canvas) param.args[0], radius);
                 }
             }

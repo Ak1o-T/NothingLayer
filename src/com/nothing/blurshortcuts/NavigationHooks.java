@@ -627,8 +627,19 @@ public final class NavigationHooks {
                         if (GlassStyleConfig.sBackBorder && bgAlpha255 > 4) {
                             int sc = night ? GlassStyleConfig.GLASS_STROKE_COLOR_DARK : GlassStyleConfig.GLASS_STROKE_COLOR_LIGHT;
                             int sa = Math.max(0, Math.min(255, Math.round(android.graphics.Color.alpha(sc) * bgAlpha)));
+                            float sw = Math.max(1.5f, 1.0f * density) / Math.max(0.25f, s);
+                            float half = sw * 0.5f;
                             backBorderPaint.setColor((sc & 0x00FFFFFF) | (sa << 24));
-                            backBorderPaint.setStrokeWidth(Math.max(1.5f, 1.0f * density) / Math.max(0.25f, s));
+                            backBorderPaint.setStrokeWidth(sw);
+                            rect.set(half, -halfH + half, width - half, halfH - half);
+                            float iEdge = Math.max(0f, edge - half);
+                            float iFar = Math.max(0f, far - half);
+                            cornerRadii[0] = iEdge; cornerRadii[1] = iEdge;
+                            cornerRadii[2] = iFar;  cornerRadii[3] = iFar;
+                            cornerRadii[4] = iFar;  cornerRadii[5] = iFar;
+                            cornerRadii[6] = iEdge; cornerRadii[7] = iEdge;
+                            bgPath.reset();
+                            bgPath.addRoundRect(rect, cornerRadii, Path.Direction.CW);
                             canvas.drawPath(bgPath, backBorderPaint);
                         }
 

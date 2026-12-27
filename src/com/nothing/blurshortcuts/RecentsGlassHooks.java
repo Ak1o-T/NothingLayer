@@ -1667,9 +1667,13 @@ public final class RecentsGlassHooks {
                                     mGradDark = isDark;
                                     mBorderPaint.setShader(mBorderGrad);
                                 }
+                                float sw = Math.max(1.5f, 1.05f * density);
+                                float half = sw * 0.5f;
+                                mRectF.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
+                                float br = Math.max(0f, radius - half);
                                 mBorderPaint.setAlpha(alpha255);
-                                mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * density));
-                                canvas.drawPath(mPath, mBorderPaint);
+                                mBorderPaint.setStrokeWidth(sw);
+                                canvas.drawRoundRect(mRectF, br, br, mBorderPaint);
                             }
 
                             if (mRipple != null) {
@@ -1722,9 +1726,13 @@ public final class RecentsGlassHooks {
                         mGradDark = isDark;
                         mBorderPaint.setShader(mBorderGrad);
                     }
+                    float sw = Math.max(1.5f, 1.05f * density);
+                    float half = sw * 0.5f;
+                    mRectF.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
+                    float br = Math.max(0f, radius - half);
                     mBorderPaint.setAlpha(alpha255);
-                    mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * density));
-                    canvas.drawPath(mPath, mBorderPaint);
+                    mBorderPaint.setStrokeWidth(sw);
+                    canvas.drawRoundRect(mRectF, br, br, mBorderPaint);
                 }
 
                 if (mRipple != null) {
@@ -1802,9 +1810,13 @@ public final class RecentsGlassHooks {
                     mGradDark = isDark;
                     mBorderPaint.setShader(mBorderGrad);
                 }
+                float sw = Math.max(1.5f, 1.05f * density);
+                float half = sw * 0.5f;
+                mRectF.set(b.left + half, b.top + half, b.right - half, drawBot - half);
+                float br = Math.max(0f, drawRadius - half);
                 mBorderPaint.setAlpha(winAlpha);
-                mBorderPaint.setStrokeWidth(Math.max(1.5f, 1.05f * density));
-                canvas.drawPath(mPath, mBorderPaint);
+                mBorderPaint.setStrokeWidth(sw);
+                canvas.drawRoundRect(mRectF, br, br, mBorderPaint);
             }
 
             // 5. Preserved RippleDrawable touch feedback
