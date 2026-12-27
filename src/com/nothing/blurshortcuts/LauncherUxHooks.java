@@ -1403,7 +1403,7 @@ public final class LauncherUxHooks {
             // 4. Border: nested action pills get subtle 1dp HUN-button neutral stroke;
             // main blurred cards get optional HUN-style directional specular gradient border.
             if (mNestedActionPill) {
-                int sc = isDark ? 0x22FFFFFF : 0x1A000000;
+                int sc = isDark ? 0x22FFFFFF : 0x3CFFFFFF;
                 int sa = Math.max(0, Math.min(255, Math.round(Color.alpha(sc) * alphaF)));
                 if (sa > 0) {
                     float sw = Math.max(1.0f, 1.0f * density);

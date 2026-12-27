@@ -2468,7 +2468,7 @@ public final class AppDrawerGlassHooks {
                 if (GlassStyleConfig.sDrawerBorder) {
                     float sw = Math.max(1.5f, 0.85f * density);
                     sSearchHighlightBorderPaint.setStrokeWidth(sw);
-                    sSearchHighlightBorderPaint.setColor(isDark ? 0x38FFFFFF : 0x22000000);
+                    sSearchHighlightBorderPaint.setColor(isDark ? 0x38FFFFFF : 0x52FFFFFF);
                     float half = sw * 0.5f;
                     sSearchPillRect.set(half, half, w - half, h - half);
                     nativeCanvas.drawRoundRect(sSearchPillRect, Math.max(0f, r - half), Math.max(0f, r - half), sSearchHighlightBorderPaint);

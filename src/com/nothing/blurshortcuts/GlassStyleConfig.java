@@ -19,18 +19,18 @@ public final class GlassStyleConfig {
     public static final int VOL_LIGHT_TINT_ALPHA_BOOST = 38; // Fallback-only when SurfaceLumaSampler unavailable
     public static final int HUN_LIGHT_TINT_ALPHA_MAX = 225;
     public static final int[] HUN_BORDER_COLORS_DARK = new int[]{0x64FFFFFF, 0x20FFFFFF, 0x36FFFFFF};
-    public static final int[] HUN_BORDER_COLORS_LIGHT = new int[]{0x22000000, 0x16000000, 0x26000000};
+    public static final int[] HUN_BORDER_COLORS_LIGHT = new int[]{0x98FFFFFF, 0x34FFFFFF, 0x56FFFFFF};
     public static final float[] BORDER_GRADIENT_STOPS = new float[]{0.0f, 0.48f, 1.0f};
 
     public static final int GLASS_STROKE_COLOR_DARK = 0x2EFFFFFF;
-    public static final int GLASS_STROKE_COLOR_LIGHT = 0x20000000;
+    public static final int GLASS_STROKE_COLOR_LIGHT = 0x52FFFFFF;
     public static final int VOLUME_STROKE_COLOR_DARK = GLASS_STROKE_COLOR_DARK;
     public static final int VOLUME_STROKE_COLOR_LIGHT = GLASS_STROKE_COLOR_LIGHT;
 
     public static final float SNAPSHOT_BLUR_DOWNSCALE = 0.25f;
     public static final float SNAPSHOT_BLUR_UPSCALE = 4.0f;
     public static final int[] RECENTS_BORDER_COLORS_DARK = new int[]{0x64FFFFFF, 0x20FFFFFF, 0x36FFFFFF};
-    public static final int[] RECENTS_BORDER_COLORS_LIGHT = new int[]{0x90FFFFFF, 0x38FFFFFF, 0x52FFFFFF};
+    public static final int[] RECENTS_BORDER_COLORS_LIGHT = new int[]{0x98FFFFFF, 0x34FFFFFF, 0x56FFFFFF};
 
     // Live per-surface Glass Customizer parameters (updated from XSharedPreferences & Broadcast)
     // Stored in prefs as unified 0..100% scale; mapped here 1:1 to exact optical dp (0..64) / widget radius (0..35f)
