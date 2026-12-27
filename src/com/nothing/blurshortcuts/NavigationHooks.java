@@ -5,12 +5,14 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Region;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -464,6 +466,10 @@ public final class NavigationHooks {
                 private boolean paintStyleWasFill = false;
                 private Drawable lastBlurDrawableRef = null;
                 private int lastBackBlurPx = -1;
+                private LinearGradient cachedBorderGrad = null;
+                private float lastBorderW = -1f;
+                private float lastBorderH = -1f;
+                private boolean lastBorderDark = false;
 
                 private float pos(Object self, Field f) throws Throwable {
                     return (Float) getPos.invoke(f.get(self));
@@ -625,11 +631,24 @@ public final class NavigationHooks {
                             canvas.drawPath(bgPath, bgPaint);
                         }
                         if (GlassStyleConfig.sBackBorder && bgAlpha255 > 4) {
-                            int sc = night ? GlassStyleConfig.GLASS_STROKE_COLOR_DARK : GlassStyleConfig.GLASS_STROKE_COLOR_LIGHT;
-                            int sa = Math.max(0, Math.min(255, Math.round(android.graphics.Color.alpha(sc) * bgAlpha)));
-                            float sw = Math.max(1.5f, 1.0f * density) / Math.max(0.25f, s);
+                            if (cachedBorderGrad == null
+                                    || Math.abs(width - lastBorderW) > 1.0f
+                                    || Math.abs(halfH - lastBorderH) > 1.0f
+                                    || lastBorderDark != night) {
+                                int[] colors = night
+                                        ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
+                                        : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
+                                cachedBorderGrad = new LinearGradient(
+                                        0f, -halfH, width, halfH,
+                                        colors, GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP);
+                                lastBorderW = width;
+                                lastBorderH = halfH;
+                                lastBorderDark = night;
+                                backBorderPaint.setShader(cachedBorderGrad);
+                            }
+                            float sw = Math.max(1.5f, 1.05f * density) / Math.max(0.25f, s);
                             float half = sw * 0.5f;
-                            backBorderPaint.setColor((sc & 0x00FFFFFF) | (sa << 24));
+                            backBorderPaint.setAlpha(bgAlpha255);
                             backBorderPaint.setStrokeWidth(sw);
                             rect.set(half, -halfH + half, width - half, halfH - half);
                             float iEdge = Math.max(0f, edge - half);

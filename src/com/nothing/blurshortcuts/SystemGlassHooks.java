@@ -6,11 +6,13 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -730,6 +732,10 @@ public final class SystemGlassHooks {
         private final Path mPath = new Path();
         private final Paint mTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private LinearGradient mBorderGrad;
+        private int mGradW = -1;
+        private int mGradH = -1;
+        private boolean mGradDark = false;
 
         private float mEmaVx = 0f;
         private float mEmaVy = 0f;
@@ -1004,17 +1010,25 @@ public final class SystemGlassHooks {
                 canvas.drawPath(mPath, mTintPaint);
             }
 
-            // 3. Crisp specular glass border
+            // 3. Directional specular glass border (unified with HUN / Recents / Drawer)
             boolean drawBorder = (mKind == KIND_POWER_MENU) ? GlassStyleConfig.sPowerBorder
                     : ((mKind == KIND_OVERLAY) ? GlassStyleConfig.sOverlayBorder : GlassStyleConfig.sToastBorder);
-            if (drawBorder) {
-                int strokeColor = isDark
-                        ? GlassStyleConfig.GLASS_STROKE_COLOR_DARK
-                        : GlassStyleConfig.GLASS_STROKE_COLOR_LIGHT;
-                float sw = Math.max(1.5f, 1.0f * density);
+            if (drawBorder && alpha255 > 0) {
+                if (mBorderGrad == null || mGradW != w || mGradH != h || mGradDark != isDark) {
+                    int[] colors = isDark
+                            ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
+                            : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
+                    mBorderGrad = new LinearGradient(
+                            b.left, b.top, b.right, b.bottom,
+                            colors, GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP);
+                    mGradW = w;
+                    mGradH = h;
+                    mGradDark = isDark;
+                    mBorderPaint.setShader(mBorderGrad);
+                }
+                float sw = Math.max(1.5f, 1.05f * density);
                 float half = sw * 0.5f;
-                mBorderPaint.setColor(strokeColor);
-                mBorderPaint.setAlpha(Math.round(Color.alpha(strokeColor) * (alpha255 / 255f)));
+                mBorderPaint.setAlpha(alpha255);
                 mBorderPaint.setStrokeWidth(sw);
                 mRectF.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
                 float br = Math.max(0f, cornerPx - half);

@@ -7,7 +7,12 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -109,6 +114,7 @@ public final class VolumeGlassHooks {
                                 BlurredCapsuleDrawable bcd = (BlurredCapsuleDrawable) bg;
                                 bcd.updateBlur(blurRadius, cornerRadius);
                                 bcd.setColor(tintColor);
+                                bcd.setSpecularStyle(isDark, vctx.getResources().getDisplayMetrics().density);
                                 bcd.setStroke(strokeWidth, strokeColor);
                             }
                         }
@@ -382,28 +388,54 @@ public final class VolumeGlassHooks {
         private final Drawable mBlurDrawable;
         private final Drawable mOrigBg;
         private int mLastSyncAlpha = -1;
+        private int mCurAlpha = 255;
+        private float mCornerRadius = 0f;
+        private float[] mCornerRadii = null;
+        private boolean mSpecularBorderEnabled = false;
+        private boolean mIsDark = true;
+        private float mDensity = 3.0f;
+        private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF mBorderRectF = new RectF();
+        private final Path mBorderPath = new Path();
+        private final float[] mInsetRadii = new float[8];
+        private LinearGradient mBorderGrad;
+        private int mGradW = -1;
+        private int mGradH = -1;
+        private boolean mGradDark = false;
 
         BlurredCapsuleDrawable(Drawable blurDrawable, Drawable origBg) {
             super();
             mBlurDrawable = blurDrawable;
             mOrigBg = origBg;
+            mBorderPaint.setStyle(Paint.Style.STROKE);
+        }
+
+        void setSpecularStyle(boolean isDark, float density) {
+            mIsDark = isDark;
+            if (density > 0f) mDensity = density;
+        }
+
+        @Override
+        public void setStroke(int width, int color) {
+            // Render directional specular LinearGradient border in draw() instead of flat GradientDrawable stroke
+            mSpecularBorderEnabled = (width > 0);
+            super.setStroke(0, 0);
         }
 
         void updateBlur(int blurRadius, float cornerRadius) {
             if (mBlurDrawable != null) {
-                if (true) {
-                    try { HookUtils.setBlurRadius(mBlurDrawable, blurRadius); } catch (Throwable ignored) {}
-                }
-                if (true) {
-                    try { HookUtils.setBlurCornerRadius(mBlurDrawable, cornerRadius); } catch (Throwable ignored) {}
-                }
+                try { HookUtils.setBlurRadius(mBlurDrawable, blurRadius); } catch (Throwable ignored) {}
+                try { HookUtils.setBlurCornerRadius(mBlurDrawable, cornerRadius); } catch (Throwable ignored) {}
             }
+            mCornerRadius = cornerRadius;
+            mCornerRadii = null;
             super.setCornerRadius(cornerRadius);
         }
 
         void setSyncAlpha(int alpha255) {
             if (alpha255 == mLastSyncAlpha) return;
             mLastSyncAlpha = alpha255;
+            mCurAlpha = alpha255;
             if (mBlurDrawable != null) {
                 mBlurDrawable.setAlpha(alpha255);
                 mBlurDrawable.setVisible(alpha255 > 0, false);
@@ -434,32 +466,30 @@ public final class VolumeGlassHooks {
 
         @Override
         public void setCornerRadius(float radius) {
+            mCornerRadius = radius;
+            mCornerRadii = null;
             super.setCornerRadius(radius);
-            if (mBlurDrawable != null && true) {
+            if (mBlurDrawable != null) {
                 try { HookUtils.setBlurCornerRadius(mBlurDrawable, radius); } catch (Throwable ignored) {}
             }
         }
 
         @Override
         public void setCornerRadii(float[] radii) {
+            mCornerRadii = (radii != null && radii.length >= 8) ? radii.clone() : null;
             super.setCornerRadii(radii);
             if (mBlurDrawable != null && radii != null && radii.length >= 8) {
-                if (true) {
-                    try {
-                        HookUtils.setBlurCornerRadii(mBlurDrawable, radii[0], radii[2], radii[4], radii[6]);
-                    } catch (Throwable ignored) {
-                        if (true) {
-                            HookUtils.setBlurCornerRadius(mBlurDrawable, radii[0]);
-                        }
-                    }
-                } else {
-                    HookUtils.setBlurCornerRadius(mBlurDrawable, radii[0]);
+                try {
+                    HookUtils.setBlurCornerRadii(mBlurDrawable, radii[0], radii[2], radii[4], radii[6]);
+                } catch (Throwable ignored) {
+                    try { HookUtils.setBlurCornerRadius(mBlurDrawable, radii[0]); } catch (Throwable ignored2) {}
                 }
             }
         }
 
         @Override
         public void setAlpha(int alpha) {
+            mCurAlpha = alpha;
             super.setAlpha(alpha);
             if (mBlurDrawable != null) {
                 mBlurDrawable.setAlpha(alpha);
@@ -489,11 +519,48 @@ public final class VolumeGlassHooks {
                 }
                 return;
             }
+            Rect b = getBounds();
             if (mBlurDrawable != null) {
-                mBlurDrawable.setBounds(getBounds());
+                mBlurDrawable.setBounds(b);
                 mBlurDrawable.draw(canvas);
             }
             super.draw(canvas);
+
+            if (GlassStyleConfig.sVolBorder && mSpecularBorderEnabled && mCurAlpha > 0) {
+                int w = b.width();
+                int h = b.height();
+                if (w > 4 && h > 4) {
+                    if (mBorderGrad == null || mGradW != w || mGradH != h || mGradDark != mIsDark) {
+                        int[] colors = mIsDark
+                                ? GlassStyleConfig.HUN_BORDER_COLORS_DARK
+                                : GlassStyleConfig.HUN_BORDER_COLORS_LIGHT;
+                        mBorderGrad = new LinearGradient(
+                                b.left, b.top, b.right, b.bottom,
+                                colors, GlassStyleConfig.BORDER_GRADIENT_STOPS, Shader.TileMode.CLAMP);
+                        mGradW = w;
+                        mGradH = h;
+                        mGradDark = mIsDark;
+                        mBorderPaint.setShader(mBorderGrad);
+                    }
+                    float sw = Math.max(1.5f, 1.05f * mDensity);
+                    float half = sw * 0.5f;
+                    mBorderPaint.setAlpha(mCurAlpha);
+                    mBorderPaint.setStrokeWidth(sw);
+                    mBorderRectF.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
+                    if (mCornerRadii != null) {
+                        for (int i = 0; i < 8; i++) {
+                            mInsetRadii[i] = Math.max(0f, mCornerRadii[i] - half);
+                        }
+                        mBorderPath.reset();
+                        mBorderPath.addRoundRect(mBorderRectF, mInsetRadii, Path.Direction.CW);
+                        canvas.drawPath(mBorderPath, mBorderPaint);
+                    } else {
+                        float maxR = Math.min(w, h) * 0.5f;
+                        float br = Math.max(0f, Math.min(mCornerRadius, maxR) - half);
+                        canvas.drawRoundRect(mBorderRectF, br, br, mBorderPaint);
+                    }
+                }
+            }
         }
     }
 
@@ -573,6 +640,7 @@ public final class VolumeGlassHooks {
                         BlurredCapsuleDrawable bcd = (BlurredCapsuleDrawable) currentBg;
                         bcd.updateBlur(blurRadius, cornerRadius);
                         bcd.setColor(tintColor);
+                        bcd.setSpecularStyle(HookUtils.isDarkMode(ctx), density);
                         bcd.setStroke(strokeWidth, strokeColor);
                         capsuleView.invalidate();
                         return;
@@ -596,6 +664,7 @@ public final class VolumeGlassHooks {
                             BlurredCapsuleDrawable bcd = new BlurredCapsuleDrawable((Drawable) blurDrawable, origCopy);
                             bcd.setCornerRadius(cornerRadius);
                             bcd.setColor(tintColor);
+                            bcd.setSpecularStyle(HookUtils.isDarkMode(ctx), density);
                             bcd.setStroke(strokeWidth, strokeColor);
                             capsuleView.setBackground(bcd);
                             synchronized (sVolumeStyledViews) { sVolumeStyledViews.add(capsuleView); }
