@@ -215,6 +215,7 @@ public final class AppDrawerGlassHooks {
     private static volatile long sLastProgressInvalidateUptime = 0L;
     private static volatile float sLastDrawerProgress = 1.0f;
     private static volatile boolean sLastSettledOpen = false;
+    private static volatile boolean sDrawerOpening = false;
     private static volatile boolean sColdPrewarmScheduled = false;
     private static WeakReference<View> sLastTrackedSearchComposeRef = new WeakReference<>(null);
     private static WeakReference<View> sLastTrackedSearchListComposeRef = new WeakReference<>(null);
@@ -632,6 +633,11 @@ public final class AppDrawerGlassHooks {
                 if (param.args != null && param.args.length > 0 && param.args[0] instanceof Float) {
                     prog = (Float) param.args[0];
                     sLastDrawerProgress = prog;
+                    if (prog <= 0.005f || prog >= 0.995f || prog > prevProg + 0.001f) {
+                        sDrawerOpening = false;
+                    } else if (prog < prevProg - 0.0005f) {
+                        sDrawerOpening = true;
+                    }
                 }
                 View appsView = sAppsViewRef.get();
                 if (!(appsView instanceof ViewGroup) || appsView.getVisibility() != View.VISIBLE
@@ -2037,7 +2043,6 @@ public final class AppDrawerGlassHooks {
                                 } else if (!Float.isNaN(sLastSearchListRelX) || !Float.isNaN(sLastSearchListRelY)) {
                                     listRelMoved = true;
                                 }
-                                boolean drawerTransitioning = (sLastDrawerProgress > 0.005f);
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
                                 boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 32L);
@@ -2046,16 +2051,15 @@ public final class AppDrawerGlassHooks {
                                         && !HookUtils.isDescendantOf(activeSearchList, appsView)
                                         && activeSearchList.getAlpha() > 0.05f);
                                 // Never overwrite sSearchBlurNode while appsView is fading out (Home-gesture close
-                                // drops appsView.alpha before sLastDrawerProgress updates), which previously blanked
-                                // the cached blur and caused a dark-to-bright pill flash on every subsequent open.
-                                // On cold first open (!hasDisplayList), record as soon as appsView is fully visible
-                                // near the end of the swipe (prog <= 0.10f).
+                                // drops appsView.alpha before sLastDrawerProgress updates). During the late settle
+                                // phase of opening (prog <= 0.35f), allow 32ms live updates so bright dark-theme
+                                // icons rising behind the pill blur smoothly instead of snapping at prog <= 0.005f.
                                 boolean canRecordContent = appsFullyVisible || searchListVisible;
-                                boolean coldReady = !hasDisplayList && appsFullyVisible && sLastDrawerProgress <= 0.10f;
-                                boolean needRecord = canRecordContent && (
-                                        coldReady
-                                        || (!drawerTransitioning && (sizeOrBlurChanged
-                                                || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk)))
+                                boolean inSettledOrLateOpen = (sLastDrawerProgress <= 0.005f)
+                                        || (sDrawerOpening && sLastDrawerProgress <= 0.35f);
+                                boolean needRecord = canRecordContent && inSettledOrLateOpen && (
+                                        !hasDisplayList || sizeOrBlurChanged
+                                        || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk)
                                 );
 
                                 if (needRecord) {
