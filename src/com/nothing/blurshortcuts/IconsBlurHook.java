@@ -1797,6 +1797,12 @@ public class IconsBlurHook {
             final Class<?> btvClassRef = btvCls;
             sBubbleTextClass = btvCls;
 
+            Class<?> dstvCls = null;
+            try {
+                dstvCls = XposedHelpers.findClass("com.android.launcher3.shortcuts.DeepShortcutTextView", cl);
+            } catch (Throwable ignored) {}
+            final Class<?> dstvClassRef = dstvCls;
+
             XC_MethodHook iconOnDrawHook = new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
@@ -1805,6 +1811,9 @@ public class IconsBlurHook {
                         if (btvClassRef != null) {
                             if (!btvClassRef.isInstance(obj)) return;
                         } else if (!obj.getClass().getName().contains("BubbleTextView")) {
+                            return;
+                        }
+                        if (dstvClassRef != null && dstvClassRef.isInstance(obj)) {
                             return;
                         }
 
@@ -2327,6 +2336,9 @@ public class IconsBlurHook {
 
         // Check view itself
         String selfName = view.getClass().getName().toLowerCase();
+        if (selfName.contains("deepshortcut")) {
+            return VIEW_TYPE_UNKNOWN;
+        }
         if (selfName.contains("widgetpicker") || selfName.contains("widgetslist") ||
             selfName.contains("widgetfullsheet") || selfName.contains("widgetbottomsheet") ||
             selfName.contains("widgetcell") || selfName.contains("preview_container") ||
@@ -2339,6 +2351,11 @@ public class IconsBlurHook {
             View pv = (View) p;
             String name = pv.getClass().getName();
             String nameLower = name.toLowerCase();
+
+            // 0. Never classify shortcut text inside DeepShortcutView / NTDeepShortcutView as an AllApps icon
+            if (nameLower.contains("deepshortcut")) {
+                return VIEW_TYPE_UNKNOWN;
+            }
 
             // 1. Check for Widgets Picker / Sheet / Details
             if (nameLower.contains("widgetpicker") || nameLower.contains("widgetslist") ||
