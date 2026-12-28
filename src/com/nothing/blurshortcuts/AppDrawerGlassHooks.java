@@ -206,6 +206,7 @@ public final class AppDrawerGlassHooks {
     private static volatile long sLastProgressInvalidateUptime = 0L;
     private static volatile float sLastDrawerProgress = 1.0f;
     private static volatile boolean sLastSettledOpen = false;
+    private static volatile boolean sColdPrewarmScheduled = false;
     private static WeakReference<View> sLastTrackedSearchComposeRef = new WeakReference<>(null);
     private static WeakReference<View> sLastTrackedSearchListComposeRef = new WeakReference<>(null);
     private static final int[] sTmpPrLoc = new int[2];
@@ -666,6 +667,53 @@ public final class AppDrawerGlassHooks {
         });
     }
 
+    private static void scheduleColdPrewarm() {
+        if (sColdPrewarmScheduled || !sPrefEnabled) return;
+        sColdPrewarmScheduled = true;
+        sMainHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!sPrefEnabled) return;
+                View appsView = sAppsViewRef.get();
+                if (!(appsView instanceof ViewGroup) || !appsView.isAttachedToWindow()) return;
+                try {
+                    Context ctx = appsView.getContext();
+                    if (ctx == null) return;
+                    if (Build.VERSION.SDK_INT >= 31 && sCachedSearchBlurEffect == null && ctx.getResources() != null) {
+                        float density = ctx.getResources().getDisplayMetrics().density;
+                        float blurPx = Math.max(0f, GlassStyleConfig.sDrawerBlurDp * density * GlassStyleConfig.SNAPSHOT_BLUR_DOWNSCALE);
+                        if (blurPx >= 0.5f) {
+                            sCachedSearchBlurEffect = GlassStyleConfig.createRecentsBlurEffect(blurPx);
+                            sCachedSearchBlurPx = blurPx;
+                        }
+                    }
+                    IconsBlurHook.prewarmDrawerBackdrops((ViewGroup) appsView);
+                    prewarmCardDrawables(sPredictionRows, ctx);
+                    prewarmCardDrawables(sSmartFolderCards, ctx);
+                    prewarmCardDrawables(sSmartEntranceCards, ctx);
+                    prewarmCardDrawables(sSearchComposeViews, ctx);
+                } catch (Throwable ignored) {}
+            }
+        }, 1800L);
+    }
+
+    private static void prewarmCardDrawables(Set<View> views, Context ctx) {
+        List<View> snapshot;
+        synchronized (views) {
+            if (views.isEmpty()) return;
+            snapshot = new ArrayList<>(views);
+        }
+        int limit = Math.min(snapshot.size(), 16);
+        for (int i = 0; i < limit; i++) {
+            View v = snapshot.get(i);
+            if (v == null || sSingleCardDrawables.containsKey(v)) continue;
+            Drawable d = IconsBlurHook.createDrawerFrostedDrawable(ctx, v.getClass().getClassLoader());
+            if (d != null) {
+                sSingleCardDrawables.put(v, d);
+            }
+        }
+    }
+
     private static void invalidateShownViews(Set<View> views) {
         synchronized (views) {
             if (views.isEmpty()) return;
@@ -695,6 +743,7 @@ public final class AppDrawerGlassHooks {
                     View container = (View) param.thisObject;
                     sAppsViewRef = new WeakReference<>(container);
                     applyContainerGlass(container);
+                    scheduleColdPrewarm();
                 }
             }
         };
@@ -1968,8 +2017,13 @@ public final class AppDrawerGlassHooks {
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
                                 boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 32L);
-                                boolean needRecord = !hasDisplayList || sizeOrBlurChanged
-                                        || (!drawerTransitioning && (sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk);
+                                // Never synchronously record appsView.draw(rc) during open/close animation
+                                // (even on cold first open when !hasDisplayList): live blurred wallpaper baseD
+                                // covers the pill during the swipe, and settledOpen triggers the first record.
+                                boolean needRecord = !drawerTransitioning && (
+                                        !hasDisplayList || sizeOrBlurChanged
+                                        || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk)
+                                );
 
                                 if (needRecord) {
                                     setRecordingSearchBlur(true);

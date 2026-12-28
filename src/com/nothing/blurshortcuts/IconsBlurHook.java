@@ -317,6 +317,60 @@ public class IconsBlurHook {
         invalidateIconsDrawOnly(vg);
     }
 
+    /**
+     * Pre-warms wallpaper blur cache & FrostedBackdropDrawable instances for already-inflated
+     * App Drawer BubbleTextViews while Launcher is idle, preventing a cold-open first-frame stall.
+     */
+    public static void prewarmDrawerBackdrops(ViewGroup root) {
+        if (root == null || !sPrefIconGenEnabled || !sPrefAllAppsMono) return;
+        if (drawableClass == null || sBubbleTextClass == null) return;
+        Context ctx = root.getContext();
+        if (ctx == null) return;
+        Object provider = getFrostedProvider(ctx, root.getClass().getClassLoader());
+        if (provider == null) return;
+        updateWallpaperCache(provider);
+        int[] budget = new int[]{64};
+        prewarmBackdropsRecursive(root, ctx, provider, budget);
+    }
+
+    private static void prewarmBackdropsRecursive(ViewGroup vg, Context ctx, Object provider, int[] budget) {
+        if (vg == null || budget[0] <= 0) return;
+        int count = vg.getChildCount();
+        for (int i = 0; i < count && budget[0] > 0; i++) {
+            View child = vg.getChildAt(i);
+            if (child == null) continue;
+            if (sBubbleTextClass.isInstance(child)) {
+                if (sDeepShortcutTextViewClass != null && sDeepShortcutTextViewClass.isInstance(child)) {
+                    continue;
+                }
+                if (backdropStates.get(child) == null) {
+                    try {
+                        GlassStyleConfig.disableForceDark(child);
+                        Drawable d = (Drawable) XposedHelpers.newInstance(drawableClass, ctx, provider);
+                        if (d != null) {
+                            d.setCallback(null);
+                            if (setAnimateEntranceMethod != null) {
+                                setAnimateEntranceMethod.invoke(d, false);
+                            }
+                            if (completeTransitionNowMethod != null) {
+                                completeTransitionNowMethod.invoke(d);
+                            }
+                            if (onThemeChangedMethod != null) {
+                                try { onThemeChangedMethod.invoke(d); } catch (Throwable ignored) {}
+                            }
+                            backdropStates.put(child, new BackdropState(d));
+                            budget[0]--;
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            } else if (child instanceof ViewGroup) {
+                if (!child.getClass().getName().contains("FolderIcon")) {
+                    prewarmBackdropsRecursive((ViewGroup) child, ctx, provider, budget);
+                }
+            }
+        }
+    }
+
     public static Drawable createDrawerFrostedDrawable(Context ctx, ClassLoader cl) {
         if (ctx == null || cl == null) return null;
         try {
@@ -621,6 +675,7 @@ public class IconsBlurHook {
     private static final android.util.LruCache<Bitmap, Bitmap> compositePlateCacheDark = new android.util.LruCache<>(64);
     private static volatile int sThemeTransitionGen = 0;
     private static volatile Class<?> sBubbleTextClass = null;
+    private static volatile Class<?> sDeepShortcutTextViewClass = null;
     private static ClassLoader launcherClassLoader;
     private static volatile Object allAppsStoreInstance;
 
@@ -1802,6 +1857,7 @@ public class IconsBlurHook {
                 dstvCls = XposedHelpers.findClass("com.android.launcher3.shortcuts.DeepShortcutTextView", cl);
             } catch (Throwable ignored) {}
             final Class<?> dstvClassRef = dstvCls;
+            sDeepShortcutTextViewClass = dstvCls;
 
             XC_MethodHook iconOnDrawHook = new XC_MethodHook() {
                     @Override
