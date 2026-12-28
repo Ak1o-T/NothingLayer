@@ -2041,12 +2041,21 @@ public final class AppDrawerGlassHooks {
                                 boolean hasDisplayList = (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList());
                                 long nowUptime = android.os.SystemClock.uptimeMillis();
                                 boolean throttledOk = (nowUptime - sLastSearchNodeRecordUptime >= 32L);
-                                // Never synchronously record appsView.draw(rc) during open/close animation
-                                // (even on cold first open when !hasDisplayList): live blurred wallpaper baseD
-                                // covers the pill during the swipe, and settledOpen triggers the first record.
-                                boolean needRecord = !drawerTransitioning && (
-                                        !hasDisplayList || sizeOrBlurChanged
-                                        || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk)
+                                boolean appsFullyVisible = (appsView.getVisibility() == View.VISIBLE && appsView.getAlpha() >= 0.95f);
+                                boolean searchListVisible = (activeSearchList != null
+                                        && !HookUtils.isDescendantOf(activeSearchList, appsView)
+                                        && activeSearchList.getAlpha() > 0.05f);
+                                // Never overwrite sSearchBlurNode while appsView is fading out (Home-gesture close
+                                // drops appsView.alpha before sLastDrawerProgress updates), which previously blanked
+                                // the cached blur and caused a dark-to-bright pill flash on every subsequent open.
+                                // On cold first open (!hasDisplayList), record as soon as appsView is fully visible
+                                // near the end of the swipe (prog <= 0.10f).
+                                boolean canRecordContent = appsFullyVisible || searchListVisible;
+                                boolean coldReady = !hasDisplayList && appsFullyVisible && sLastDrawerProgress <= 0.10f;
+                                boolean needRecord = canRecordContent && (
+                                        coldReady
+                                        || (!drawerTransitioning && (sizeOrBlurChanged
+                                                || ((sSearchBlurNodeDirty || relMoved || listRelMoved) && throttledOk)))
                                 );
 
                                 if (needRecord) {
