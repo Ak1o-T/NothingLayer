@@ -670,6 +670,17 @@ public final class AppDrawerGlassHooks {
     private static void scheduleColdPrewarm() {
         if (sColdPrewarmScheduled || !sPrefEnabled) return;
         sColdPrewarmScheduled = true;
+        // Start background LiveIconGenerator cache warm-up early (off UI thread, zero jank)
+        sMainHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!sPrefEnabled) return;
+                View appsView = sAppsViewRef.get();
+                if (appsView != null && appsView.getContext() != null) {
+                    IconsBlurHook.prewarmLiveIconsAsync(appsView.getContext());
+                }
+            }
+        }, 600L);
         sMainHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
@@ -694,7 +705,7 @@ public final class AppDrawerGlassHooks {
                     prewarmCardDrawables(sSearchComposeViews, ctx);
                 } catch (Throwable ignored) {}
             }
-        }, 1800L);
+        }, 1500L);
     }
 
     private static void prewarmCardDrawables(Set<View> views, Context ctx) {

@@ -231,7 +231,7 @@ public final class LiveIconGenerator {
             Bitmap result = normalizeAndScale(whiteBmp, clampedScale, outSize);
             if (result != null && !result.isRecycled()) {
                 synchronized (sMonoSrcCache) {
-                    if (sMonoSrcCache.size() >= 64) {
+                    if (sMonoSrcCache.size() >= 256) {
                         sMonoSrcCache.clear();
                     }
                     java.util.Map<String, Bitmap> bySpec = sMonoSrcCache.get(monoSrc);

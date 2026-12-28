@@ -313,6 +313,81 @@ public class IconsBlurHook {
         } catch (Throwable ignored) {}
     }
 
+    private static volatile java.lang.reflect.Constructor<?> drawableCtor;
+    private static volatile int sLastObservedIconSize = 192;
+    private static volatile boolean sLiveIconsPrewarmed = false;
+
+    private static Drawable newFrostedDrawable(Context ctx, Object provider) {
+        if (drawableClass == null || ctx == null || provider == null) return null;
+        try {
+            java.lang.reflect.Constructor<?> ctor = drawableCtor;
+            if (ctor == null) {
+                for (java.lang.reflect.Constructor<?> c : drawableClass.getDeclaredConstructors()) {
+                    Class<?>[] pts = c.getParameterTypes();
+                    if (pts.length == 2 && pts[0].isAssignableFrom(Context.class) && pts[1].isInstance(provider)) {
+                        c.setAccessible(true);
+                        drawableCtor = c;
+                        ctor = c;
+                        break;
+                    }
+                }
+            }
+            if (ctor != null) {
+                return (Drawable) ctor.newInstance(ctx, provider);
+            }
+            return (Drawable) XposedHelpers.newInstance(drawableClass, ctx, provider);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Pre-warms LiveIconGenerator's thread-safe LRU cache off the UI thread shortly after
+     * Launcher startup so the first cold App Drawer open does not synchronously generate
+     * dozens of icons during Frame 4's Draw pass.
+     */
+    public static void prewarmLiveIconsAsync(final Context ctx) {
+        if (sLiveIconsPrewarmed || !sPrefIconGenEnabled || !sPrefAllAppsMono || ctx == null) return;
+        sLiveIconsPrewarmed = true;
+        final Context appCtx = (ctx.getApplicationContext() != null) ? ctx.getApplicationContext() : ctx;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                    android.content.pm.PackageManager pm = appCtx.getPackageManager();
+                    if (pm == null) return;
+                    Intent mainIntent = new Intent(Intent.ACTION_MAIN);
+                    mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+                    java.util.List<android.content.pm.ResolveInfo> infos = pm.queryIntentActivities(mainIntent, 0);
+                    if (infos == null || infos.isEmpty()) return;
+
+                    final String globalStyle = sPrefIconGenStyle;
+                    final int scale = sPrefIconGenScale;
+                    final int contrast = sPrefIconGenContrast;
+                    final Map<String, String> overrides = sIconOverrides;
+                    final int targetSize = sLastObservedIconSize;
+                    final int limit = Math.min(infos.size(), 120);
+
+                    for (int i = 0; i < limit; i++) {
+                        if (!sPrefIconGenEnabled || !sPrefAllAppsMono) return;
+                        android.content.pm.ResolveInfo ri = infos.get(i);
+                        if (ri == null || ri.activityInfo == null) continue;
+                        String pkg = ri.activityInfo.packageName;
+                        String act = ri.activityInfo.name;
+                        if (pkg == null || act == null) continue;
+                        String style = LiveIconGenerator.resolveEffectiveStyle(pkg, globalStyle, overrides);
+                        if (BlurPrefs.ICON_STYLE_SYSTEM.equals(style)) continue;
+                        ComponentName comp = new ComponentName(pkg, act);
+                        LiveIconGenerator.generateIcon(appCtx, comp, pkg, style, scale, contrast, targetSize);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }, "NothingLayer-IconPrewarm");
+        t.setDaemon(true);
+        t.start();
+    }
+
     public static void invalidateDrawerIconsDrawOnly(ViewGroup vg) {
         invalidateIconsDrawOnly(vg);
     }
@@ -346,7 +421,7 @@ public class IconsBlurHook {
                 if (backdropStates.get(child) == null) {
                     try {
                         GlassStyleConfig.disableForceDark(child);
-                        Drawable d = (Drawable) XposedHelpers.newInstance(drawableClass, ctx, provider);
+                        Drawable d = newFrostedDrawable(ctx, provider);
                         if (d != null) {
                             d.setCallback(null);
                             if (setAnimateEntranceMethod != null) {
@@ -376,7 +451,7 @@ public class IconsBlurHook {
         try {
             Object provider = getFrostedProvider(ctx, cl);
             if (provider == null || drawableClass == null) return null;
-            Drawable d = (Drawable) XposedHelpers.newInstance(drawableClass, ctx, provider);
+            Drawable d = newFrostedDrawable(ctx, provider);
             if (d != null) {
                 XposedInit.registerDrawerFrostedDrawable(d);
                 d.setCallback(null);
@@ -1340,7 +1415,7 @@ public class IconsBlurHook {
                         GlassStyleConfig.disableForceDark(highlightView);
                         Object provider = getFrostedProvider(ctx, highlightView.getClass().getClassLoader());
                         if (provider != null && drawableClass != null) {
-                            final Drawable frostedDrawable = (Drawable) XposedHelpers.newInstance(drawableClass, ctx, provider);
+                            final Drawable frostedDrawable = newFrostedDrawable(ctx, provider);
                             if (frostedDrawable != null) {
                                 frostedDrawable.setCallback(null);
                                 if (setAnimateEntranceMethod != null) {
@@ -1756,7 +1831,7 @@ public class IconsBlurHook {
                     try {
                         Drawable fd = floatingFrostedDrawables.get(clipView);
                         if (fd == null) {
-                            fd = (Drawable) XposedHelpers.newInstance(drawableClass, ctx, provider);
+                            fd = newFrostedDrawable(ctx, provider);
                             if (fd != null) {
                                 fd.setCallback(null);
                                 if (setAnimateEntranceMethod != null) {
@@ -2095,7 +2170,7 @@ public class IconsBlurHook {
                             BackdropState state = backdropStates.get(view);
                             if (state == null) {
                                 GlassStyleConfig.disableForceDark(view);
-                                Drawable frostedDrawable = (Drawable) XposedHelpers.newInstance(drawableClass, context, provider);
+                                Drawable frostedDrawable = newFrostedDrawable(context, provider);
                                 if (frostedDrawable != null) {
                                     frostedDrawable.setCallback(null);
                                     if (setAnimateEntranceMethod != null) {
@@ -2413,12 +2488,20 @@ public class IconsBlurHook {
                 return VIEW_TYPE_UNKNOWN;
             }
 
-            // 1. Check for Widgets Picker / Sheet / Details
+            // 1. Fast class-name checks first (avoids expensive getResourceEntryName on every parent)
             if (nameLower.contains("widgetpicker") || nameLower.contains("widgetslist") ||
                 nameLower.contains("widgetfullsheet") || nameLower.contains("widgetbottomsheet") ||
                 nameLower.contains("widgetcell") || nameLower.contains("preview_container") ||
                 nameLower.contains("widget_picker_detail") || nameLower.contains("widget_preview_page")) {
                 return VIEW_TYPE_WIDGET;
+            }
+            if (nameLower.contains("allapps") || nameLower.contains("all_apps") ||
+                nameLower.contains("smartfolder") || nameLower.contains("smartfullsheet") ||
+                nameLower.contains("category") || nameLower.contains("search") ||
+                nameLower.contains("apps_view") || nameLower.contains("hidden") ||
+                nameLower.contains("suggest") || nameLower.contains("compose") ||
+                nameLower.contains("viewfactory")) {
+                return VIEW_TYPE_ALL_APPS;
             }
             try {
                 int id = pv.getId();
@@ -2435,15 +2518,7 @@ public class IconsBlurHook {
                 }
             } catch (Throwable ignored) {}
 
-            // 2. Check for All Apps Drawer & Search
-            if (nameLower.contains("allapps") || nameLower.contains("all_apps") ||
-                nameLower.contains("smartfolder") || nameLower.contains("smartfullsheet") ||
-                nameLower.contains("category") || nameLower.contains("search") ||
-                nameLower.contains("apps_view") || nameLower.contains("hidden") ||
-                nameLower.contains("suggest") || nameLower.contains("compose") ||
-                nameLower.contains("viewfactory")) {
-                return VIEW_TYPE_ALL_APPS;
-            }
+            // 2. Resource-name fallback for All Apps Drawer & Search
             try {
                 int id = pv.getId();
                 if (id != View.NO_ID && pv.getResources() != null) {
@@ -3371,7 +3446,7 @@ public class IconsBlurHook {
             Object provider = getFrostedProvider(ctx, dragView.getClass().getClassLoader());
             if (provider == null || drawableClass == null) return;
 
-            Drawable frostedDrawable = (Drawable) XposedHelpers.newInstance(drawableClass, ctx, provider);
+            Drawable frostedDrawable = newFrostedDrawable(ctx, provider);
             if (frostedDrawable == null) return;
 
             frostedDrawable.setCallback(null);
@@ -4087,6 +4162,9 @@ public class IconsBlurHook {
                                     targetSize = iconSz;
                                 }
                             } catch (Throwable ignored) {}
+                        }
+                        if (targetSize >= 48 && targetSize <= 384) {
+                            sLastObservedIconSize = targetSize;
                         }
                         if (!useColorGlass) {
                             // Priority 1 in Monochrome Glass: official Nothing Icon Pack system glyph (monoLight / mono)
