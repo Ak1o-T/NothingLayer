@@ -48,6 +48,41 @@ public final class VolumeGlassHooks {
     private static final int TAG_KEY_VOL_ATTACH_HOOKED = 0x7e0b9119;
     private static final int TAG_KEY_VOL_STYLE_SIG = 0x7e0b911e;
 
+    // Android 15+ (API 35+) VRR frame-rate boost for VolumeDialog animations so LTPO does not drop
+    // to 60Hz when the auto-dismiss close animation starts after 2.5-3s of touch idle.
+    private static volatile Method sSetRequestedFrameRateMethod;
+    private static volatile float sFrameRateCategoryHigh = Float.NaN;
+    private static volatile float sFrameRateCategoryDefault = Float.NaN;
+    private static volatile boolean sFrameRateApiResolved = false;
+
+    private static void ensureFrameRateApi() {
+        if (sFrameRateApiResolved) return;
+        sFrameRateApiResolved = true;
+        if (Build.VERSION.SDK_INT < 35) return;
+        try {
+            sSetRequestedFrameRateMethod = View.class.getMethod("setRequestedFrameRate", float.class);
+            Field fHigh = View.class.getField("REQUESTED_FRAME_RATE_CATEGORY_HIGH");
+            Field fDef = View.class.getField("REQUESTED_FRAME_RATE_CATEGORY_DEFAULT");
+            sFrameRateCategoryHigh = fHigh.getFloat(null);
+            sFrameRateCategoryDefault = fDef.getFloat(null);
+        } catch (Throwable ignored) {
+            sSetRequestedFrameRateMethod = null;
+        }
+    }
+
+    private static void requestHighFrameRate(View v, boolean high) {
+        if (v == null || Build.VERSION.SDK_INT < 35) return;
+        ensureFrameRateApi();
+        Method m = sSetRequestedFrameRateMethod;
+        if (m == null) return;
+        try {
+            float val = high ? sFrameRateCategoryHigh : sFrameRateCategoryDefault;
+            if (!Float.isNaN(val)) {
+                m.invoke(v, val);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static volatile boolean sPrefVolumeBlur = true;
 
     private static int sVolCornerRadiusPx = -1;
@@ -434,13 +469,20 @@ public final class VolumeGlassHooks {
 
         void setSyncAlpha(int alpha255) {
             if (alpha255 == mLastSyncAlpha) return;
+            boolean wasVisible = (mLastSyncAlpha > 0);
+            boolean nowVisible = (alpha255 > 0);
             mLastSyncAlpha = alpha255;
-            mCurAlpha = alpha255;
             if (mBlurDrawable != null) {
                 mBlurDrawable.setAlpha(alpha255);
-                mBlurDrawable.setVisible(alpha255 > 0, false);
+                mBlurDrawable.setVisible(nowVisible, false);
             }
-            super.setAlpha(alpha255);
+            // Only toggle GradientDrawable alpha on 0 <-> >0 boundary: during smooth 120Hz fade-in/out,
+            // HWUI already multiplies the View's canvas by parent alpha, so avoiding per-frame
+            // super.setAlpha() eliminates UI-thread invalidateSelf() / RenderNode re-recording churn.
+            if (wasVisible != nowVisible || mCurAlpha != (nowVisible ? 255 : 0)) {
+                mCurAlpha = nowVisible ? 255 : 0;
+                super.setAlpha(mCurAlpha);
+            }
         }
 
         @Override
@@ -678,6 +720,9 @@ public final class VolumeGlassHooks {
                                 final boolean isMainVolBg = (sIdVolumeBg > 0 && capsuleView.getId() == sIdVolumeBg);
                                 final int minVolHeightPx = Math.round(95.0f * density);
                                 final boolean[] reapplyPending = new boolean[]{false};
+                                final float[] lastMotionState = new float[]{Float.NaN, Float.NaN, -1f}; // tx, ty, a255
+                                final long[] lastMotionUptime = new long[]{0L};
+                                final boolean[] highRateActive = new boolean[]{false};
 
                                 final ViewTreeObserver.OnPreDrawListener volSyncListener = new ViewTreeObserver.OnPreDrawListener() {
                                     @Override
@@ -713,16 +758,34 @@ public final class VolumeGlassHooks {
                                         boolean ready = cv.isShown() && w > 0 && h > 0
                                                 && (!isMainVolBg || h >= minVolHeightPx);
                                         float effAlpha = 0f;
+                                        float sumTx = 0f;
+                                        float sumTy = 0f;
                                         if (ready) {
                                             effAlpha = cv.getAlpha();
+                                            sumTx = cv.getTranslationX();
+                                            sumTy = cv.getTranslationY();
                                             ViewParent p = cv.getParent();
                                             while (p instanceof View && effAlpha > 0.01f) {
-                                                effAlpha *= ((View) p).getAlpha();
-                                                p = p.getParent();
+                                                View pv = (View) p;
+                                                effAlpha *= pv.getAlpha();
+                                                sumTx += pv.getTranslationX();
+                                                sumTy += pv.getTranslationY();
+                                                p = pv.getParent();
                                             }
                                         }
                                         int a255 = ready ? Math.max(0, Math.min(255, Math.round(255f * effAlpha))) : 0;
                                         bd.setSyncAlpha(a255);
+
+                                        // Keep LTPO at 120Hz while VolumeDialog is visible (typically ~3s) so frame 1 of
+                                        // the auto-dismiss close animation already runs at 120Hz without LTPO ramp-up lag.
+                                        boolean wantHigh = ready && a255 > 0;
+                                        if (wantHigh && !highRateActive[0]) {
+                                            highRateActive[0] = true;
+                                            requestHighFrameRate(cv, true);
+                                        } else if (!wantHigh && highRateActive[0]) {
+                                            highRateActive[0] = false;
+                                            requestHighFrameRate(cv, false);
+                                        }
                                         return true;
                                     }
                                 };
@@ -752,6 +815,10 @@ public final class VolumeGlassHooks {
                                     }
                                     @Override
                                     public void onViewDetachedFromWindow(View v) {
+                                        if (highRateActive[0]) {
+                                            highRateActive[0] = false;
+                                            requestHighFrameRate(v, false);
+                                        }
                                         ViewTreeObserver curVto = v.getViewTreeObserver();
                                         if (curVto != null && curVto.isAlive()) {
                                             curVto.removeOnPreDrawListener(volSyncListener);
