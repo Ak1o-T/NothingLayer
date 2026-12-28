@@ -6,6 +6,7 @@ import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -33,6 +34,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.Interpolator;
+import android.widget.ImageView;
+import android.widget.TextView;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -817,8 +820,112 @@ public final class LauncherUxHooks {
     // Home Screen Long-Press OptionsPopupView & PopupContainerWithArrow Frosted Glass Blur (HUN-style live RenderNode)
     private static final int TAG_HOME_OPT_ORIG_BG = 0x7e0b9501;
     private static final int TAG_HOME_POPUP_BLUR_HOST = 0x7e0b9502;
+    private static final int TAG_HOME_OPT_ORIG_TEXT_COLOR = 0x7e0b9503;
+    private static final int TAG_HOME_OPT_ORIG_IMG_TINT = 0x7e0b9504;
+    private static final int TAG_HOME_OPT_ORIG_CD_TINT = 0x7e0b9505;
+    private static final Object HOME_NULL_TINT_SENTINEL = new Object();
+    private static ColorStateList sCachedPopupInkDark;
+    private static ColorStateList sCachedPopupInkLight;
     private static ClassLoader sLauncherCl;
     private static boolean sRecordingPopupBlur = false;
+
+    private static ColorStateList getPopupInkCsl(boolean isDark) {
+        if (isDark) {
+            if (sCachedPopupInkDark == null) {
+                sCachedPopupInkDark = ColorStateList.valueOf(GlassStyleConfig.DARK_GLYPH_COLOR);
+            }
+            return sCachedPopupInkDark;
+        }
+        if (sCachedPopupInkLight == null) {
+            sCachedPopupInkLight = ColorStateList.valueOf(GlassStyleConfig.LIGHT_GLYPH_COLOR);
+        }
+        return sCachedPopupInkLight;
+    }
+
+    private static void applyHomePopupInk(View v, boolean enabled, boolean isOptionsPopup,
+                                          boolean insideDeepShortcut, int depth) {
+        if (v == null || depth > 6) return;
+        Context ctx = v.getContext();
+        if (ctx == null) return;
+        boolean isDark = HookUtils.isDarkMode(ctx);
+        int ink = isDark ? GlassStyleConfig.DARK_GLYPH_COLOR : GlassStyleConfig.LIGHT_GLYPH_COLOR;
+        ColorStateList inkCsl = getPopupInkCsl(isDark);
+        applyHomePopupInkRecursive(v, enabled, ink, inkCsl, isOptionsPopup, insideDeepShortcut, depth);
+    }
+
+    private static void applyHomePopupInkRecursive(View v, boolean enabled, int ink, ColorStateList inkCsl,
+                                                   boolean isOptionsPopup, boolean insideDeepShortcut, int depth) {
+        if (v == null || depth > 6) return;
+        String cn = v.getClass().getName();
+        if (cn.contains("Notification")) return;
+
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            if (enabled) {
+                if (tv.getTag(TAG_HOME_OPT_ORIG_TEXT_COLOR) == null) {
+                    ColorStateList orig = tv.getTextColors();
+                    if (orig != null) tv.setTag(TAG_HOME_OPT_ORIG_TEXT_COLOR, orig);
+                }
+                if (tv.getCurrentTextColor() != ink) {
+                    tv.setTextColor(ink);
+                }
+                if (isOptionsPopup || tv.getCompoundDrawableTintList() != null) {
+                    if (tv.getTag(TAG_HOME_OPT_ORIG_CD_TINT) == null) {
+                        ColorStateList origCd = tv.getCompoundDrawableTintList();
+                        tv.setTag(TAG_HOME_OPT_ORIG_CD_TINT, origCd != null ? origCd : HOME_NULL_TINT_SENTINEL);
+                    }
+                    ColorStateList curCd = tv.getCompoundDrawableTintList();
+                    if (curCd != inkCsl && (curCd == null || curCd.getDefaultColor() != ink)) {
+                        tv.setCompoundDrawableTintList(inkCsl);
+                    }
+                }
+            } else {
+                Object orig = tv.getTag(TAG_HOME_OPT_ORIG_TEXT_COLOR);
+                if (orig instanceof ColorStateList) {
+                    tv.setTextColor((ColorStateList) orig);
+                }
+                Object origCd = tv.getTag(TAG_HOME_OPT_ORIG_CD_TINT);
+                if (origCd != null) {
+                    tv.setCompoundDrawableTintList(origCd instanceof ColorStateList ? (ColorStateList) origCd : null);
+                }
+            }
+            return;
+        }
+
+        if (v instanceof ImageView) {
+            ImageView iv = (ImageView) v;
+            boolean tintable = isOptionsPopup || !insideDeepShortcut || iv.getImageTintList() != null;
+            if (enabled) {
+                if (tintable) {
+                    if (iv.getTag(TAG_HOME_OPT_ORIG_IMG_TINT) == null) {
+                        ColorStateList orig = iv.getImageTintList();
+                        iv.setTag(TAG_HOME_OPT_ORIG_IMG_TINT, orig != null ? orig : HOME_NULL_TINT_SENTINEL);
+                    }
+                    ColorStateList cur = iv.getImageTintList();
+                    if (cur != inkCsl && (cur == null || cur.getDefaultColor() != ink)) {
+                        iv.setImageTintList(inkCsl);
+                    }
+                }
+            } else {
+                Object orig = iv.getTag(TAG_HOME_OPT_ORIG_IMG_TINT);
+                if (orig != null) {
+                    iv.setImageTintList(orig instanceof ColorStateList ? (ColorStateList) orig : null);
+                }
+            }
+            return;
+        }
+
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            boolean childDeep = insideDeepShortcut || cn.contains("DeepShortcut");
+            int n = vg.getChildCount();
+            for (int i = 0; i < n; i++) {
+                View ch = vg.getChildAt(i);
+                if (ch == null || ch.getVisibility() == View.GONE) continue;
+                applyHomePopupInkRecursive(ch, enabled, ink, inkCsl, isOptionsPopup, childDeep, depth + 1);
+            }
+        }
+    }
 
     private static void installHomeMenuBlur(ClassLoader cl) {
         sLauncherCl = cl;
@@ -860,6 +967,8 @@ public final class LauncherUxHooks {
                         ViewGroup rootPopup = findOwningPopup(dsv);
                         boolean hasBlurredAncestor = hasBlurredGlassAncestor(dsv, rootPopup);
                         applyGlassToViewIfEligible(rootPopup, dsv, sPrefIconPopupBlur, true, true, hasBlurredAncestor);
+                        boolean isOptions = rootPopup != null && rootPopup.getClass().getName().contains("OptionsPopup");
+                        applyHomePopupInk(dsv, isOptions ? sPrefHomeMenuBlur : sPrefIconPopupBlur, isOptions, !isOptions, 0);
                     }
                 };
                 XposedBridge.hookAllMethods(deepShortcutCls, "applyShortcutInfo", shortcutHook);
@@ -938,12 +1047,14 @@ public final class LauncherUxHooks {
             if (host != null) host.invalidateCache();
         }
         styleHomeOptionChildren(popup, popup, 0, enabled, false);
+        applyHomePopupInk(popup, enabled, isOptions, false, 0);
         if (isIconPopup) {
             popup.post(new Runnable() {
                 @Override
                 public void run() {
                     if (popup.isAttachedToWindow()) {
                         styleHomeOptionChildren(popup, popup, 0, sPrefIconPopupBlur, false);
+                        applyHomePopupInk(popup, sPrefIconPopupBlur, false, false, 0);
                     }
                 }
             });
@@ -954,6 +1065,7 @@ public final class LauncherUxHooks {
                         PopupBackdropBlur host = getOrCreatePopupBackdrop(popup);
                         if (host != null) host.invalidateCache();
                         styleHomeOptionChildren(popup, popup, 0, sPrefIconPopupBlur, false);
+                        applyHomePopupInk(popup, sPrefIconPopupBlur, false, false, 0);
                     }
                 }
             }, 80L);

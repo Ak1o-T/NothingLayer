@@ -2,6 +2,7 @@ package com.nothing.blurshortcuts;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -23,6 +24,8 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.ImageView;
+import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
@@ -70,6 +73,13 @@ public final class AppDrawerGlassHooks {
     private static final int TAG_APPLIED_GEN = 0x7e0b920f;
     private static final int TAG_ORIG_HEADER_ALPHA = 0x7e0b9210;
     private static final int TAG_TRACKED_CARD = 0x7e0b9211;
+    private static final int TAG_ORIG_TEXT_COLOR = 0x7e0b9212;
+    private static final int TAG_ORIG_HINT_COLOR = 0x7e0b9213;
+    private static final int TAG_ORIG_IMG_TINT = 0x7e0b9214;
+    private static final int TAG_INK_STATE = 0x7e0b9215;
+    private static final Object DRAWER_NULL_TINT_SENTINEL = new Object();
+    private static ColorStateList sCachedDrawerInkDark;
+    private static ColorStateList sCachedDrawerInkLight;
     private static final float TARGET_ALL_APPS_DEPTH = 1.0f;
 
     /**
@@ -1476,6 +1486,102 @@ public final class AppDrawerGlassHooks {
         return fallback;
     }
 
+    private static ColorStateList getDrawerInkCsl(boolean isDark) {
+        if (isDark) {
+            if (sCachedDrawerInkDark == null) {
+                sCachedDrawerInkDark = ColorStateList.valueOf(GlassStyleConfig.DARK_GLYPH_COLOR);
+            }
+            return sCachedDrawerInkDark;
+        }
+        if (sCachedDrawerInkLight == null) {
+            sCachedDrawerInkLight = ColorStateList.valueOf(GlassStyleConfig.LIGHT_GLYPH_COLOR);
+        }
+        return sCachedDrawerInkLight;
+    }
+
+    /**
+     * Aligns drawer card/sheet/search-bar text & monochrome icons to Nothing OS Date-widget ink
+     * (GlassStyleConfig.LIGHT_GLYPH_COLOR / DARK_GLYPH_COLOR), with O(1) state-tag fast-path.
+     */
+    private static void applyDrawerInkIfChanged(View root, boolean enabled, boolean tintImages) {
+        if (root == null) return;
+        Context ctx = root.getContext();
+        if (ctx == null) return;
+        boolean isDark = isDarkMode(ctx);
+        int state = (enabled ? 4 : 0) | (isDark ? 2 : 0) | (tintImages ? 1 : 0);
+        Object prev = root.getTag(TAG_INK_STATE);
+        if (prev instanceof Integer && ((Integer) prev) == state) return;
+        root.setTag(TAG_INK_STATE, state);
+        int ink = isDark ? GlassStyleConfig.DARK_GLYPH_COLOR : GlassStyleConfig.LIGHT_GLYPH_COLOR;
+        int secInk = GlassStyleConfig.getAdaptiveSecondaryColor(ctx, isDark);
+        ColorStateList inkCsl = getDrawerInkCsl(isDark);
+        applyDrawerInkRecursive(root, enabled, ink, secInk, inkCsl, tintImages, 0);
+    }
+
+    private static void applyDrawerInkRecursive(View v, boolean enabled, int ink, int secInk,
+                                                ColorStateList inkCsl, boolean tintImages, int depth) {
+        if (v == null || depth > 4) return;
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            if (enabled) {
+                if (tv.getTag(TAG_ORIG_TEXT_COLOR) == null) {
+                    ColorStateList orig = tv.getTextColors();
+                    if (orig != null) tv.setTag(TAG_ORIG_TEXT_COLOR, orig);
+                }
+                if (tv.getCurrentTextColor() != ink) {
+                    tv.setTextColor(ink);
+                }
+                if (tv.getHint() != null) {
+                    if (tv.getTag(TAG_ORIG_HINT_COLOR) == null) {
+                        ColorStateList origHint = tv.getHintTextColors();
+                        if (origHint != null) tv.setTag(TAG_ORIG_HINT_COLOR, origHint);
+                    }
+                    if (tv.getCurrentHintTextColor() != secInk) {
+                        tv.setHintTextColor(secInk);
+                    }
+                }
+            } else {
+                Object orig = tv.getTag(TAG_ORIG_TEXT_COLOR);
+                if (orig instanceof ColorStateList) {
+                    tv.setTextColor((ColorStateList) orig);
+                }
+                Object origHint = tv.getTag(TAG_ORIG_HINT_COLOR);
+                if (origHint instanceof ColorStateList) {
+                    tv.setHintTextColor((ColorStateList) origHint);
+                }
+            }
+            return;
+        }
+        if (tintImages && v instanceof ImageView) {
+            ImageView iv = (ImageView) v;
+            if (enabled) {
+                if (iv.getTag(TAG_ORIG_IMG_TINT) == null) {
+                    ColorStateList orig = iv.getImageTintList();
+                    iv.setTag(TAG_ORIG_IMG_TINT, orig != null ? orig : DRAWER_NULL_TINT_SENTINEL);
+                }
+                ColorStateList cur = iv.getImageTintList();
+                if (cur != inkCsl && (cur == null || cur.getDefaultColor() != ink)) {
+                    iv.setImageTintList(inkCsl);
+                }
+            } else {
+                Object orig = iv.getTag(TAG_ORIG_IMG_TINT);
+                if (orig != null) {
+                    iv.setImageTintList(orig instanceof ColorStateList ? (ColorStateList) orig : null);
+                }
+            }
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            int n = vg.getChildCount();
+            for (int i = 0; i < n; i++) {
+                View ch = vg.getChildAt(i);
+                if (ch == null || ch.getVisibility() == View.GONE) continue;
+                applyDrawerInkRecursive(ch, enabled, ink, secInk, inkCsl, tintImages, depth + 1);
+            }
+        }
+    }
+
     private static void applySmartFolderCardGlass(View v) {
         if (v == null) return;
         try {
@@ -1495,6 +1601,7 @@ public final class AppDrawerGlassHooks {
                     v.setBackground((Drawable) origBg);
                 }
             }
+            applyDrawerInkIfChanged(v, sPrefEnabled, false);
         } catch (Throwable ignored) {}
     }
 
@@ -2946,10 +3053,12 @@ public final class AppDrawerGlassHooks {
                 if (origBg instanceof Drawable) {
                     target.setBackground((Drawable) origBg);
                 }
+                applyDrawerInkIfChanged(target, false, true);
                 target.invalidate();
                 return;
             }
 
+            applyDrawerInkIfChanged(target, true, true);
             GlassStyleConfig.disableForceDark(target);
             target.invalidate();
         } catch (Throwable ignored) {}
@@ -3009,6 +3118,7 @@ public final class AppDrawerGlassHooks {
                         if (ch instanceof ViewGroup) clearOrRestoreBg(ch, false);
                     }
                 }
+                applyDrawerInkIfChanged(v, false, false);
                 return;
             }
 
@@ -3053,6 +3163,7 @@ public final class AppDrawerGlassHooks {
                     if (ch instanceof ViewGroup) clearOrRestoreBg(ch, true);
                 }
             }
+            applyDrawerInkIfChanged(v, true, false);
             v.invalidate();
         } catch (Throwable ignored) {}
     }
@@ -3319,6 +3430,11 @@ public final class AppDrawerGlassHooks {
         try {
             clearOrRestoreBg(sheet, sPrefEnabled);
             suppressSmartSheetMask(sheet, sPrefEnabled);
+            applyDrawerInkIfChanged(sheet, sPrefEnabled, false);
+            Object tcObj = sheet.getTag(TAG_SHEET_TITLE_CONTAINER);
+            if (tcObj instanceof View) {
+                applyDrawerInkIfChanged((View) tcObj, sPrefEnabled, true);
+            }
 
             if (sSmartSheetColorScrimField != null) {
                 Object scrimObj = sSmartSheetColorScrimField.get(sheet);
