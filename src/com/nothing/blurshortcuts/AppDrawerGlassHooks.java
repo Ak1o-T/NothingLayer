@@ -185,6 +185,15 @@ public final class AppDrawerGlassHooks {
     private static float sLastBaseDrawableX = Float.NaN;
     private static float sLastBaseDrawableY = Float.NaN;
     private static RenderNode sSearchBlurNode;
+    private static final long SEARCH_NODE_FADE_MS = 140L;
+    private static long sSearchNodeFadeStartUptime = 0L;
+    private static final Runnable sSearchFadeStepRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!sPrefEnabled) return;
+            invalidateSearchBarCoordinatorOnly();
+        }
+    };
     private static final ThreadLocal<Boolean> sRecordingSearchBlurTl = new ThreadLocal<>();
     private static boolean isRecordingSearchBlur() {
         return Boolean.TRUE.equals(sRecordingSearchBlurTl.get());
@@ -663,6 +672,7 @@ public final class AppDrawerGlassHooks {
                 invalidateShownViews(sPredictionRows);
                 invalidateShownViews(sSmartFolderCards);
                 invalidateShownViews(sSmartEntranceCards);
+                invalidateSearchBarCoordinatorOnly();
             }
         });
     }
@@ -699,16 +709,16 @@ public final class AppDrawerGlassHooks {
                         }
                     }
                     IconsBlurHook.prewarmDrawerBackdrops((ViewGroup) appsView);
-                    prewarmCardDrawables(sPredictionRows, ctx);
-                    prewarmCardDrawables(sSmartFolderCards, ctx);
-                    prewarmCardDrawables(sSmartEntranceCards, ctx);
-                    prewarmCardDrawables(sSearchComposeViews, ctx);
+                    prewarmCardDrawables(sPredictionRows, ctx, false);
+                    prewarmCardDrawables(sSmartFolderCards, ctx, false);
+                    prewarmCardDrawables(sSmartEntranceCards, ctx, false);
+                    prewarmCardDrawables(sSearchComposeViews, ctx, true);
                 } catch (Throwable ignored) {}
             }
         }, 1500L);
     }
 
-    private static void prewarmCardDrawables(Set<View> views, Context ctx) {
+    private static void prewarmCardDrawables(Set<View> views, Context ctx, boolean noBorder) {
         List<View> snapshot;
         synchronized (views) {
             if (views.isEmpty()) return;
@@ -720,6 +730,9 @@ public final class AppDrawerGlassHooks {
             if (v == null || sSingleCardDrawables.containsKey(v)) continue;
             Drawable d = IconsBlurHook.createDrawerFrostedDrawable(ctx, v.getClass().getClassLoader());
             if (d != null) {
+                if (noBorder) {
+                    XposedInit.registerNoBorderFrostedDrawable(d);
+                }
                 sSingleCardDrawables.put(v, d);
             }
         }
@@ -2037,6 +2050,7 @@ public final class AppDrawerGlassHooks {
                                 );
 
                                 if (needRecord) {
+                                    boolean wasEmpty = !hasDisplayList;
                                     setRecordingSearchBlur(true);
                                     if (sSearchBlurNode == null) {
                                         sSearchBlurNode = new RenderNode("NothingLayerSearchBlur");
@@ -2100,6 +2114,9 @@ public final class AppDrawerGlassHooks {
                                     sLastSearchNodeBlurDp = GlassStyleConfig.sDrawerBlurDp;
                                     sLastSearchNodeRecordUptime = nowUptime;
                                     sSearchBlurNodeDirty = false;
+                                    if (wasEmpty) {
+                                        sSearchNodeFadeStartUptime = nowUptime;
+                                    }
                                 }
 
                                 sSearchPillRect.set(0f, 0f, w, h);
@@ -2131,6 +2148,20 @@ public final class AppDrawerGlassHooks {
                                     baseD.draw(nativeCanvas);
                                 }
                                 if (sSearchBlurNode != null && sSearchBlurNode.hasDisplayList()) {
+                                    float nodeAlpha = 1f;
+                                    if (sSearchNodeFadeStartUptime > 0L) {
+                                        long elapsed = android.os.SystemClock.uptimeMillis() - sSearchNodeFadeStartUptime;
+                                        if (elapsed < SEARCH_NODE_FADE_MS) {
+                                            float t = Math.max(0f, Math.min(1f, elapsed / (float) SEARCH_NODE_FADE_MS));
+                                            nodeAlpha = 1f - (1f - t) * (1f - t);
+                                            sMainHandler.removeCallbacks(sSearchFadeStepRunnable);
+                                            sMainHandler.postDelayed(sSearchFadeStepRunnable, 12L);
+                                        } else {
+                                            sSearchNodeFadeStartUptime = 0L;
+                                            nodeAlpha = 1f;
+                                        }
+                                    }
+                                    sSearchBlurNode.setAlpha(nodeAlpha);
                                     int ns = nativeCanvas.save();
                                     nativeCanvas.scale(GlassStyleConfig.SNAPSHOT_BLUR_UPSCALE, GlassStyleConfig.SNAPSHOT_BLUR_UPSCALE);
                                     nativeCanvas.drawRenderNode(sSearchBlurNode);
@@ -3481,6 +3512,8 @@ public final class AppDrawerGlassHooks {
             if (!sPrefEnabled) {
                 if (Build.VERSION.SDK_INT >= 29 && sSearchBlurNode != null) {
                     sSearchBlurNode.discardDisplayList();
+                    sSearchNodeFadeStartUptime = 0L;
+                    sMainHandler.removeCallbacks(sSearchFadeStepRunnable);
                 }
                 sSearchCardCoordPos.clear();
             } else {
