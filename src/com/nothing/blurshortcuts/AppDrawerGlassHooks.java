@@ -961,13 +961,24 @@ public final class AppDrawerGlassHooks {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (!sPrefEnabled || !(param.thisObject instanceof ViewGroup)) return;
-                        if (!ntAllAppsRvCls.isInstance(param.thisObject)) return;
                         ViewGroup vg = (ViewGroup) param.thisObject;
+                        int dy = (param.args != null && param.args.length >= 2 && param.args[1] instanceof Integer)
+                                ? (Integer) param.args[1] : 0;
+                        if (!ntAllAppsRvCls.isInstance(vg)) {
+                            // Non-primary RecyclerView (e.g. search results list): invalidate search pill when scrolling
+                            if (dy != 0 && findVisibleSearchListHost() != null) {
+                                long nowS = android.os.SystemClock.uptimeMillis();
+                                if (nowS - sLastScrollInvalidateUptime >= 16L) {
+                                    sLastScrollInvalidateUptime = nowS;
+                                    invalidateAllSearchPillSources();
+                                    invalidateSearchBarCoordinatorOnly();
+                                }
+                            }
+                            return;
+                        }
                         if (sActiveDrawerRvRef.get() != vg) {
                             sActiveDrawerRvRef = new WeakReference<View>(vg);
                         }
-                        int dy = (param.args != null && param.args.length >= 2 && param.args[1] instanceof Integer)
-                                ? (Integer) param.args[1] : 0;
                         if (dy != 0) {
                             // Accumulate the exact consumed dy: computeVerticalScrollOffset() is an
                             // item-count estimate that jumps by whole item heights when children
@@ -3219,11 +3230,21 @@ public final class AppDrawerGlassHooks {
         };
         XC_MethodHook openSheetHook = new XC_MethodHook() {
             @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (sPrefEnabled && param.thisObject instanceof View) {
+                    captureSmartSheetBackdrop((View) param.thisObject);
+                }
+            }
+
+            @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (param.thisObject instanceof View) {
                     View sheet = (View) param.thisObject;
                     synchronized (sSmartFullSheets) {
                         sSmartFullSheets.add(sheet);
+                    }
+                    if (sPrefEnabled) {
+                        captureSmartSheetBackdrop(sheet);
                     }
                     applySmartFullSheetGlass(sheet, !shiftHooked[0]);
                     if (sPrefEnabled && sheet instanceof ViewGroup) {
@@ -3249,8 +3270,10 @@ public final class AppDrawerGlassHooks {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (param.thisObject instanceof View) {
+                    View sheet = (View) param.thisObject;
+                    releaseSmartSheetBackdrop(sheet);
                     synchronized (sSmartFullSheets) {
-                        sSmartFullSheets.remove((View) param.thisObject);
+                        sSmartFullSheets.remove(sheet);
                     }
                 }
                 setAppsViewBackdropBlur(false);
@@ -3260,6 +3283,7 @@ public final class AppDrawerGlassHooks {
         XposedBridge.hookAllMethods(smartFullSheetCls, "onDetachedFromWindow", closeSheetHook);
 
         // Keep maskView, scroll_mask & title_container background suppressed during scroll/open animations
+        // and draw the captured blurred App Drawer backdrop underneath the opened folder's content
         Class<?> drawCls = smartFullSheetCls;
         while (drawCls != null && !drawCls.getName().startsWith("android.")) {
             try {
@@ -3269,6 +3293,9 @@ public final class AppDrawerGlassHooks {
                     protected void beforeHookedMethod(MethodHookParam param) {
                         if (!sPrefEnabled || !smartFullSheetCls.isInstance(param.thisObject)) return;
                         View sheet = (View) param.thisObject;
+                        if (param.args != null && param.args.length > 0 && param.args[0] instanceof Canvas) {
+                            drawSmartSheetBackdrop(sheet, (Canvas) param.args[0], !shiftHooked[0]);
+                        }
                         if (sSmartSheetMaskViewField != null) {
                             try {
                                 Object mvObj = sSmartSheetMaskViewField.get(sheet);
@@ -3306,6 +3333,22 @@ public final class AppDrawerGlassHooks {
                     private long lastShiftInvalidateMs = 0L;
 
                     @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!sPrefEnabled || !smartFullSheetCls.isInstance(param.thisObject)) return;
+                        View sheet = (View) param.thisObject;
+                        float shift = (param.args != null && param.args.length > 0 && param.args[0] instanceof Float)
+                                ? (Float) param.args[0] : 1f;
+                        float clamped = Math.max(0f, Math.min(1f, shift));
+                        SmartSheetBackdropState st = getSmartSheetState(sheet);
+                        if (st == null || !st.captured) {
+                            st = captureSmartSheetBackdrop(sheet);
+                        }
+                        if (st != null) {
+                            st.backdropAlpha = 1.0f - clamped * clamped;
+                        }
+                    }
+
+                    @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (!sPrefEnabled || !smartFullSheetCls.isInstance(param.thisObject)) return;
                         if (!(param.thisObject instanceof ViewGroup)) return;
@@ -3316,6 +3359,7 @@ public final class AppDrawerGlassHooks {
                         long now = android.os.SystemClock.uptimeMillis();
                         if (shift > 0.01f && (now - lastShiftInvalidateMs) < 8L) return;
                         lastShiftInvalidateMs = now;
+                        ((View) param.thisObject).invalidate();
                         IconsBlurHook.invalidateDrawerIconsDrawOnly((ViewGroup) param.thisObject);
                     }
                 });
@@ -3333,8 +3377,160 @@ public final class AppDrawerGlassHooks {
     private static final int TAG_ORIG_MASK_VIS = 0x7e0b8215;
     private static final int TAG_SHEET_TITLE_CONTAINER = 0x7e0b8216;
     private static final int TAG_SHEET_SCROLL_MASK = 0x7e0b8217;
+    private static final int TAG_SHEET_BACKDROP_STATE = 0x7e0b8218;
     private static int sIdTitleContainer = -1;
     private static int sIdScrollMask = -1;
+
+    /** Per-sheet blurred App Drawer snapshot state (no global RenderNode/Path/Rect statics). */
+    private static final class SmartSheetBackdropState {
+        final BackdropBlurLayer layer;
+        final int[] sheetLoc = new int[2];
+        final int[] appsLoc = new int[2];
+        boolean captured = false;
+        int capturedUiMode = -1;
+        int capturedAppsW = -1;
+        int capturedAppsH = -1;
+        float backdropAlpha = 0f;
+
+        SmartSheetBackdropState(View sheet) {
+            this.layer = BackdropBlurLayer.attach(
+                    sheet, BackdropBlurLayer.Mode.CONTENT_CAPTURE, "NothingLayerSmartSheetBlur");
+        }
+
+        void discard() {
+            captured = false;
+            if (layer != null) layer.discardDisplayList();
+        }
+
+        void release() {
+            captured = false;
+            if (layer != null) layer.release();
+        }
+    }
+
+    private static SmartSheetBackdropState getSmartSheetState(View sheet) {
+        if (sheet == null) return null;
+        Object tag = sheet.getTag(TAG_SHEET_BACKDROP_STATE);
+        return (tag instanceof SmartSheetBackdropState) ? (SmartSheetBackdropState) tag : null;
+    }
+
+    private static View findVisibleSearchBarHostForSheet(ViewGroup appsGroup) {
+        synchronized (sSearchComposeViews) {
+            for (View cv : sSearchComposeViews) {
+                if (cv == null || !cv.isAttachedToWindow()) continue;
+                View host = (cv.getParent() instanceof View) ? (View) cv.getParent() : cv;
+                if (host != appsGroup && !HookUtils.isDescendantOf(host, appsGroup)
+                        && host.getVisibility() == View.VISIBLE && cv.getVisibility() == View.VISIBLE
+                        && host.getWidth() > 0 && host.getHeight() > 0
+                        && host.getAlpha() >= 0.90f && cv.getAlpha() >= 0.90f) {
+                    return host;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static SmartSheetBackdropState captureSmartSheetBackdrop(View sheet) {
+        if (!sPrefEnabled || sheet == null || Build.VERSION.SDK_INT < 31) return null;
+        if (BackdropBlurLayer.isCapturingOnCurrentThread()) return null;
+        View appsView = sAppsViewRef.get();
+        if (!(appsView instanceof ViewGroup) || !appsView.isAttachedToWindow()) return null;
+        if (appsView.getVisibility() != View.VISIBLE || appsView.getAlpha() < 0.95f) return null;
+        ViewGroup appsGroup = (ViewGroup) appsView;
+        int aw = appsGroup.getWidth();
+        int ah = appsGroup.getHeight();
+        if (aw <= 2 || ah <= 2) return null;
+        Context ctx = sheet.getContext();
+        if (ctx == null || ctx.getResources() == null) return null;
+        if (HookUtils.isPowerSaveMode(ctx)) return null;
+
+        SmartSheetBackdropState st = getSmartSheetState(sheet);
+        if (st == null) {
+            st = new SmartSheetBackdropState(sheet);
+            sheet.setTag(TAG_SHEET_BACKDROP_STATE, st);
+        }
+        if (st.layer == null || st.layer.isRecording()) return st;
+
+        int uiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        if (st.captured && st.capturedUiMode == uiMode && st.capturedAppsW == aw && st.capturedAppsH == ah
+                && st.layer.hasDisplayList()) {
+            return st;
+        }
+        try {
+            float density = ctx.getResources().getDisplayMetrics().density;
+            float blurDp = Math.max(0f, GlassStyleConfig.sDrawerBlurDp);
+            st.layer.setBlurDp(blurDp, density);
+            st.layer.setExtraMarginPx(0, 0);
+            st.layer.invalidateSource();
+            View searchBarHost = findVisibleSearchBarHostForSheet(appsGroup);
+            boolean ok = st.layer.ensureCaptured(
+                    appsGroup,
+                    searchBarHost,
+                    null,
+                    sheet,
+                    0f,
+                    0f,
+                    aw,
+                    ah,
+                    0,
+                    true,
+                    uiMode,
+                    density,
+                    sDrawerBlurRecorder
+            );
+            if (ok) {
+                st.captured = true;
+                st.capturedUiMode = uiMode;
+                st.capturedAppsW = aw;
+                st.capturedAppsH = ah;
+            }
+        } catch (Throwable ignored) {
+            st.discard();
+        }
+        return st;
+    }
+
+    private static void drawSmartSheetBackdrop(View sheet, Canvas canvas, boolean fullAlphaFallback) {
+        if (!sPrefEnabled || sheet == null || canvas == null || Build.VERSION.SDK_INT < 31) return;
+        if (!canvas.isHardwareAccelerated() || BackdropBlurLayer.isCapturingOnCurrentThread()) return;
+        SmartSheetBackdropState st = getSmartSheetState(sheet);
+        if (st == null || !st.captured || st.layer == null || !st.layer.hasDisplayList()) return;
+        Context ctx = sheet.getContext();
+        if (ctx == null || ctx.getResources() == null) return;
+        View appsView = sAppsViewRef.get();
+        if (!(appsView instanceof ViewGroup) || !appsView.isAttachedToWindow()) {
+            st.discard();
+            return;
+        }
+        int uiMode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        int aw = appsView.getWidth();
+        int ah = appsView.getHeight();
+        if (uiMode != st.capturedUiMode || aw != st.capturedAppsW || ah != st.capturedAppsH) {
+            // Theme or orientation changed while appsView is hidden: fall back cleanly to wallpaper + scrim
+            st.discard();
+            return;
+        }
+        int sw = sheet.getWidth();
+        int sh = sheet.getHeight();
+        if (sw <= 2 || sh <= 2) return;
+        float alpha = fullAlphaFallback ? 1.0f : st.backdropAlpha;
+        if (alpha <= 0.005f) return;
+
+        sheet.getLocationOnScreen(st.sheetLoc);
+        appsView.getLocationOnScreen(st.appsLoc);
+        float sliceLeft = st.sheetLoc[0] - st.appsLoc[0];
+        float sliceTop = st.sheetLoc[1] - st.appsLoc[1];
+        st.layer.draw(canvas, sliceLeft, sliceTop, sw, sh, 0, alpha, false);
+    }
+
+    private static void releaseSmartSheetBackdrop(View sheet) {
+        if (sheet == null) return;
+        SmartSheetBackdropState st = getSmartSheetState(sheet);
+        if (st != null) {
+            st.release();
+            sheet.setTag(TAG_SHEET_BACKDROP_STATE, null);
+        }
+    }
 
     private static void ensureSmartSheetIds(View sheet) {
         if (sIdTitleContainer != -1 && sIdScrollMask != -1) return;
@@ -3778,6 +3974,24 @@ public final class AppDrawerGlassHooks {
                 for (View sh : sSmartFullSheets) {
                     if (sh != null && sh.isAttachedToWindow()) {
                         anySheetOpen = true;
+                        if (!sPrefEnabled) {
+                            releaseSmartSheetBackdrop(sh);
+                        } else {
+                            SmartSheetBackdropState st = getSmartSheetState(sh);
+                            if (st != null && st.captured && st.layer != null && sh.getContext() != null
+                                    && sh.getContext().getResources() != null) {
+                                View av = sAppsViewRef.get();
+                                if (av instanceof ViewGroup) {
+                                    float d = sh.getContext().getResources().getDisplayMetrics().density;
+                                    int um = sh.getContext().getResources().getConfiguration().uiMode
+                                            & Configuration.UI_MODE_NIGHT_MASK;
+                                    st.layer.setBlurDp(Math.max(0f, GlassStyleConfig.sDrawerBlurDp), d);
+                                    st.layer.ensureCaptured((ViewGroup) av, null, null, sh,
+                                            0f, 0f, av.getWidth(), av.getHeight(), 0,
+                                            false, um, d, sDrawerBlurRecorder);
+                                }
+                            }
+                        }
                         applySmartFullSheetGlass(sh, false);
                     }
                 }

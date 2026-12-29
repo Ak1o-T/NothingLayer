@@ -599,7 +599,17 @@ public final class BackdropBlurLayer {
                             rc.clipRect(0, 0, nodeW, nodeH);
                             rc.scale(ds, ds);
                             rc.translate(secRelX, secRelY);
-                            secondaryRoot.draw(rc);
+                            if (secondaryRoot instanceof ViewGroup
+                                    && canRecurseContainer((ViewGroup) secondaryRoot, null, excludeSubtree)) {
+                                Drawable secBg = secondaryRoot.getBackground();
+                                if (secBg != null) {
+                                    secBg.draw(rc);
+                                }
+                                drawIntersectingSubtree(rc, (ViewGroup) secondaryRoot, null, excludeSubtree,
+                                        -secRelX, -secRelY, capW - secRelX, capH - secRelY, 0);
+                            } else {
+                                secondaryRoot.draw(rc);
+                            }
                         } finally {
                             rc.restoreToCount(ss);
                         }

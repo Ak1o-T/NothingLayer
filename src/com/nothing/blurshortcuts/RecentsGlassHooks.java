@@ -350,9 +350,29 @@ public final class RecentsGlassHooks {
                                 }
                                 if (iconId != 0) {
                                     View chip = tv.findViewById(iconId);
-                                    if (chip != null) chip.invalidate();
+                                    if (chip != null) {
+                                        Drawable chipBg = chip.getBackground();
+                                        if (chipBg instanceof RecentsFrostedDrawable) {
+                                            ((RecentsFrostedDrawable) chipBg).invalidateSnapshotState();
+                                        }
+                                        chip.invalidate();
+                                    }
                                 }
                             } catch (Throwable ignored) {}
+                        }
+                        // Also invalidate any open TaskMenuView so dropdown blur refreshes immediately
+                        if (!sOpenTaskMenuViews.isEmpty()) {
+                            synchronized (sOpenTaskMenuViews) {
+                                for (View mv : sOpenTaskMenuViews) {
+                                    if (mv != null && mv.isAttachedToWindow()) {
+                                        Drawable mbg = mv.getBackground();
+                                        if (mbg instanceof RecentsFrostedDrawable) {
+                                            ((RecentsFrostedDrawable) mbg).invalidateSnapshotState();
+                                        }
+                                        mv.invalidate();
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -361,6 +381,9 @@ public final class RecentsGlassHooks {
             try { XposedBridge.hookAllMethods(thumbCls, "setState", invalidateSnapCache); } catch (Throwable ignored) {}
             try { XposedBridge.hookAllMethods(thumbCls, "drawSnapshot", invalidateSnapCache); } catch (Throwable ignored) {}
             try { XposedBridge.hookAllMethods(thumbCls, "setImageMatrix", invalidateSnapCache); } catch (Throwable ignored) {}
+            try { XposedBridge.hookAllMethods(thumbCls, "setImageBitmap", invalidateSnapCache); } catch (Throwable ignored) {}
+            try { XposedBridge.hookAllMethods(thumbCls, "setImageDrawable", invalidateSnapCache); } catch (Throwable ignored) {}
+            try { XposedBridge.hookAllMethods(thumbCls, "setThumbnail", invalidateSnapCache); } catch (Throwable ignored) {}
             Log.i(TAG, "Hooked TaskThumbnailView.updateMenuOpenProgress & snapshot cache invalidation");
         } catch (Throwable ignored) {}
     }
@@ -917,6 +940,11 @@ public final class RecentsGlassHooks {
         private final Path mPath = new Path();
         private int mPathL = Integer.MIN_VALUE, mPathT = Integer.MIN_VALUE, mPathR = Integer.MIN_VALUE, mPathB = Integer.MIN_VALUE;
         private float mPathRadius = -1f;
+
+        void invalidateSnapshotState() {
+            mHasRecorded = false;
+            mLastSnapId = 0;
+        }
 
         private void updateCachedPath(int l, int t, int r, int b, float radius) {
             if (l != mPathL || t != mPathT || r != mPathR || b != mPathB || Math.abs(radius - mPathRadius) > 0.1f) {
