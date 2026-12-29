@@ -7,6 +7,8 @@ import android.graphics.Shader;
 import android.os.Build;
 import android.view.View;
 
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * Unified optical configuration, live per-surface Glass Customizer state, and view helpers
  * for NothingLayer frosted glass surfaces (inspired by Nothing OS FrostedBackdropConfig).
@@ -29,8 +31,13 @@ public final class GlassStyleConfig {
 
     public static final float SNAPSHOT_BLUR_DOWNSCALE = 0.25f;
     public static final float SNAPSHOT_BLUR_UPSCALE = 4.0f;
+    public static final float CONTENT_BLUR_DOWNSCALE_SMALL = 0.5f;
+    public static final float CONTENT_BLUR_SMALL_THRESHOLD_DP = 14.0f;
     public static final int[] RECENTS_BORDER_COLORS_DARK = new int[]{0x64FFFFFF, 0x20FFFFFF, 0x36FFFFFF};
     public static final int[] RECENTS_BORDER_COLORS_LIGHT = new int[]{0x98FFFFFF, 0x34FFFFFF, 0x56FFFFFF};
+
+    private static final int MAX_BLUR_EFFECT_CACHE = 64;
+    private static final ConcurrentHashMap<Integer, RenderEffect> sBlurEffectCache = new ConcurrentHashMap<>();
 
     // Live per-surface Glass Customizer parameters (updated from XSharedPreferences & Broadcast)
     // Stored in prefs as unified 0..100% scale; mapped here 1:1 to exact optical dp (0..64) / widget radius (0..35f)
@@ -312,12 +319,57 @@ public final class GlassStyleConfig {
     }
 
     /**
-     * Builds a clean flat GPU Gaussian blur RenderEffect for Recents surfaces
-     * (matching the flat frosted blur on icons without extra saturation/specular filters).
+     * Selects the optimal downscale factor for RenderNode content-capture blur:
+     * 0.5x for small radii (< 14dp) to avoid excessive pixelation, 0.25x for larger radii.
      */
-    public static RenderEffect createRecentsBlurEffect(float scaledBlurPx) {
+    public static float selectBlurDownscale(float blurDp) {
+        if (blurDp > 0f && blurDp < CONTENT_BLUR_SMALL_THRESHOLD_DP) {
+            return CONTENT_BLUR_DOWNSCALE_SMALL;
+        }
+        return SNAPSHOT_BLUR_DOWNSCALE;
+    }
+
+    /**
+     * Computes full-resolution overscan padding (>= 2.75 * sigma) so CLAMP edge sampling
+     * never bleeds dark/flat borders into the blurred panel interior.
+     */
+    public static int overscanForSigma(float fullResSigmaPx, float density) {
+        float d = (density > 0f) ? density : 3.0f;
+        int minPad = Math.round(16f * d);
+        int maxPad = Math.round(140f * d);
+        int calc = Math.round(Math.max(0f, fullResSigmaPx) * 2.75f);
+        return Math.max(minPad, Math.min(maxPad, calc));
+    }
+
+    /**
+     * Returns a cached flat GPU Gaussian blur RenderEffect quantized to 0.25px steps
+     * in node-space coordinates so moving/scrolling never reallocates RenderEffect objects.
+     */
+    public static RenderEffect createBackdropBlurEffect(float scaledBlurPx) {
         if (Build.VERSION.SDK_INT < 31) return null;
         if (scaledBlurPx < 0.5f) return null;
-        return RenderEffect.createBlurEffect(scaledBlurPx, scaledBlurPx, Shader.TileMode.CLAMP);
+        int qKey = Math.max(2, Math.round(scaledBlurPx * 4.0f));
+        RenderEffect cached = sBlurEffectCache.get(qKey);
+        if (cached != null) return cached;
+        float qRadius = qKey * 0.25f;
+        RenderEffect created = RenderEffect.createBlurEffect(qRadius, qRadius, Shader.TileMode.CLAMP);
+        if (sBlurEffectCache.size() >= MAX_BLUR_EFFECT_CACHE) {
+            sBlurEffectCache.clear();
+        }
+        sBlurEffectCache.put(qKey, created);
+        return created;
+    }
+
+    /**
+     * Builds a clean flat GPU Gaussian blur RenderEffect for Recents surfaces
+     * (delegates to the shared quantized RenderEffect cache).
+     */
+    public static RenderEffect createRecentsBlurEffect(float scaledBlurPx) {
+        return createBackdropBlurEffect(scaledBlurPx);
+    }
+
+    /** Returns the directional specular border gradient colors for the current theme. */
+    public static int[] getBorderColors(boolean isDark) {
+        return isDark ? HUN_BORDER_COLORS_DARK : HUN_BORDER_COLORS_LIGHT;
     }
 }

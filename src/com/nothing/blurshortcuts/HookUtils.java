@@ -3,6 +3,8 @@ package com.nothing.blurshortcuts;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.drawable.Drawable;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.SurfaceControl;
 import android.view.View;
 import android.view.ViewParent;
@@ -174,10 +176,28 @@ public final class HookUtils {
         return fallback;
     }
 
+    private static volatile boolean sCachedPowerSave = false;
+    private static volatile long sPowerSaveCheckUptime = 0L;
+
     public static boolean isDarkMode(Context ctx) {
         if (ctx == null) return false;
         return (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** Cached PowerManager.isPowerSaveMode() check (2s TTL) safe for hot paths. */
+    public static boolean isPowerSaveMode(Context ctx) {
+        if (ctx == null) return false;
+        long now = SystemClock.uptimeMillis();
+        if (now - sPowerSaveCheckUptime < 2000L) return sCachedPowerSave;
+        sPowerSaveCheckUptime = now;
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            sCachedPowerSave = (pm != null && pm.isPowerSaveMode());
+        } catch (Throwable ignored) {
+            sCachedPowerSave = false;
+        }
+        return sCachedPowerSave;
     }
 
     public static boolean isDescendantOf(View child, View ancestor) {

@@ -8,5 +8,6 @@ bin/*.png
 bin/*.xml
 build_env/
 GEMINI.md
+AUDIT_PROMPT.md
 STATE.md
 JOURNAL.md

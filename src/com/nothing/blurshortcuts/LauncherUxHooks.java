@@ -827,7 +827,6 @@ public final class LauncherUxHooks {
     private static ColorStateList sCachedPopupInkDark;
     private static ColorStateList sCachedPopupInkLight;
     private static ClassLoader sLauncherCl;
-    private static boolean sRecordingPopupBlur = false;
 
     private static ColorStateList getPopupInkCsl(boolean isDark) {
         if (isDark) {
@@ -1062,8 +1061,6 @@ public final class LauncherUxHooks {
                 @Override
                 public void run() {
                     if (popup.isAttachedToWindow()) {
-                        PopupBackdropBlur host = getOrCreatePopupBackdrop(popup);
-                        if (host != null) host.invalidateCache();
                         styleHomeOptionChildren(popup, popup, 0, sPrefIconPopupBlur, false);
                         applyHomePopupInk(popup, sPrefIconPopupBlur, false, false, 0);
                     }
@@ -1162,46 +1159,47 @@ public final class LauncherUxHooks {
     }
 
     /**
-     * Shared GPU RenderNode backdrop blur for a Launcher popup (OptionsPopupView / PopupContainerWithArrow).
-     * Captures the wallpaper + all DragLayer children underneath the popup (Workspace, Hotseat, widgets, icons)
-     * at 0.25x downscale and applies RenderEffect.createBlurEffect(sHomeMenuBlurDp), matching HUN live glass.
+     * Shared GPU RenderNode backdrop blur for a Launcher popup (OptionsPopupView / PopupContainerWithArrow),
+     * backed by {@link BackdropBlurLayer} (CONTENT_CAPTURE mode).
+     * Captures wallpaper + intersecting DragLayer children underneath the popup with full overscan
+     * (>= 2.75*sigma) plus animation margin so open/move animations reuse the cached GPU RenderNode
+     * at 120Hz with zero re-records.
      */
     private static final class PopupBackdropBlur {
         private final ViewGroup mRootPopup;
-        private RenderNode mNode;
-        private RenderEffect mCachedEffect;
-        private float mCachedBlurPx = -1f;
+        private final BackdropBlurLayer mLayer;
         private Drawable mWallpaperDrawable;
-        private int mLastW = -1;
-        private int mLastH = -1;
-        private int mLastPadPx = 0;
-        private int mLastBlurDp = -1;
-        private int mLastUiMode = -1;
-        private float mLastPopupLeft = Float.NaN;
-        private float mLastPopupTop = Float.NaN;
-        private long mLastRecordUptime = 0L;
-        private boolean mDirty = true;
-        private final int[] mDlLoc = new int[2];
+        private boolean mLastIsDark = true;
+
+        private final BackdropBlurLayer.ContentRecorder mBaseRecorder = new BackdropBlurLayer.ContentRecorder() {
+            @Override
+            public void drawBase(RecordingCanvas rc, float originScreenX, float originScreenY,
+                                 int capW, int capH, float downscale, boolean themeChanged) {
+                Drawable wall = ensureWallpaperDrawable(mRootPopup.getContext());
+                if (wall != null) {
+                    IconsBlurHook.updateDrawerFrostedDrawable(wall, originScreenX, originScreenY, 0f, themeChanged);
+                    wall.setBounds(0, 0, capW, capH);
+                    wall.setAlpha(255);
+                    wall.draw(rc);
+                } else {
+                    rc.drawColor(mLastIsDark ? 0xFF141418 : 0xFFEAECEF);
+                }
+            }
+        };
 
         PopupBackdropBlur(ViewGroup rootPopup) {
             this.mRootPopup = rootPopup;
+            this.mLayer = BackdropBlurLayer.attach(
+                    rootPopup, BackdropBlurLayer.Mode.CONTENT_CAPTURE, "NothingLayerPopupBlur");
         }
 
         void invalidateCache() {
-            mDirty = true;
+            if (mLayer != null) mLayer.invalidateSource();
         }
 
         void release() {
-            if (Build.VERSION.SDK_INT >= 29 && mNode != null) {
-                try {
-                    mNode.discardDisplayList();
-                } catch (Throwable ignored) {}
-            }
-            mNode = null;
-            mCachedEffect = null;
-            mCachedBlurPx = -1f;
+            if (mLayer != null) mLayer.release();
             mWallpaperDrawable = null;
-            mDirty = true;
         }
 
         private Drawable ensureWallpaperDrawable(Context ctx) {
@@ -1216,7 +1214,8 @@ public final class LauncherUxHooks {
         }
 
         boolean drawSlice(Canvas canvas, View card, int cardW, int cardH, float alphaF, int uiMode, float density) {
-            if (Build.VERSION.SDK_INT < 31 || !canvas.isHardwareAccelerated() || sRecordingPopupBlur) {
+            if (Build.VERSION.SDK_INT < 31 || !canvas.isHardwareAccelerated()
+                    || mLayer == null || mLayer.isRecording()) {
                 return false;
             }
             android.view.ViewParent parent = mRootPopup.getParent();
@@ -1227,26 +1226,31 @@ public final class LauncherUxHooks {
             int popH = mRootPopup.getHeight();
             if (popW <= 2 || popH <= 2) return false;
 
-            int padPx = Math.max(8, Math.round(16f * density));
+            mLastIsDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
             float popupLeftInDl = mRootPopup.getLeft() + mRootPopup.getTranslationX();
             float popupTopInDl = mRootPopup.getTop() + mRootPopup.getTranslationY();
-            int blurDp = GlassStyleConfig.sHomeMenuBlurDp;
-            boolean themeChanged = (mLastUiMode != -1 && mLastUiMode != uiMode);
-            boolean sizeOrConfigChanged = (popW != mLastW || popH != mLastH
-                    || padPx != mLastPadPx || blurDp != mLastBlurDp || themeChanged);
-            boolean moved = Float.isNaN(mLastPopupLeft)
-                    || Math.abs(popupLeftInDl - mLastPopupLeft) > 1.5f
-                    || Math.abs(popupTopInDl - mLastPopupTop) > 1.5f;
-            boolean hasDisplayList = (mNode != null && mNode.hasDisplayList());
-            long now = SystemClock.uptimeMillis();
-            boolean throttledOk = (now - mLastRecordUptime >= 32L);
 
-            if (!hasDisplayList || sizeOrConfigChanged || ((mDirty || moved) && throttledOk)) {
-                recordBackdrop(dragLayer, popW, popH, padPx, popupLeftInDl, popupTopInDl,
-                        blurDp, uiMode, themeChanged, density, now);
-            }
+            // Overscan >= 2.75*sigma + animation margin so open/scale/translate animations stay
+            // inside the cached RenderNode without triggering re-records.
+            mLayer.setBlurDp(GlassStyleConfig.sHomeMenuBlurDp, density);
+            mLayer.setExtraMarginPx(Math.round(24f * density), Math.round(48f * density));
 
-            if (mNode == null || !mNode.hasDisplayList()) return false;
+            boolean ready = mLayer.ensureCaptured(
+                    dragLayer,
+                    null,
+                    mRootPopup,
+                    mRootPopup,
+                    popupLeftInDl,
+                    popupTopInDl,
+                    popW,
+                    popH,
+                    0,
+                    true,
+                    uiMode,
+                    density,
+                    mBaseRecorder
+            );
+            if (!ready) return false;
 
             // Compute card's exact offset inside mRootPopup (scale-invariant during animateOpen)
             float lx = 0f;
@@ -1261,116 +1265,8 @@ public final class LauncherUxHooks {
             }
             if (cur != mRootPopup) return false;
 
-            int save = (alphaF < 0.99f)
-                    ? canvas.saveLayerAlpha(0f, 0f, cardW, cardH, Math.round(alphaF * 255f))
-                    : canvas.save();
-            canvas.translate(-mLastPadPx - lx, -mLastPadPx - ly);
-            canvas.scale(GlassStyleConfig.SNAPSHOT_BLUR_UPSCALE, GlassStyleConfig.SNAPSHOT_BLUR_UPSCALE);
-            canvas.drawRenderNode(mNode);
-            canvas.restoreToCount(save);
-            return true;
-        }
-
-        private void recordBackdrop(ViewGroup dragLayer, int popW, int popH, int padPx,
-                                    float popupLeftInDl, float popupTopInDl,
-                                    int blurDp, int uiMode, boolean themeChanged,
-                                    float density, long now) {
-            sRecordingPopupBlur = true;
-            try {
-                final float ds = GlassStyleConfig.SNAPSHOT_BLUR_DOWNSCALE;
-                int fullW = popW + padPx * 2;
-                int fullH = popH + padPx * 2;
-                int nodeW = Math.max(1, Math.round(fullW * ds));
-                int nodeH = Math.max(1, Math.round(fullH * ds));
-                if (mNode == null) {
-                    mNode = new RenderNode("NothingLayerPopupBlur");
-                }
-                mNode.setPosition(0, 0, nodeW, nodeH);
-
-                Context ctx = mRootPopup.getContext();
-                boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
-                dragLayer.getLocationOnScreen(mDlLoc);
-                float originInDlX = popupLeftInDl - padPx;
-                float originInDlY = popupTopInDl - padPx;
-                float originScreenX = mDlLoc[0] + originInDlX;
-                float originScreenY = mDlLoc[1] + originInDlY;
-
-                RecordingCanvas rc = mNode.beginRecording(nodeW, nodeH);
-                try {
-                    rc.clipRect(0, 0, nodeW, nodeH);
-
-                    // 1. Opaque wallpaper base (Nothing OS FrostedBackdropDrawable)
-                    Drawable wall = ensureWallpaperDrawable(ctx);
-                    if (wall != null) {
-                        IconsBlurHook.updateDrawerFrostedDrawable(wall, originScreenX, originScreenY, 0f, themeChanged);
-                        int ws = rc.save();
-                        rc.scale(ds, ds);
-                        wall.setBounds(0, 0, fullW, fullH);
-                        wall.setAlpha(255);
-                        wall.draw(rc);
-                        rc.restoreToCount(ws);
-                    } else {
-                        rc.drawColor(isDark ? 0xFF141418 : 0xFFEAECEF);
-                    }
-
-                    // 2. All DragLayer children underneath mRootPopup (Workspace, Hotseat, widgets, icons)
-                    int count = dragLayer.getChildCount();
-                    for (int i = 0; i < count; i++) {
-                        View child = dragLayer.getChildAt(i);
-                        if (child == null) continue;
-                        if (child == mRootPopup) break;
-                        if (child.getVisibility() != View.VISIBLE) continue;
-                        float childAlpha = child.getAlpha();
-                        if (childAlpha <= 0.01f) continue;
-
-                        int cs = (childAlpha < 0.99f)
-                                ? rc.saveLayerAlpha(0f, 0f, nodeW, nodeH, Math.round(childAlpha * 255f))
-                                : rc.save();
-                        try {
-                            rc.clipRect(0, 0, nodeW, nodeH);
-                            rc.scale(ds, ds);
-                            rc.translate(child.getLeft() - originInDlX, child.getTop() - originInDlY);
-                            Matrix m = child.getMatrix();
-                            if (m != null && !m.isIdentity()) {
-                                rc.concat(m);
-                            }
-                            child.draw(rc);
-                        } catch (Throwable ignored) {
-                        } finally {
-                            rc.restoreToCount(cs);
-                        }
-                    }
-                } finally {
-                    mNode.endRecording();
-                }
-
-                float blurPx = Math.max(0f, blurDp * density * ds);
-                if (blurPx < 0.5f) {
-                    mCachedEffect = null;
-                    mCachedBlurPx = 0f;
-                    mNode.setRenderEffect(null);
-                } else {
-                    if (mCachedEffect == null || Math.abs(blurPx - mCachedBlurPx) > 0.15f) {
-                        mCachedEffect = GlassStyleConfig.createRecentsBlurEffect(blurPx);
-                        mCachedBlurPx = blurPx;
-                    }
-                    mNode.setRenderEffect(mCachedEffect);
-                }
-
-                mLastW = popW;
-                mLastH = popH;
-                mLastPadPx = padPx;
-                mLastBlurDp = blurDp;
-                mLastUiMode = uiMode;
-                mLastPopupLeft = popupLeftInDl;
-                mLastPopupTop = popupTopInDl;
-                mLastRecordUptime = now;
-                mDirty = false;
-            } catch (Throwable t) {
-                Log.w(TAG, "recordBackdrop failed: " + t.getMessage());
-            } finally {
-                sRecordingPopupBlur = false;
-            }
+            return mLayer.draw(canvas, popupLeftInDl + lx, popupTopInDl + ly,
+                    cardW, cardH, 0, alphaF, false);
         }
     }
 
