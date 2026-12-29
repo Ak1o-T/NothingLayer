@@ -3969,17 +3969,20 @@ public final class AppDrawerGlassHooks {
         } catch (Throwable ignored) {}
 
         try {
-            boolean anySheetOpen = false;
+            boolean anySheetHasSnapshot = false;
             synchronized (sSmartFullSheets) {
                 for (View sh : sSmartFullSheets) {
                     if (sh != null && sh.isAttachedToWindow()) {
-                        anySheetOpen = true;
                         if (!sPrefEnabled) {
                             releaseSmartSheetBackdrop(sh);
                         } else {
                             SmartSheetBackdropState st = getSmartSheetState(sh);
-                            if (st != null && st.captured && st.layer != null && sh.getContext() != null
-                                    && sh.getContext().getResources() != null) {
+                            if (st == null || !st.captured || st.layer == null || !st.layer.hasDisplayList()) {
+                                st = captureSmartSheetBackdrop(sh);
+                                if (st != null && st.captured) {
+                                    st.backdropAlpha = 1.0f;
+                                }
+                            } else if (sh.getContext() != null && sh.getContext().getResources() != null) {
                                 View av = sAppsViewRef.get();
                                 if (av instanceof ViewGroup) {
                                     float d = sh.getContext().getResources().getDisplayMetrics().density;
@@ -3991,12 +3994,15 @@ public final class AppDrawerGlassHooks {
                                             false, um, d, sDrawerBlurRecorder);
                                 }
                             }
+                            if (st != null && st.captured && st.layer != null && st.layer.hasDisplayList()) {
+                                anySheetHasSnapshot = true;
+                            }
                         }
                         applySmartFullSheetGlass(sh, false);
                     }
                 }
             }
-            setAppsViewBackdropBlur(sPrefEnabled && anySheetOpen);
+            setAppsViewBackdropBlur(sPrefEnabled && anySheetHasSnapshot);
         } catch (Throwable ignored) {}
 
         try {
